@@ -87,12 +87,12 @@ impl Running {
             run,
         };
         tokio::time::timeout(Duration::from_secs(30), async {
-            while running
+            while !running
                 .client
                 .get(format!("http://127.0.0.1:{port}/health"))
                 .send()
                 .await
-                .is_err()
+                .is_ok_and(|response| response.status().is_success())
             {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
@@ -389,4 +389,157 @@ async fn replace_and_restart_directives_name_components_of_an_apply() -> Result<
     assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{refused}");
     assert_eq!(refused["code"], "INVALID_REQUEST", "{refused}");
     server.stop().await
+}
+
+/// An application source whose start waits until the test releases it.
+struct HeldSource {
+    inner: drasi_lib::application::ApplicationSource,
+    release: std::sync::Arc<tokio::sync::Semaphore>,
+}
+
+#[async_trait::async_trait]
+impl drasi_lib::graph::Component for HeldSource {
+    fn descriptor(&self) -> &drasi_lib::graph::ComponentDescriptor {
+        self.inner.descriptor()
+    }
+
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        self.inner.description()
+    }
+
+    fn configuration(&self) -> Result<Value> {
+        self.inner.configuration()
+    }
+
+    async fn initialize(&mut self, context: &drasi_lib::graph::InitializeContext) -> Result<()> {
+        self.inner.initialize(context).await
+    }
+
+    async fn start(&mut self, context: &drasi_lib::graph::StartContext) -> Result<()> {
+        self.release.acquire().await?.forget();
+        self.inner.start(context).await
+    }
+
+    async fn pause(&mut self, context: &drasi_lib::graph::PauseContext) -> Result<()> {
+        self.inner.pause(context).await
+    }
+
+    async fn resume(&mut self, context: &drasi_lib::graph::ResumeContext) -> Result<()> {
+        self.inner.resume(context).await
+    }
+
+    async fn stop(&mut self, context: &drasi_lib::graph::StopContext) -> Result<()> {
+        self.inner.stop(context).await
+    }
+
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> Result<()> {
+        self.inner.dispose(context).await
+    }
+}
+
+#[async_trait::async_trait]
+impl drasi_lib::graph::EnvelopeSource for HeldSource {
+    async fn next(&mut self) -> Result<Option<drasi_lib::graph::OutputEnvelope>> {
+        self.inner.next().await
+    }
+}
+
+/// A component that fails to build and one that is slow to start: the API
+/// serves while the instance starts, and the Server keeps running with the
+/// failed component stored and its failure reported.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failed_or_slow_component_does_not_keep_the_api_away() -> Result<()> {
+    use drasi_lib::application::{ApplicationContext, ApplicationSource};
+    use drasi_lib::graph::ConstructedComponent;
+
+    let release = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
+    let held = release.clone();
+    let core = crate::test_support::builder()
+        .with_definition_yaml(
+            "version: 1\ninstance: {id: startup}\nsources:\n  broken: {kind: application}\n  held: {kind: application}\n",
+        )
+        .with_application_component("broken", |_: ApplicationContext| {
+            Err(anyhow::anyhow!("injected construction failure"))
+        })
+        .with_application_component("held", move |context: ApplicationContext| {
+            let (inner, _) = ApplicationSource::channel_for(
+                &context,
+                std::num::NonZeroUsize::new(8).context("capacity")?,
+            )?;
+            Ok(ConstructedComponent::source(Box::new(HeldSource {
+                inner,
+                release: held.clone(),
+            })))
+        })
+        .build()
+        .await?;
+    let port = free_port()?;
+    let server = DrasiServer::from_core(core, true, false, "127.0.0.1".into(), port, None);
+    let cleanup = server.cleanup_handle();
+    let run = tokio::spawn(server.run());
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()?;
+    let base = format!("http://127.0.0.1:{port}/api/v1/instances/startup");
+    let status = |name: &'static str| {
+        let request = client.get(format!("{base}/sources/{name}/status"));
+        async move {
+            let body: Value = request.send().await?.json().await?;
+            anyhow::Ok(body["data"].clone())
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            if let Ok(broken) = status("broken").await {
+                if broken["status"] == "Error" {
+                    return broken;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .context("the API did not serve while the instance started")?;
+    assert_eq!(status("held").await?["status"], "Starting");
+    let health = client
+        .get(format!("http://127.0.0.1:{port}/health"))
+        .send()
+        .await?;
+    assert_eq!(health.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(health.json::<Value>().await?["status"], "starting");
+
+    release.add_permits(1);
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while status("held").await.ok().map(|held| held["status"].clone()) != Some("Running".into())
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .context("the held source did not start")?;
+    let broken = status("broken").await?;
+    assert_eq!(broken["status"], "Error");
+    assert!(
+        broken["errorMessage"]
+            .as_str()
+            .is_some_and(|message| message.contains("construction failed")),
+        "{broken}"
+    );
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while !client
+            .get(format!("http://127.0.0.1:{port}/health"))
+            .send()
+            .await
+            .is_ok_and(|response| response.status().is_success())
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .context("the Server did not finish starting")?;
+    assert!(!run.is_finished(), "the Server keeps running");
+    cleanup.request_shutdown()?;
+    run.await??;
+    Ok(())
 }

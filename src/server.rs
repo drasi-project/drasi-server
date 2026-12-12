@@ -1036,8 +1036,10 @@ impl DrasiServer {
             self.plugin_orchestrator.clone(),
         )?;
         let mut instance_configs = Vec::new();
+        let mut starting = Vec::new();
 
-        // Take ownership of instances to avoid partial move of self
+        // Every instance is published before the API serves and is started
+        // after it, so a slow or failing start never keeps the API away.
         let instances = std::mem::take(&mut self.instances);
         for instance in instances {
             let core = instance.core;
@@ -1051,27 +1053,14 @@ impl DrasiServer {
             };
 
             let core = Arc::new(core);
-            info!("Starting ComputationGraph instance '{id}'");
             println!("  Instance '{id}': ComputationGraph");
-            // A stalled start must still observe shutdown requests. Server
-            // cleanup owns every prepared core and shuts them down.
-            let started = tokio::select! {
-                result = crate::managed_configuration::start_instance(&core) => Some(result),
-                _ = self.cleanup.admission_closed() => None,
-            };
-            match started {
-                Some(result) => result?,
-                None => {
-                    warn!("Shutdown requested while starting instance '{id}'");
-                    anyhow::bail!("Drasi Server shutdown requested during startup");
-                }
-            }
             if let Some(config) = instance.config {
                 instance_configs.push((id.clone(), config));
             }
             if !instance.published {
-                registry.publish_instance(id, core).await?;
+                registry.publish_instance(id.clone(), core.clone()).await?;
             }
+            starting.push((id, core));
         }
 
         if let Some(config) = &self.metrics_config {
@@ -1156,6 +1145,22 @@ impl DrasiServer {
         if self.metrics_config.is_none() {
             self.cleanup.activate_collection().await?;
         }
+        for (id, core) in starting {
+            info!("Starting ComputationGraph instance '{id}'");
+            // A stalled start must still observe shutdown requests. Server
+            // cleanup owns every prepared core and shuts them down.
+            let started = tokio::select! {
+                result = crate::managed_configuration::start_instance(&core) => Some(result),
+                _ = self.cleanup.admission_closed() => None,
+            };
+            match started {
+                Some(result) => result?,
+                None => {
+                    warn!("Shutdown requested while starting instance '{id}'");
+                    anyhow::bail!("Drasi Server shutdown requested during startup");
+                }
+            }
+        }
         if self.cleanup.admission_is_open() {
             self.cleanup.running()?;
             if self.enable_api {
@@ -1198,9 +1203,10 @@ impl DrasiServer {
         );
 
         // Build the main application router
+        let cleanup = self.cleanup.clone();
         let mut app = Router::new()
             // Health check at root level (operational endpoint, not versioned)
-            .route("/health", get(api::health_check))
+            .route("/health", get(move || api::health_check(cleanup.clone())))
             // API versions endpoint
             .route("/api/versions", get(api::list_api_versions))
             // Nest v1 API under /api/v1

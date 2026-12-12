@@ -298,7 +298,11 @@ working directory.
 ### Seeding, restarts and persistence
 
 - **Without a configuration store**, the definition seeds the instance at every
-  start.
+  start. A component without an `id` is then new at every start, with a new
+  ID, so it does not find what a durable store kept for it (a query's indexes,
+  a reaction's progress, its position in a source's admission journal). An
+  instance whose durable stores must carry its components across a restart
+  needs a configuration store.
 - **With a configuration store**, the definition seeds the instance only when
   the store holds no configuration for it. Afterwards the stored configuration
   is used and the definition in the Server configuration is ignored; change the
@@ -311,6 +315,12 @@ working directory.
 - Environment, secret and parameter references (`${env:NAME}`,
   `${secret:NAME}`, `${param:NAME}`) are stored as written and resolved again
   at each start.
+- **Startup.** The API serves as soon as every instance is built, while the
+  instances start; `GET /health` answers `503` (`starting`) until they have. A component that fails to build or to start does not stop
+  the Server: its instance keeps running, the component stays in its
+  configuration, and its status (for example
+  `GET /api/v1/instances/{instanceId}/sources/{name}/status`) gives the
+  failure.
 
 ### Plugins the Server links
 
@@ -664,7 +674,7 @@ which JSON also is.
 
 | Endpoint | Description |
 |----------|-------------|
-| `GET /health` | Health check |
+| `GET /health` | Health check: `200` `ok` once the instances have started, `503` `starting` until then |
 | `GET /api/versions` | API versions |
 | `GET /api/v1/docs/` | Swagger UI |
 | `GET /api/v1/openapi.json` | OpenAPI specification |

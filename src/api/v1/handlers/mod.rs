@@ -152,19 +152,36 @@ pub async fn list_api_versions() -> Json<ApiVersionsResponse> {
 }
 
 /// Check server health
+///
+/// `ok` once the hosted instances have started. While they start, the rest
+/// of the API already serves (each component's status shows its progress or
+/// failure) and this answers 503 with `starting`.
 #[utoipa::path(
     get,
     path = "/health",
     responses(
         (status = 200, description = "Server is healthy", body = HealthResponse),
+        (status = 503, description = "The hosted instances are still starting", body = HealthResponse),
     ),
     tag = "Health"
 )]
-pub async fn health_check() -> Json<HealthResponse> {
-    Json(HealthResponse {
-        status: "ok".to_string(),
-        timestamp: chrono::Utc::now(),
-    })
+pub async fn health_check(
+    cleanup: crate::server::ServerCleanupHandle,
+) -> (axum::http::StatusCode, Json<HealthResponse>) {
+    use crate::server::CleanupPhase;
+    let (code, status) = match cleanup.status().phase {
+        CleanupPhase::Preparing | CleanupPhase::Prepared => {
+            (axum::http::StatusCode::SERVICE_UNAVAILABLE, "starting")
+        }
+        _ => (axum::http::StatusCode::OK, "ok"),
+    };
+    (
+        code,
+        Json(HealthResponse {
+            status: status.to_string(),
+            timestamp: chrono::Utc::now(),
+        }),
+    )
 }
 
 /// List the DrasiLib instances the Server hosts

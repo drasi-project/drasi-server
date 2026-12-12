@@ -174,12 +174,27 @@ async fn generate_key(database: &std::path::Path, key_file: &std::path::Path) ->
     .context("configuration key worker failed")?
 }
 
-/// Starts an instance. A start that a persisted configuration's
-/// unconverged deployment refuses leaves the instance running for
+/// Starts an instance. A start that leaves the instance running with some
+/// components failed (a partial start) keeps it running: the failed
+/// components stay stored and their status reports the failure. So does a start
+/// that a persisted configuration's unconverged deployment refuses, for
 /// inspection and reconciliation.
 pub(crate) async fn start_instance(core: &drasi_lib::DrasiLib) -> Result<()> {
     if let Err(error) = core.start().await {
-        if !core.configuration_is_persistent() || !core.is_running().await {
+        if !core.is_running().await {
+            return Err(error.into());
+        }
+        if error
+            .downcast_ref::<drasi_lib::error::PartialStartError>()
+            .is_some()
+        {
+            log::error!(
+                "Instance '{}' started with failed components; they stay stored and their status reports the failure: {error:#}",
+                core.config().id
+            );
+            return Ok(());
+        }
+        if !core.configuration_is_persistent() {
             return Err(error.into());
         }
         let status = core.management_status().await?;

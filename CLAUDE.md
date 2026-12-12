@@ -238,7 +238,7 @@ The server exposes a versioned REST API on port 8080 by default. All API endpoin
 
 ### API Versioning
 
-- `GET /health` - Health check (unversioned operational endpoint)
+- `GET /health` - Health check (unversioned operational endpoint): `200` once the instances have started, `503` `starting` while the rest of the API already serves
 - `GET /api/versions` - List available API versions
 - `GET /api/v1/openapi.json` - OpenAPI specification for v1
 - `GET /api/v1/docs/` - Interactive Swagger UI documentation
