@@ -3,13 +3,9 @@ mod evidence;
 pub mod inputs;
 pub mod lifecycle;
 mod planner;
-#[cfg(any(test, feature = "runtime", feature = "query-isolation"))]
-pub mod plugins;
-#[cfg(any(test, feature = "runtime", feature = "query-isolation"))]
+#[cfg(any(test, feature = "runtime"))]
 pub mod postgres;
 mod processor;
-#[cfg(any(test, feature = "runtime", feature = "query-isolation"))]
-pub mod projections;
 mod reaction;
 mod status;
 #[doc(hidden)]
@@ -18,16 +14,17 @@ pub mod wire;
 pub use status::{RuntimeComponent, RuntimeObservation};
 
 use anyhow::Result;
-use drasi_computation_contracts::{
-    ComponentDescription, ComponentRole, GraphChangeCodec, ImplementationIdentity,
-    OutputDescription, PipeRequirements, PortDescriptor, PortDirection, PortId,
-    ProgressPersistence, QueryChangeCodec,
+use drasi_plugin_sdk::contracts::{
+    definition::DerivedSetting, ComponentDescription, GraphChangeCodec, OutputDescription,
+    PermanentFailurePolicy, PortId, ProgressPersistence, ReactionCompletion,
 };
-use drasi_computation_plugin_sdk::{
-    wire::DescribeRequest, Capabilities, Component, ConfigField, ConfigSchema, ConfigType,
-    ControlSender, CreateRequest, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,
+use drasi_plugin_sdk::{
+    config::{Field, Schema, ValueType},
+    wire::{CreateRequest, DescribeRequest},
+    Capabilities, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
+    PluginDefinition, ServiceBindings,
 };
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -57,51 +54,33 @@ pub struct NativeFactory {
     pub kind: Kind,
     pub workers: Arc<Workers>,
 }
+/// The derived `stream` setting of a component with one output.
+fn stream() -> Field {
+    Field::new("stream", ValueType::String, true, "The output stream.")
+        .derived(DerivedSetting::Stream)
+}
 impl Factory for NativeFactory {
     fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
         Ok(request.volatile_transformer())
     }
+    fn configuration(&self) -> Schema {
+        Schema::new([stream()])
+    }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(self.kind.name(), "1")
-                .expect("constant implementation"),
-            role: ComponentRole::Transformer,
-            configuration_version: 1,
-            configuration: ConfigSchema {
-                fields: BTreeMap::from([(
-                    "stream".into(),
-                    ConfigField {
-                        value_type: ConfigType::String,
-                        required: true,
-                        secret: false,
-                        constraint: None,
-                    },
-                )]),
-                allow_additional: false,
-            },
-            ports: vec![
-                PortDescriptor::new(
-                    PortId::try_new("in").expect("constant port"),
-                    PortDirection::Input,
-                    QueryChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                ),
-                PortDescriptor::new(
-                    PortId::try_new("out").expect("constant port"),
-                    PortDirection::Output,
-                    GraphChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                ),
-            ],
-            completion: None,
-            capabilities: Capabilities {
+        FactoryMetadata::transformer(self.kind.name(), &self.configuration()).with_capabilities(
+            Capabilities {
                 control: true,
                 wakeups: true,
                 ..Capabilities::default()
             },
-        }
+        )
     }
-    fn create(&self, request: &CreateRequest, _control: ControlSender) -> Result<CreatedComponent> {
+    fn create(
+        &self,
+        request: &CreateRequest,
+        _control: ControlSender,
+        _services: ServiceBindings,
+    ) -> Result<CreatedComponent> {
         let processor = processor::Processor::new(
             self.kind,
             self.metadata().descriptor(request.id.clone())?,
@@ -113,7 +92,7 @@ impl Factory for NativeFactory {
             signals: Some(processor.signals.clone()),
             hub: self.workers.hub.clone(),
         })
-            as Arc<dyn drasi_computation_plugin_sdk::NativeControlHandler>);
+            as Arc<dyn drasi_plugin_sdk::PluginControlHandler>);
         Ok(CreatedComponent {
             component: Component::Transformer(Box::new(processor)),
             control_handler,
@@ -121,7 +100,11 @@ impl Factory for NativeFactory {
     }
 }
 pub fn plugin() -> Result<PluginDefinition> {
-    let workers = Arc::new(Workers::default());
+    plugin_with_workers(Arc::new(Workers::default()))
+}
+
+/// The plugin, with its components sharing `workers`.
+pub(crate) fn plugin_with_workers(workers: Arc<Workers>) -> Result<PluginDefinition> {
     let mut factories: Vec<Arc<dyn Factory>> =
         [Kind::Simulator, Kind::Configuration, Kind::Placement]
             .into_iter()
@@ -152,84 +135,69 @@ pub struct AuxiliaryFactory {
     reaction: bool,
     hub: Arc<status::Hub>,
 }
+/// The plan writer's kind.
+pub const PLAN_WRITER: &str = "gpu.lab/plan-writer";
+/// The runtime status source's kind.
+pub const RUNTIME_STATUS: &str = "gpu.lab/runtime-status";
+
 impl Factory for AuxiliaryFactory {
     fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
         Ok(if self.reaction {
-            request.unkeyed_sink()
+            request.unkeyed_reaction(PermanentFailurePolicy::Stall)
         } else {
             request.source_description(OutputDescription::VOLATILE, ProgressPersistence::Undeclared)
         })
     }
-    fn metadata(&self) -> FactoryMetadata {
-        let mut fields = BTreeMap::new();
-        for (name, secret) in if self.reaction {
-            vec![("endpoint", false), ("token", true)]
+    fn configuration(&self) -> Schema {
+        if self.reaction {
+            Schema::new([
+                Field::new(
+                    "endpoint",
+                    ValueType::String,
+                    true,
+                    "The control service's plan endpoint.",
+                ),
+                Field::new(
+                    "token",
+                    ValueType::String,
+                    true,
+                    "The control service's bearer token.",
+                )
+                .secret(),
+            ])
         } else {
-            vec![("stream", false)]
-        } {
-            fields.insert(
-                name.into(),
-                ConfigField {
-                    value_type: ConfigType::String,
-                    required: true,
-                    secret,
-                    constraint: None,
-                },
-            );
-        }
-        FactoryMetadata {
-            implementation: ImplementationIdentity::try_new(
-                if self.reaction {
-                    "gpu.lab/plan-writer"
-                } else {
-                    "gpu.lab/runtime-status"
-                },
-                "1",
-            )
-            .expect("constant identity"),
-            role: if self.reaction {
-                ComponentRole::Sink
-            } else {
-                ComponentRole::Source
-            },
-            configuration_version: 1,
-            configuration: ConfigSchema {
-                fields,
-                allow_additional: false,
-            },
-            ports: vec![if self.reaction {
-                PortDescriptor::new(
-                    PortId::try_new("in").expect("constant port"),
-                    PortDirection::Input,
-                    QueryChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )
-            } else {
-                PortDescriptor::new(
-                    PortId::try_new("out").expect("constant port"),
-                    PortDirection::Output,
-                    GraphChangeCodec::schema().descriptor().clone(),
-                    PipeRequirements::default(),
-                )
-            }],
-            completion: self
-                .reaction
-                .then_some(drasi_computation_contracts::SinkCompletion::Accepted),
-            capabilities: Capabilities {
-                control: !self.reaction,
-                snapshot_inputs: if self.reaction {
-                    vec![PortId::try_new("in").expect("constant port")]
-                } else {
-                    Vec::new()
-                },
-                ..Capabilities::default()
-            },
+            Schema::new([stream()])
         }
     }
-    fn create(&self, request: &CreateRequest, _control: ControlSender) -> Result<CreatedComponent> {
+    fn metadata(&self) -> FactoryMetadata {
+        if self.reaction {
+            FactoryMetadata::reaction(
+                PLAN_WRITER,
+                &self.configuration(),
+                ReactionCompletion::Accepted,
+            )
+            .with_capabilities(Capabilities {
+                snapshot_inputs: vec![PortId::input()],
+                ..Capabilities::default()
+            })
+        } else {
+            FactoryMetadata::source(RUNTIME_STATUS, &self.configuration()).with_capabilities(
+                Capabilities {
+                    control: true,
+                    ..Capabilities::default()
+                },
+            )
+        }
+    }
+    fn create(
+        &self,
+        request: &CreateRequest,
+        _control: ControlSender,
+        _services: ServiceBindings,
+    ) -> Result<CreatedComponent> {
         let descriptor = self.metadata().descriptor(request.id.clone())?;
         Ok(if self.reaction {
-            Component::Sink(Box::new(reaction::Reaction::new(
+            Component::Reaction(Box::new(reaction::Reaction::new(
                 descriptor,
                 request.configuration.clone(),
                 self.hub.clone(),
@@ -252,6 +220,6 @@ impl Factory for AuxiliaryFactory {
     }
 }
 #[cfg(feature = "dynamic-plugin")]
-drasi_computation_plugin_sdk::export_computation_plugin!(plugin());
+drasi_plugin_sdk::export_plugin!(plugin());
 #[cfg(test)]
 mod tests;

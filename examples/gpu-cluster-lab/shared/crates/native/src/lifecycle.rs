@@ -1,9 +1,7 @@
 use crate::{inputs::BootstrapBoundary, status::Hub, RuntimeObservation};
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_computation_plugin_sdk::{
-    ControlMessage, ControlNotification, ControlSender, NativeControlHandler,
-};
+use drasi_plugin_sdk::{ControlMessage, ControlNotification, ControlSender, PluginControlHandler};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -38,7 +36,7 @@ pub(crate) struct Handler {
 }
 
 #[async_trait]
-impl NativeControlHandler for Handler {
+impl PluginControlHandler for Handler {
     async fn on_message(&self, message: ControlMessage, _control: ControlSender) -> Result<()> {
         match message.notification {
             ControlNotification::Custom { kind, payload } if kind == RUNTIME_OBSERVATION => {

@@ -9,6 +9,7 @@ use crate::{
     },
     lifecycle::{Signals, BOOTSTRAP_COMPLETE},
 };
+use drasi_plugin_sdk::contracts::MAX_CONTROL_PAYLOAD_BYTES;
 use serde_json::json;
 use std::collections::BTreeMap;
 

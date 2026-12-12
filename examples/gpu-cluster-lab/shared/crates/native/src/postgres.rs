@@ -52,8 +52,8 @@ impl SourceMiddlewareFactory for PostgresJsonFactory {
                         name: format!("{POSTGRES_JSON}/{label}/{property}").into(),
                         kind: "parse_json".into(),
                         config: serde_json::json!({
-                            "target_property": property, "on_error": "fail",
-                            "max_json_size": 1_048_576, "max_nesting_depth": 20,
+                            "targetProperty": property, "onError": "fail",
+                            "maxJsonBytes": 1_048_576, "maxNestingDepth": 20,
                         })
                         .as_object()
                         .unwrap()
@@ -78,7 +78,7 @@ impl SourceMiddleware for PostgresJson {
             SourceChange::Insert { element }
             | SourceChange::Replace { element }
             | SourceChange::Update { element, .. } => element
-                .get_metadata()
+                .metadata()
                 .labels
                 .iter()
                 .find_map(|label| self.parsers.get(label.as_ref())),
@@ -104,7 +104,7 @@ impl SourceMiddleware for PostgresJson {
             | SourceChange::Update { element, .. } = change
             {
                 let label = element
-                    .get_metadata()
+                    .metadata()
                     .labels
                     .iter()
                     .find(|label| {
@@ -185,7 +185,7 @@ mod tests {
             for field in fields {
                 assert!(
                     matches!(
-                        element.get_properties().get(field),
+                        element.properties().get(field),
                         Some(ElementValue::List(_) | ElementValue::Object(_))
                     ),
                     "{label}.{field}"
@@ -238,17 +238,17 @@ mod tests {
                 std::mem::discriminant(&decoded[0]),
                 std::mem::discriminant(&original)
             );
-            assert_eq!(element.get_metadata(), &metadata);
+            assert_eq!(element.metadata(), &metadata);
             assert_eq!(
-                element.get_properties().get("plan_version"),
+                element.properties().get("plan_version"),
                 Some(&ElementValue::Integer(9_007_199_254_740_993))
             );
             assert!(matches!(
-                element.get_properties().get("assignments"),
+                element.properties().get("assignments"),
                 Some(ElementValue::List(_))
             ));
             assert!(matches!(
-                element.get_properties().get("decision_details"),
+                element.properties().get("decision_details"),
                 Some(ElementValue::Object(_))
             ));
         }
@@ -281,11 +281,11 @@ mod tests {
             panic!("insert changed kind")
         };
         assert_eq!(
-            element.get_properties().get("__gpu_table"),
+            element.properties().get("__gpu_table"),
             Some(&ElementValue::String("gpu_inventory".into()))
         );
         assert_eq!(
-            element.get_properties().get("gpu_id"),
+            element.properties().get("gpu_id"),
             Some(&ElementValue::String("gpu-1".into()))
         );
         Ok(())

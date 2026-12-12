@@ -2,12 +2,13 @@ use anyhow::{Context, Result};
 fn main() -> Result<()> {
     let path = std::env::args_os()
         .nth(1)
-        .context("usage: check-plugin <native-library>")?;
-    let plugin = drasi_host_sdk::computation::load(std::path::PathBuf::from(path))?;
+        .context("usage: check-plugin <plugin-library>")?;
+    let plugin = drasi_host_sdk::plugins::load(std::path::PathBuf::from(path))?;
     let mut names = plugin
-        .factories()
+        .metadata()
+        .factories
         .iter()
-        .map(|factory| factory.metadata().implementation.name.to_string())
+        .map(|factory| factory.implementation.name.to_string())
         .collect::<Vec<_>>();
     names.sort();
     anyhow::ensure!(
@@ -19,8 +20,8 @@ fn main() -> Result<()> {
                 "gpu.lab/runtime-status",
                 "gpu.lab/telemetry-simulator",
             ],
-        "native plugin factory catalog mismatch"
+        "plugin factory catalog mismatch: {names:?}"
     );
-    println!("Native host loaded all five GPU lab components through the public ABI.");
+    println!("The host loaded all five GPU lab components through the plugin ABI.");
     Ok(())
 }

@@ -14,7 +14,7 @@ test('declarative setup installs concrete numeric ports without modifying query 
     assert(result.includes(`port: ${port}\n`));
     assert(!result.includes(`port: "${port}"`));
   }
-  assert(result.includes('filePaths: ["./readings.jsonl"]'));
+  assert(!result.includes('bootstrapProviders'));
   assert.equal(result.match(/queryLanguage: Cypher/g)?.length, 2);
   assert(result.includes('id: cold-chain'));
 });

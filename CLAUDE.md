@@ -221,7 +221,10 @@ plugin registry the program populated instead of a plugins directory.
 - Server tests over definitions: `src/server/definition_tests.rs` (seeding,
   apply, preview and the journal through the REST API)
 - Integration tests: `tests/*.rs`; `tests/example_configs_validation_test.rs`
-  loads every example configuration and compiles those built from linked kinds
+  finds every example configuration and compiles each instance's definition
+  against the plugins it names (every drasi-core plugin is linked into it);
+  the move-a-wall and GPU cluster lab examples' own tests compile the
+  definitions that name their plugins
 - End-to-end tests: Files ending with `_e2e_test.rs`
 
 ### Running Tests

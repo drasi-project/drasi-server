@@ -88,6 +88,30 @@ exporter integrations land.
 
 ---
 
+### [move-a-wall/](move-a-wall/)
+**Geometry over a live scene** - A browser scene whose scene source plugin
+feeds footprint queries, Drasi Core's geometry transformer and an enriched
+impact query; the UI reads them through an SSE reaction on the stock Server.
+
+- `./demo setup` builds the scene plugin and Core's query, geometry and SSE
+  plugins; `./demo start`, `./demo check` and `./demo browser` run and check it.
+- `./demo test` runs `server.yaml`'s definition with those plugins linked.
+
+---
+
+### [gpu-cluster-lab/](gpu-cluster-lab/)
+**GPU workload placement** - PostgreSQL CDC, the lab's own plugin, Core's
+policy and optimization transformers and nine UI queries, in one definition
+(`shared/gpu-demo.yaml`).
+
+- `embedded/` hosts it in the `gpu-runtime` executable (Docker Compose with
+  PostgreSQL); its Rust and UI tests run without infrastructure.
+- `server/` names the same definition for the stock Server; it validates
+  except for the lab's query middleware, and the Server lacks the host's
+  bootstrap and readiness feeds, so it does not run the lab yet.
+
+---
+
 ## Configurations
 
 Each configuration lists the instances the Server hosts. Each instance is one
@@ -101,6 +125,16 @@ The plugins a definition names must be installed in the plugins directory.
   [perf/](perf/), [sqlite/](sqlite/) - Definitions of the graphs the former
   `native-*.rs` generators produced.
 - [basic_setup.rs](basic_setup.rs) - Writes a configuration with one definition.
+
+`tests/example_configs_validation_test.rs` finds every configuration under
+`examples/`, `config/`, `tests/integration/` and `dev-tools/react/examples/` and
+compiles each instance's definition against the plugins it names (every Drasi
+Core plugin is linked into the test), so an unknown kind or a setting a plugin's
+schema refuses fails `cargo test`. It cannot check settings written as
+references (`${env:...}`, `${env-json:...}`) or rules a factory applies when it
+builds a component, such as which MySQL source kind takes
+`startFrom: snapshot`. The move-a-wall and GPU cluster lab configurations name
+their examples' own plugins; those examples' tests compile them.
 
 ## Quick Start
 

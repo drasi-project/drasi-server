@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { access, copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DrasiClient } from '@drasi/react/client';
 import { renderServerConfig, verifyRuntimeVersion } from './config.mjs';
+import { probes, sendReading } from './feed.mjs';
 import { serveExample } from './web.mjs';
 
 export const exampleRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -72,13 +73,33 @@ export async function waitForQueries(rest, events, directory, checkServer) {
         if (ready) break;
       }
     } catch (error) {
-      const unavailable = error instanceof TypeError && ['ECONNREFUSED', 'ECONNRESET', 'UND_ERR_SOCKET'].includes(error.cause?.code);
-      if (!unavailable && !(error instanceof DOMException && error.name === 'TimeoutError')) throw error;
+      if (!unavailable(error) && !(error instanceof DOMException && error.name === 'TimeoutError')) throw error;
     }
     await delay(100);
   }
   assert(ready, `Pre-created queries did not become ready in 60 seconds; see ${directory}/server.log`);
   return snapshots;
+}
+
+function unavailable(error) {
+  return error instanceof TypeError && ['ECONNREFUSED', 'ECONNRESET', 'UND_ERR_SOCKET'].includes(error.cause?.code);
+}
+
+/** Inserts the two seed probes through the HTTP source once it listens. */
+export async function seedProbes(feed, checkServer) {
+  const deadline = Date.now() + 60_000;
+  for (const probe of probes) {
+    for (;;) {
+      checkServer();
+      try {
+        await sendReading(feed, probe, 'insert');
+        break;
+      } catch (error) {
+        if (!unavailable(error) || Date.now() >= deadline) throw error;
+        await delay(100);
+      }
+    }
+  }
 }
 
 export async function startExample(env = process.env) {
@@ -107,7 +128,6 @@ export async function startExample(env = process.env) {
   assert.equal(new Set([restPort, feedPort, ssePort, webPort]).size, 4, 'Example ports must be distinct');
   await mkdir(join(exampleRoot, '.runtime'), { recursive: true });
   const directory = await mkdtemp(join(exampleRoot, '.runtime/live-'));
-  await copyFile(join(exampleRoot, 'config/readings.jsonl'), join(directory, 'readings.jsonl'));
   const template = await readFile(join(exampleRoot, 'config/server.yaml'), 'utf8');
   const config = renderServerConfig(template, { restPort, feedPort, ssePort });
   await writeFile(join(directory, 'server.yaml'), config);
@@ -156,10 +176,12 @@ export async function startExample(env = process.env) {
     child.stdout.pipe(log, { end: false });
     child.stderr.pipe(log, { end: false });
     child.on('error', error => { spawnError = error; });
-    const snapshots = await waitForQueries(rest, events, directory, () => {
+    const checkServer = () => {
       if (spawnError) throw spawnError;
       assert(child.exitCode === null && child.signalCode === null, `Owned server exited; see ${directory}/server.log`);
-    });
+    };
+    await seedProbes(feed, checkServer);
+    const snapshots = await waitForQueries(rest, events, directory, checkServer);
     const validator = new DrasiClient({
       serverUrl: rest, instanceId: 'cold-chain', queryIds: ['north-room', 'south-room'],
       reaction: { id: 'cold-chain-events', endpoint: `${events}/events` },
@@ -179,7 +201,6 @@ export async function startExample(env = process.env) {
       binaryVersion, sourceProvenance,
       configTemplateSha256: createHash('sha256').update(template).digest('hex'),
       configSha256: createHash('sha256').update(config).digest('hex'),
-      seedSha256: createHash('sha256').update(await readFile(join(directory, 'readings.jsonl'))).digest('hex'),
       node: process.version, sourceRoot: source, instanceId: 'cold-chain', snapshots,
     };
     await writeFile(join(directory, 'provenance.json'), JSON.stringify(provenance, null, 2) + '\n');

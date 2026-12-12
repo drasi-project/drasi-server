@@ -1,29 +1,19 @@
 import { DrasiClient } from '@drasi/react/client';
 import { expect, it, vi } from 'vitest';
 
-it('the packaged client accepts current Server query metadata without retired bootstrap settings', async () => {
+it('the packaged client reads a query as the Server serves it: its definition entry and its status', async () => {
   const path = '/api/v1/instances/gpu-demo/queries/ui-gpus';
-  const config = {
-    id: 'ui-gpus',
-    query: 'MATCH (g:Gpu) RETURN g.id AS gpu_id',
-    queryLanguage: 'Cypher',
-    autoStart: true,
-    enableBootstrap: true,
-    outboxCapacity: 128,
-    bootstrapTimeoutSecs: 30,
-    middleware: [],
-    inputs: ['gpu-inventory'],
+  const entry = {
+    name: 'ui-gpus',
+    kind: 'drasi.query/indexed',
+    inputs: ['configuration', 'simulator'],
+    config: { query: 'MATCH (g:Gpu) RETURN g.id AS gpu_id', outboxCapacity: 128 },
   };
-  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(JSON.stringify({
-    success: true,
-    data: {
-      id: 'ui-gpus',
-      status: 'Running',
-      config,
-      links: { self: path, full: `${path}?view=full` },
-    },
-    error: null,
-  }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  const status = { name: 'ui-gpus', id: '00000000-0000-4000-8000-000000000001', status: 'Running' };
+  const respond = (data: unknown) => new Response(JSON.stringify({ success: true, data, error: null }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const fetch = vi.fn<typeof globalThis.fetch>(async input =>
+    respond(String(input).endsWith('/status') ? status : entry));
   const client = new DrasiClient({
     serverUrl: 'http://gpu.example',
     instanceId: 'gpu-demo',
@@ -32,11 +22,11 @@ it('the packaged client accepts current Server query metadata without retired bo
     fetch,
   });
   try {
-    expect((await client.getQuery('ui-gpus')).config).toEqual(config);
-    expect(fetch).toHaveBeenCalledWith(
-      `http://gpu.example${path}?view=full`,
-      expect.objectContaining({ method: 'GET' }),
-    );
+    const query = await client.getQuery('ui-gpus');
+    expect(query.entry).toEqual(entry);
+    expect(query.status).toBe('Running');
+    expect(fetch).toHaveBeenCalledWith(`http://gpu.example${path}`, expect.objectContaining({ method: 'GET' }));
+    expect(fetch).toHaveBeenCalledWith(`http://gpu.example${path}/status`, expect.objectContaining({ method: 'GET' }));
   } finally {
     await client.disconnect();
   }

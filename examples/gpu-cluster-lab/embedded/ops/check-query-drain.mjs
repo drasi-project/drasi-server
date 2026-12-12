@@ -12,8 +12,10 @@ async function json(base, path, options = {}) {
   assert.ok(response.ok, `${path}: ${response.status} ${JSON.stringify(body)}`);
   return body;
 }
+// Query results leave the graph only through reactions: a query's rows are
+// the UI SSE reaction's snapshot of it, served through the control service (`demo`).
 async function rows(query) {
-  return (await json(drasi, `/api/v1/instances/gpu-demo/queries/${query}/results`)).data;
+  return (await json(demo, `/snapshot/${query}`)).map(change => change.after);
 }
 async function command(path, body, method = 'PATCH', headers = {}) {
   return json(demo, path, {
@@ -53,7 +55,7 @@ assert.ok(created);
 await command(`/api/workloads/${created.workload_id}`, undefined, 'DELETE', { 'if-match': created.revision });
 const convergedBeforePause = await settled(8, 30_000);
 await snapshot('before-pause');
-const graph = await json(drasi, '/api/v1/instances/gpu-demo/computation');
+const graph = await json(drasi, '/api/v1/instances/gpu-demo/runtime');
 console.log(JSON.stringify({ stage: 'graph-before-pause', graph }));
 const gpus = await rows('ui-gpus');
 assert.ok(gpus.length === 6 && gpus.every(g => g.region === 'westeurope' && g.reporting_enabled));

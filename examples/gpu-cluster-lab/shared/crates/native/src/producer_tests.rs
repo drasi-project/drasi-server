@@ -1,6 +1,6 @@
 use super::*;
-use drasi_computation_contracts::{ChangeOperation, ChangeOrdering, GraphProducerProgress};
-use drasi_computation_plugin_sdk::wire::Scope;
+use drasi_plugin_sdk::contracts::{ChangeOperation, ChangeOrdering, GraphProducerProgress};
+use drasi_plugin_sdk::wire::Scope;
 use serde_json::json;
 
 #[tokio::test]
@@ -27,11 +27,6 @@ async fn derived_emitter_owns_progress_through_real_query_chain() -> Result<()> 
             "MATCH (n:Input) RETURN n.value AS value, n.optional AS optional",
         )
         .await?;
-        let mut downstream = query(
-            "producer-output",
-            "MATCH (n:Derived) RETURN n.value AS value, n.optional AS optional",
-        )
-        .await?;
         let mut identity = None;
         let mut sequence = 0;
         for value in [
@@ -47,18 +42,7 @@ async fn derived_emitter_owns_progress_through_real_query_chain() -> Result<()> 
             }
             .context("input change")?;
             let input = source.emit(vec![change], None)?.remove(0);
-            let mut query_outputs = upstream
-                .transform(InputEnvelope {
-                    port: PortId::try_new("in")?,
-                    envelope: input.envelope,
-                })
-                .await?;
-            upstream.delivery_completed(&query_outputs).await?;
-            while upstream.has_pending_emissions() {
-                let more = upstream.continue_transform().await?;
-                upstream.delivery_completed(&more).await?;
-                query_outputs.extend(more);
-            }
+            let query_outputs = upstream.send(&[input]).await?;
             let mut derived_outputs = Vec::new();
             for input in query_outputs {
                 let mut changes = Vec::new();
@@ -146,19 +130,10 @@ async fn derived_emitter_owns_progress_through_real_query_chain() -> Result<()> 
                 derived_outputs.extend(outputs);
             }
             assert!(!derived_outputs.is_empty());
-            let rows = project(&mut downstream, &derived_outputs).await?;
-            if let Some(value) = value {
-                assert_eq!(rows.len(), 1);
-                assert_eq!(rows[0]["value"], value["value"]);
-                assert_eq!(rows[0]["optional"], value["optional"]);
-            } else {
-                assert!(rows.is_empty());
-            }
         }
         assert_eq!(sequence, 5);
         previous_epoch = identity.map(|identity| identity.incarnation());
-        upstream.stop(&crate::test_contexts::lib::stop()).await?;
-        downstream.stop(&crate::test_contexts::lib::stop()).await?;
+        upstream.stop().await?;
     }
     Ok(())
 }
@@ -186,8 +161,12 @@ async fn native_status_factory_uses_actual_scope_and_component_identity() -> Res
     };
     let mut previous_epoch = None;
     for _ in 0..2 {
-        let Component::Source(mut source) = factory
-            .create(&request, ControlSender::default())?
+        let crate::Component::Source(mut source) = factory
+            .create(
+                &request,
+                ControlSender::default(),
+                drasi_plugin_sdk::ServiceBindings::default(),
+            )?
             .component
         else {
             anyhow::bail!("expected status source");

@@ -2,7 +2,7 @@
 //! decisions into validated candidate plans.
 use crate::inputs::DatabaseSnapshot;
 use anyhow::{Context as _, Result};
-use drasi_computation_contracts::{ChangeEnvelope, ChangeOperation, QueryChangeCodec};
+use drasi_plugin_sdk::contracts::{ChangeEnvelope, ChangeOperation, QueryChangeCodec};
 use gpu_contracts::{
     planning,
     policy::{self, Assessment},

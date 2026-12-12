@@ -5,7 +5,7 @@ stored-procedure reaction inside one Server instance. The queries have
 different filters and both read the one source.
 
 `server.yaml` holds the instance's graph definition; edit it like any other
-definition. The source (`drasi.mysql/changes`) names its bootstrap provider
+definition. The source (`drasi.mysql/transactions`) names its bootstrap provider
 (`mysql-source-bootstrap`, `drasi.mysql/coordinated-bootstrap`), and the
 reaction (`mysql-procedures`, `drasi.mysql/storedproc`) reads both queries.
 
@@ -35,7 +35,9 @@ upper snake case, for example `DRASI_MYSQL_SSL_MODE`.
 
 The source selects `items` and starts from a coordinated snapshot
 (`startFrom: snapshot`); the bootstrap provider gives each query its initial
-rows. The reaction's templates are parameter-only, for example:
+rows. Only `drasi.mysql/transactions` pairs with a coordinated bootstrap
+provider: `drasi.mysql/changes` refuses `startFrom: snapshot`. The reaction's
+templates are parameter-only, for example:
 
 ```text
 CALL effect({{param output.alias}},{{param operation}},{{param after.id}},{{param after.value}})

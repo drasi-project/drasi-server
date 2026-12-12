@@ -302,7 +302,7 @@ try {
   await mobile.locator('.architecture-flow-list summary').tap();
   await mobile.locator('.architecture-flow-link[data-flow="sse-browser"]').tap();
   await mobile.getByRole('tooltip').locator('.architecture-schema').waitFor();
-  assert.match(await mobile.getByRole('tooltip').innerText(), /queryId: string/);
+  assert.match(await mobile.getByRole('tooltip').innerText(), /output: \{ alias: string, component: string, port: string \}/);
   await mobile.touchscreen.tap(4, 20);
   assert.equal(await mobile.getByRole('tooltip').count(), 0, 'Touch can dismiss a schema');
   await mobile.getByRole('button', { name: 'Close architecture overview' }).tap();

@@ -91,8 +91,8 @@ acceptance() (
                     diagnostic_queries="diagnostic-contexts diagnostic-workload-predicates diagnostic-placement-predicates"
                 fi
                 for query in ui-gpus ui-workloads ui-placements ui-policy ui-resilience ui-decisions ui-status ui-timeline ui-clusters placement-pairs placement-gpus planner-status simulation-inputs runtime-context $diagnostic_queries; do
-                    compose exec -T control curl --silent --show-error --max-time 10 \
-                        "http://drasi:8080/api/v1/instances/gpu-demo/queries/$query/results" \
+                    compose exec -T control sh -c 'curl --silent --show-error --max-time 10 \
+                        -H "Authorization: Bearer $INTERNAL_TOKEN" "http://drasi:8080/internal/queries/$1"' sh "$query" \
                         > "$evidence/$query.json" 2> "$evidence/$query.stderr" ||
                         printf 'Failed to capture acceptance query %s.\n' "$query" >&2
                 done

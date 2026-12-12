@@ -246,7 +246,7 @@ pub const POLICY_QUERY: &str = "data.gpu.eligibility.result";
 /// exactly the fields the transformer hashes into `policy_hash`.
 pub fn policy_bundle() -> serde_json::Value {
     serde_json::json!({
-        "rego_version": "v1",
+        "regoVersion": "v1",
         "modules": [
             {"name": "placement.rego", "source": PLACEMENT_REGO},
             {"name": "eligibility.rego", "source": ELIGIBILITY_REGO},

@@ -131,6 +131,36 @@ drasi-source-mock = { path = "../drasi-core/components/sources/mock" }
 drasi-source-http = { path = "../drasi-core/components/sources/http" }
 drasi-reaction-log = { path = "../drasi-core/components/reactions/log" }
 drasi-reaction-sse = { path = "../drasi-core/components/reactions/sse" }
+# Test-only: every other plugin an example definition can name, so that the
+# examples compile against the plugins' own schemas.
+drasi-bootstrap-http = { path = "../drasi-core/components/bootstrap/http" }
+drasi-bootstrap-mssql = { path = "../drasi-core/components/bootstrap/mssql" }
+drasi-bootstrap-mysql = { path = "../drasi-core/components/bootstrap/mysql" }
+drasi-bootstrap-postgres = { path = "../drasi-core/components/bootstrap/postgres" }
+drasi-bootstrap-sqlite = { path = "../drasi-core/components/bootstrap/sqlite" }
+drasi-reaction-bridge = { path = "../drasi-core/components/reactions/bridge" }
+drasi-reaction-capture = { path = "../drasi-core/components/reactions/capture" }
+drasi-reaction-grpc = { path = "../drasi-core/components/reactions/grpc" }
+drasi-reaction-http = { path = "../drasi-core/components/reactions/http" }
+drasi-reaction-profiler = { path = "../drasi-core/components/reactions/profiler" }
+drasi-reaction-storedproc-mssql = { path = "../drasi-core/components/reactions/storedproc-mssql" }
+drasi-reaction-storedproc-mysql = { path = "../drasi-core/components/reactions/storedproc-mysql" }
+drasi-reaction-storedproc-postgres = { path = "../drasi-core/components/reactions/storedproc-postgres" }
+drasi-secret-store-file = { path = "../drasi-core/components/secret_stores/file" }
+drasi-source-bridge = { path = "../drasi-core/components/sources/bridge" }
+drasi-source-counter = { path = "../drasi-core/components/sources/counter" }
+drasi-source-grpc = { path = "../drasi-core/components/sources/grpc" }
+drasi-source-mssql = { path = "../drasi-core/components/sources/mssql" }
+drasi-source-mysql = { path = "../drasi-core/components/sources/mysql" }
+drasi-source-otel = { path = "../drasi-core/components/sources/otel" }
+drasi-source-postgres = { path = "../drasi-core/components/sources/postgres" }
+drasi-source-sqlite = { path = "../drasi-core/components/sources/sqlite" }
+drasi-transformer-arithmetic = { path = "../drasi-core/components/transformers/arithmetic" }
+drasi-transformer-geometry = { path = "../drasi-core/components/transformers/geometry" }
+drasi-transformer-middleware = { path = "../drasi-core/components/transformers/middleware" }
+drasi-transformer-optimization = { path = "../drasi-core/components/transformers/optimization" }
+drasi-transformer-policy = { path = "../drasi-core/components/transformers/policy" }
+drasi-transformer-view = { path = "../drasi-core/components/transformers/view" }
 libloading = "=0.8.9"
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "testing"] }
 # Testing utilities

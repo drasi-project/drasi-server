@@ -19,21 +19,22 @@ anyhow = "1"
 async-trait = "0.1"
 axum = "0.7"
 chrono = "0.4"
-drasi-core-types = { path = "../../../drasi-core/core-types" }
-drasi-computation-contracts = { path = "../../../drasi-core/components/computation-contracts" }
-drasi-computation-plugin-sdk = { path = "../../../drasi-core/components/computation-plugin-sdk" }
+drasi-plugin-sdk = { path = "../../../drasi-core/components/plugin-sdk" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
-drasi-computation-transformer-geometry = { path = "../../../drasi-core/components/computation-plugins/transformers/geometry" }
+# The test runs server.yaml's definition with the plugins it names, linked statically.
 drasi-core = { path = "../../../drasi-core/core" }
-drasi-lib = { path = "../../../drasi-core/lib" }
+drasi-host-sdk = { path = "../../../drasi-core/components/host-sdk" }
+drasi-lib = { path = "../../../drasi-core/lib", features = ["test-support"] }
+drasi-plugin-sdk = { path = "../../../drasi-core/components/plugin-sdk", features = ["test-support"] }
+drasi-reaction-sse = { path = "../../../drasi-core/components/reactions/sse" }
+drasi-transformer-geometry = { path = "../../../drasi-core/components/transformers/geometry" }
+drasi-transformer-query = { path = "../../../drasi-core/components/transformers/query" }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
 serde_yaml = "0.9"
-tokio-util = "0.7"
 
 [profile.dev]
 debug = 0

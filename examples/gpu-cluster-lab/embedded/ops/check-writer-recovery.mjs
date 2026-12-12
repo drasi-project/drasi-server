@@ -15,9 +15,11 @@ async function json(base, path, options = {}) {
   assert.ok(response.ok, `${path}: ${response.status} ${JSON.stringify(body)}`);
   return body;
 }
+// Query results leave the graph only through reactions: a query's rows are
+// the UI SSE reaction's snapshot of it, served through the control service.
 async function rows(query) {
-  const { data } = await json(control, `/api/v1/instances/gpu-demo/queries/${query}/results`);
-  return data.map(row => validateRow(query, row));
+  const changes = await json(control, `/snapshot/${query}`);
+  return changes.map(change => validateRow(query, change.after));
 }
 async function until(description, check) {
   const deadline = Date.now() + 30000;

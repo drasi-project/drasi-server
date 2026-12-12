@@ -4,6 +4,8 @@
 # A Drasi Server configuration with one instance, described by its graph
 # definition. It replaces the generator `examples/native-sqlite.rs`.
 # The plugins its definition names must be installed in the plugins directory.
+# Parameters without a default are read from the environment variables of the
+# same name (SQLITE_DATABASE, SQLITE_REST_PORT).
 
 apiVersion: drasi.io/v1
 host: 0.0.0.0
@@ -17,8 +19,10 @@ instances:
       parameters:
         SQLITE_DATABASE:
           description: The existing SQLite database file (the generator's <database> argument).
+          env: SQLITE_DATABASE
         SQLITE_REST_PORT:
           description: The source's REST API port on 127.0.0.1 (the generator's <source-rest-port> argument).
+          env: SQLITE_REST_PORT
       instance:
         id: server-sqlite
       defaults:

@@ -254,7 +254,7 @@ export const architectureNodes: ArchitectureNode[] = [
     implementation: 'Query result outlet · Server API · drasi.network/sse-sink · control proxy',
     detail: 'The host exposes snapshots through Server routes on 8080 and a native SSE sink on internal port 8081. Control proxies the nine selected queries, read-only topology validation and SSE to the dashboard origin.',
     input: 'Query catalog/readers for snapshots; nine direct query-output edges into gpu-demo-ui.in.',
-    output: 'GET /api/v1/instances/gpu-demo/queries/:id/results and GET /events/gpu-demo on port 5400.',
+    output: 'GET /snapshot/:id and GET /events/gpu-demo on port 5400, both from the SSE reaction.',
     example: 'A ui-gpus result update reaches the existing React subscription; the card refreshes without asking the solver to recalculate.',
     note: 'Grouped delivery infrastructure, not one transformer or a graph output from the catalog. The browser uses the pinned SDK result adapter. The separate admin UI on 8080 is not this dashboard.',
   },

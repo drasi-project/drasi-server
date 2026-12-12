@@ -14,7 +14,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(EXPORT["DESTINATION"], EXPORT["EXAMPLE"] / ".build" / "runtime-src")
         self.assertEqual(EXPORT["LAB"], EXPORT["EXAMPLE"].parent)
         for relative in (
-            "shared/Cargo.toml", "shared/Cargo.lock", "shared/crates/native/Cargo.toml",
+            "shared/Cargo.toml", "shared/Cargo.lock", "shared/gpu-demo.yaml", "shared/crates/native/Cargo.toml",
             "embedded/src/main.rs", "embedded/control/main.rs", "rust-toolchain.toml",
         ):
             with self.subTest(relative=relative):

@@ -1,10 +1,17 @@
 # GPU Cluster Lab: embedded hosting
 
-This is the original custom-host demo, relocated without changing its application
-behavior. `gpu-runtime` embeds `DrasiLib` and Drasi Server API/UI routes; it is not
-the stock Server executable. Reusable application assets live in
-[../shared/](../shared/README.md). The [Server-hosted version](../server/README.md)
-is a separate, not-yet-implemented example.
+This is the custom-host demo. `gpu-runtime` builds its `DrasiLib` instance from
+the lab's definition ([gpu-demo.yaml](../shared/gpu-demo.yaml)) and serves Drasi
+Server API/UI routes for it; it is not the stock Server executable. Reusable
+application assets live in [../shared/](../shared/README.md). The
+[Server-hosted version](../server/README.md) runs the same definition but does
+not run the lab yet.
+
+> **Port status (2026-12-09).** The runtime, its plugin and the ops scripts moved
+> to the plugin SDK and the definition. The Rust builds and tests, the definition
+> compile checks and a dynamic load of the plugin pass; the Compose stack, the
+> PostgreSQL qualification and the browser/live checks below were not rerun
+> after the move, and the evidence recorded further down predates it.
 
 ## The scenario
 
@@ -119,9 +126,9 @@ Open **http://localhost:5400**.
 
 The **Drasi Server admin UI** is available at
 **http://localhost:8080/ui/?instance=gpu-demo**. It displays the demo's sources,
-queries, reactions, live status and query results. The existing UI does not yet
-display native transformers or the complete pipe/resource topology; inspect
-`http://localhost:8080/api/v1/instances/gpu-demo/computation` for that graph view.
+queries, transformers, reactions and live status. For the graph's components and
+their state, read `http://localhost:8080/api/v1/instances/gpu-demo/runtime`; for
+what each reads, `.../definition`.
 The demo's existing read-only configuration API policy is unchanged. Use the
 GPU Cluster Lab UI on port 5400 to change the scenario.
 
@@ -192,24 +199,13 @@ cargo build --locked --manifest-path examples/gpu-cluster-lab/shared/crates/nati
   --features runtime --bin gpu-runtime
 cargo build --locked --manifest-path examples/gpu-cluster-lab/shared/Cargo.toml \
   -p gpu-control --bin gpu-control
-cargo build --locked --manifest-path examples/gpu-cluster-lab/shared/crates/native/Cargo.toml \
-  --lib --no-default-features --features dynamic-plugin
-for plugin in drasi-computation-sink-sse drasi-computation-transformer-policy \
-  drasi-computation-transformer-optimization; do
-  cargo build --locked --manifest-path ../drasi-core/Cargo.toml \
-    -p "$plugin" --lib --features dynamic-plugin
-done
 python3 examples/gpu-cluster-lab/embedded/ops/qualify-native-postgres.py \
   --runtime target/debug/gpu-runtime --control target/debug/gpu-control \
-  --native-plugin target/debug/libgpu_native.dylib \
-  --sse-plugin target/debug/libdrasi_computation_sink_sse.dylib \
-  --policy-plugin target/debug/libdrasi_computation_transformer_policy.dylib \
-  --optimization-plugin target/debug/libdrasi_computation_transformer_optimization.dylib \
   --evidence ./gpu-native-postgres-proof
 ```
 
-Use `.so` instead of `.dylib` on Linux and a **new** evidence directory for every
-run. The harness checks snapshot/live handover with concurrent multi-table
+`gpu-runtime` links every plugin it runs. Use a **new** evidence directory for
+every run. The harness checks snapshot/live handover with concurrent multi-table
 transactions, query-backed readiness, rollback exclusion, an offline write,
 graceful restart and abrupt runtime loss. Both restarts must retain the same
 managed slot. It awaits process cleanup, removes only its own container/state,
@@ -401,32 +397,31 @@ The PostgreSQL source has exactly one immediate owner: the persistent atomic
 committed records as graph changes for downstream joins, including deletions and
 empty tables. All seven graph producers (`configuration`, `simulator`, `policy`,
 `solver`, `capacity-check`, `placement`, and `runtime-status`) also feed the UI
-query group. The processing relationships are declared once in
-[plugins.rs](../shared/crates/native/src/plugins.rs) (`EDGES`), together with the
-policy and optimization instance configurations.
+query group. Every component, its settings and what it reads are declared once,
+in the lab's graph definition [gpu-demo.yaml](../shared/gpu-demo.yaml).
 
 ### Where construction and configuration happen
 
-[gpu-runtime.rs](src/main.rs) is the composition root.
-There is no demo-specific `server.yaml` containing this topology. Startup:
+[gpu-runtime.rs](src/main.rs) is the host. It builds the `gpu-demo` instance
+from [gpu-demo.yaml](../shared/gpu-demo.yaml), the same definition the Drasi
+Server configuration names. Startup:
 
-1. Loads matching `libgpu_native`, the drasi-core
-   `libdrasi_computation_transformer_policy` and
-   `libdrasi_computation_transformer_optimization` plugins, and the individual
-   `libdrasi_computation_sink_sse` plugin; no other native network component is
-   loaded. `GPU_NETWORK_PLUGIN` retains its existing environment-variable name
-   but now points to that SSE-only library.
-   PostgreSQL uses the existing in-process Rust native factory, not a legacy
-   adapter or a new PostgreSQL cdylib.
-2. Builds `DrasiLib` with instance ID `gpu-demo` and the native component factories.
-3. Builds the nineteen queries with middleware, synthetic joins and one paired
-   RocksDB/source-progress/coordinated-snapshot owner in [database.rs](src/database.rs),
-   admitting its component batch with automatic activation disabled.
-4. Adds the native components and bounded relationships, then starts the selected
-   graph components through ComputationGraph control.
-5. Waits for the input query to match a current read-only database snapshot before
-   bootstrapping the volatile domain engines and publishing lifecycle/readiness
-   observations. The listener exposes the normal Server v1 router for the instance.
+1. Registers the plugins the definition names, linked statically: the lab's
+   own (`gpu-native`), and Drasi Core's query (with the lab's
+   `gpu-postgres-json` middleware), PostgreSQL source and bootstrap, policy,
+   optimization and SSE reaction plugins and the RocksDB store.
+2. Builds `DrasiLib` from the definition plus the runtime's own application
+   reaction, `gpu-runtime-results`, whose snapshot input reads the database
+   query, the scheduling context and the readiness queries: results leave the
+   graph only through reactions. Settings of the run (`PGHOST`,
+   `REPLICATION_PASSWORD`, `INTERNAL_TOKEN`, ...) are environment references
+   in the definition.
+3. Starts the instance and waits for the input query to match a current
+   read-only database snapshot, then sends the configuration transformer its
+   bootstrap boundary over the input query's control channel and publishes
+   lifecycle/readiness observations to `runtime-status` (its
+   `controlInputs`). The listener exposes the normal Server v1 router for the
+   instance.
 
 [The plugin definition](../shared/crates/native/src/lib.rs) wraps the domain libraries in
 native SDK factories. Each transformer has a query-change input port, `in`, and
@@ -434,36 +429,26 @@ a graph-change output port, `out`. It consumes `QueryChangeCodec` envelopes and
 emits `GraphChangeCodec` envelopes with stable identities, nested properties,
 sequences, and provenance.
 
-The plugin library uses shared contracts and values, without the query engine.
-Its existing `runtime` and `query-isolation` features explicitly select host/query
-helpers and their heavier dependencies; those are not required by a standalone
-`--features dynamic-plugin` library build. This separation does not change the
-demo's graph, query definitions, processing behavior or binary plugin contract.
+The plugin library is built on the plugin SDK (`drasi-plugin-sdk`), without the
+query engine. Its `runtime` feature selects the host and its heavier
+dependencies; a standalone `--features dynamic-plugin` library build, for Drasi
+Server, needs neither.
 
-Factory configuration is intentionally small. For example, the simulator's
-factory configuration is:
+The lab's own components take no settings in the definition: DrasiLib derives
+each one's output `stream`. They configure stream identity, **not** GPU
+behavior, workload demand, or policy parameters. Those come from PostgreSQL.
 
-```json
-{"stream": "simulator/out"}
-```
+The drasi-core plugin instances have larger, declarative settings in
+[gpu-demo.yaml](../shared/gpu-demo.yaml): the policy instance gets the Rego
+bundle (the modules of [policies/](../shared/policies)), the `PlacementPair`
+input mapping and the `PlacementEligibility` output mapping; the two
+optimization instances get their index sets, variables, constraints,
+objectives, scenarios and debounce/time limits. These describe the model, not
+the data: all workload, GPU and policy values still come from PostgreSQL.
 
-The other lab transformer streams are `configuration/out` and `placement/out`;
-the status source uses `runtime-status/out`. These objects are passed by the
-runtime, not loaded from additional JSON files. They configure stream identity,
-**not** GPU behavior, workload demand, or policy parameters. Those come from
-PostgreSQL.
-
-The drasi-core plugin instances receive larger, declarative configurations from
-[plugins.rs](../shared/crates/native/src/plugins.rs): the policy instance gets the
-Rego bundle, the `PlacementPair` input mapping and the `PlacementEligibility`
-output mapping; the two optimization instances get their index sets, variables,
-constraints, objectives, scenarios and debounce/time limits. These describe the
-model, not the data: all workload, GPU and policy values still come from PostgreSQL.
-
-The plan writer instead receives an `endpoint` and a secret `token` reference.
-The runtime resolves `internal-token` through its `gpu-runtime-secrets` resource
-from `INTERNAL_TOKEN`; it does not hard-code the credential into the graph.
-Most processing pipes hold 32 envelopes; UI fan-out pipes hold 64.
+The plan writer receives an `endpoint` and a secret `token`, both environment
+references (`PLAN_ENDPOINT`, `INTERNAL_TOKEN`); the credential is not written
+into the graph. Most processing pipes hold 32 envelopes; UI fan-out pipes hold 64.
 
 ## Data model and domain configuration
 
@@ -658,7 +643,7 @@ until that deadline; power state and report health are different facts.
 **Nodes:** `solver` and read-only `capacity-check`, two instances of the generic
 drasi-core `drasi.standard/optimization` plugin, and the lab-specific `placement`
 planner (`gpu.lab/placement-planner`, [planner.rs](../shared/crates/native/src/planner.rs)).
-Their models are declared in [plugins.rs](../shared/crates/native/src/plugins.rs);
+Their models are declared in [gpu-demo.yaml](../shared/gpu-demo.yaml);
 no lab code builds or solves an optimization problem.
 
 The optimization instances read three queries:
@@ -765,7 +750,7 @@ displayed as a passing resilience result.
 ## Transformer: the policy engine
 
 **Node:** `policy`, an instance of the generic drasi-core `drasi.standard/policy`
-plugin, configured in [plugins.rs](../shared/crates/native/src/plugins.rs) with
+plugin, configured in [gpu-demo.yaml](../shared/gpu-demo.yaml) with
 [the Rego module](../shared/policies/eligibility.rego).
 
 The `configuration` projector (`gpu.lab/configuration`) reconstructs the current
@@ -920,10 +905,9 @@ still do.
 
 ### All nineteen registered queries
 
-The registration sources are
-[inputs.rs](../shared/crates/native/src/inputs.rs) and
-[projections.rs](../shared/crates/native/src/projections.rs). Query IDs below are the actual
-IDs in instance `gpu-demo`.
+The queries are declared in [gpu-demo.yaml](../shared/gpu-demo.yaml); their
+texts are the files of [queries/](../shared/queries). Query IDs below are the
+actual IDs in instance `gpu-demo`.
 
 #### One transactional database-input query
 
@@ -1115,7 +1099,7 @@ one subscription to each of the nine UI queries above the display components.
 The provider uses the current page origin, instance `gpu-demo`, native sink
 `gpu-demo-ui`, the proxied `/events/gpu-demo` endpoint, and the SDK's
 `nativeGraphResultAdapter` with identity-keyed rows. The control proxy exposes only the named UI query
-configuration/results routes, the read-only computation graph, the SSE stream and the nine
+entries and status, the instance's runtime, the SSE reaction's entry, the SSE stream and the nine
 `/snapshot/{alias}` reads, not
 arbitrary Server management writes. The shared
 [native browser binding](../../native-sse-client/index.tsx) validates the actual
@@ -1314,8 +1298,9 @@ preconditions, recovery steps, and expected outcomes for each scenario.
 | [crates/contracts](../shared/crates/contracts) | Domain types, hardware/serving catalogs, validation, fingerprints, and shared fixtures. |
 | [policies](../shared/policies) | Rego rules (`placement.rego`) and the per-pair entry point (`eligibility.rego`) loaded by the drasi-core policy plugin. |
 | [crates/simulator](../shared/crates/simulator) | Execution/application/report-generation model. |
-| [crates/native](../shared/crates/native) | Shared SDK factories, envelopes, input assembly, the placement planner, lifecycle, scheduled work and evidence; [plugins.rs](../shared/crates/native/src/plugins.rs) configures the drasi-core policy and optimization instances. |
-| `drasi-core/components/computation-plugins/transformers/{policy,optimization}` | The generic `drasi.standard/policy` and `drasi.standard/optimization` plugins the runtime loads. |
+| [crates/native](../shared/crates/native) | The lab's plugin (plugin SDK factories), envelopes, input assembly, the placement planner, lifecycle, scheduled work and evidence. |
+| [gpu-demo.yaml](../shared/gpu-demo.yaml) | The graph definition: every component, its settings and inputs, including the drasi-core policy and optimization instances. |
+| `drasi-core/components/transformers/{policy,optimization}` | The generic `drasi.standard/policy` and `drasi.standard/optimization` plugins the runtime links. |
 | [src/main.rs](src/main.rs), [src/diagnostics](src/diagnostics) | Embedded runtime composition and host diagnostics. |
 | [control/main.rs](control/main.rs) | Embedded HTTP commands/proxies and runtime-reset coordination. |
 | [crates/control](../shared/crates/control), [migrations](../shared/migrations) | Shared SQL validation, receipts, plan writer, roles and publication. |
@@ -1360,8 +1345,7 @@ discard the credential file while retaining a database whose roles use it.
 | `INTERNAL_TOKEN` | Generated service-to-service authorization secret; resolved into the plan writer and used for internal lifecycle commands. |
 | `PGHOST` | Runtime, `postgres` in Compose. |
 | `PLAN_ENDPOINT` | Runtime, `http://control:5400/internal/placement-plans`. |
-| `GPU_NATIVE_PLUGIN` | Runtime image, `/app/libgpu_native.so`; standalone runs must load a matching native library. |
-| `GPU_POLICY_PLUGIN`, `GPU_OPTIMIZATION_PLUGIN` | Runtime image, `/app/libdrasi_computation_transformer_policy.so` and `/app/libdrasi_computation_transformer_optimization.so`, built from the sibling drasi-core checkout. |
+| `GPU_STATE_DIR` | Runtime image, `/var/lib/gpu-runtime`: the RocksDB store of the database query and the PostgreSQL source. |
 | `DATABASE_URL`, `PLAN_DATABASE_URL`, `RESET_DATABASE_URL` | Control's role-specific PostgreSQL connections, assembled by Compose. |
 | `DEMO_OWNER_URL` | Migration job's owner connection only. |
 | `DRASI_API_URL`, `DRASI_SSE_URL` | Control proxy destinations, `http://drasi:8080` and `http://drasi:8081/events`. |
@@ -1386,7 +1370,7 @@ checkout-specific Compose project, not every Drasi environment on the machine.
 | `./demo build control drasi` | Build images without deploying them. |
 | `./demo check` | Run the shared domain/control Rust workspace tests in Docker; does not include the separate native workspace or live integration. |
 | `./demo check --smoke` / `--errors` | Read the current query/SSE path or check rejected commands without successful data mutation. |
-| `./demo check --admin-ui` | Read-only checks of the bundled Drasi admin UI/assets, component APIs, query results and computation inspection. |
+| `./demo check --admin-ui` | Read-only checks of the bundled Drasi admin UI/assets, component APIs, query results through the SSE reaction and the runtime view. |
 | `./demo check --commands` / `--concurrency` / `--runbook` | **Mutate and reset the current demo.** Use only when its current edits may be replaced. |
 | `./demo check --restart` | Isolated database-preserving stack restart and fresh-confirmation checks, including clean service exit codes. |
 | `./demo check --writer-recovery` | Isolated real plan-writer fault/retry/idempotency checks. |
@@ -1506,16 +1490,11 @@ in which another consumer merged different streams. The diagnostic metrics
 endpoint reports native query output metrics; outbox occupancy is not an input
 queue-depth measurement.
 
-[check-query-isolation.mjs](ops/check-query-isolation.mjs) and
-[query-isolation.Dockerfile](ops/query-isolation.Dockerfile) replay the exact
-nineteen-query corpus individually and together against a new native recording,
-using a bare in-memory index. An optional paced mode
-preserves input intervals and checks final timer expiry. Run performance
-diagnostics after compilation has finished; a replay is not the live feedback
-loop or a cross-platform throughput guarantee. Its synthesized graph input measures
-the configuration query's evaluation cost, not native transaction/persistence cost.
-Pre-migration recordings do not contain the configuration projector's authoritative table projections
-and cannot qualify the current topology.
+The former query-isolation replay (`check-query-isolation.mjs`, the
+`query-isolation` binary) injected recorded envelopes directly into standalone
+query objects. A query now reads only components of its graph, which publish
+under their own identity and sequence, so a recording can no longer be replayed
+unchanged; the tool was removed. `inspect-trace` still decodes recordings.
 
 ### Host-side development
 

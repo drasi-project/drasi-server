@@ -8,16 +8,16 @@ use crate::{
 };
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_computation_contracts::{
+use drasi_plugin_sdk::contracts::{
     ChangeOperation, ComponentDescriptor, InputEnvelope, OutputEnvelope, QueryChangeCodec,
     StreamId, WakeupSource,
 };
-use drasi_computation_plugin_sdk::lifecycle::{
+use drasi_plugin_sdk::lifecycle::{
     nothing_to_do, DisposeContext, InitializeContext, LifecycleResult, PauseContext, ResumeContext,
     StartContext, StopContext,
 };
-use drasi_computation_plugin_sdk::{wire::Scope, NativeComponent, NativeTransformer};
-use drasi_core_types::models::SourceChange;
+use drasi_plugin_sdk::types::models::SourceChange;
+use drasi_plugin_sdk::{wire::Scope, PluginComponent, PluginTransformer};
 use gpu_contracts::{policy::Assessment, *};
 use gpu_simulator::Simulator;
 use serde::Deserialize;
@@ -688,7 +688,7 @@ impl Processor {
     }
 }
 #[async_trait]
-impl NativeComponent for Processor {
+impl PluginComponent for Processor {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -750,7 +750,7 @@ impl NativeComponent for Processor {
     }
 }
 #[async_trait]
-impl NativeTransformer for Processor {
+impl PluginTransformer for Processor {
     fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
         Some(self.timer.clone())
     }

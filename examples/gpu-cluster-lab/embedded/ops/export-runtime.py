@@ -62,7 +62,7 @@ def main():
                     continue
                 copy_file(source, staging / name / relative, hashes, staging)
             # Core is a library workspace and ignores its generated lockfile.
-            # Preserve it when present so native plugin builds use the same resolution.
+            # Preserve it when present so builds use the same resolution.
             lock = repository / "Cargo.lock"
             if name == "drasi-core" and lock.is_file():
                 copy_file(lock, staging / name / "Cargo.lock", hashes, staging)
@@ -74,7 +74,7 @@ def main():
                 if (source.is_file() and not set(relative.parts) & EXCLUDED
                         and not source.name.startswith(".env") and is_source_file(source)):
                     copy_file(source, example_target / relative, hashes, staging)
-        for name in ("shared/Cargo.toml", "shared/Cargo.lock", "rust-toolchain.toml"):
+        for name in ("shared/Cargo.toml", "shared/Cargo.lock", "shared/gpu-demo.yaml", "rust-toolchain.toml"):
             copy_file(LAB / name, example_target / name, hashes, staging)
         (staging / "source-manifest.json").write_text(
             json.dumps({"heads": revisions, "files": hashes}, sort_keys=True, indent=2) + "\n")

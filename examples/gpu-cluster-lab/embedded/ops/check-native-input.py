@@ -84,8 +84,13 @@ def main():
         return names[0]
 
     def pair(drasi, gpu):
-        body = get(drasi, PREFIX + "/queries/input-configuration/results")
-        rows = body.get("data")
+        # The runtime's results reaction serves the query's rows to operators.
+        body = json.loads(run([*compose, "exec", "-T", "control", "sh", "-eu", "-c",
+                               'curl --silent --show-error --max-time 10 '
+                               '-H "Authorization: Bearer $INTERNAL_TOKEN" '
+                               'http://drasi:8080/internal/queries/input-configuration']))
+        latest["/internal/queries/input-configuration"] = body
+        rows = body.get("rows")
         if not isinstance(rows, list) or len(rows) != 1:
             return None
         records = rows[0]["records"]

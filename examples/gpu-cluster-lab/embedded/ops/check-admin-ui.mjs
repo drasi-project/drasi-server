@@ -46,10 +46,14 @@ for (const kind of ['sources', 'queries']) {
     assert.ok(full.config, `${component.name}: missing configuration`);
   }
 }
-const results = await json(`${base}/queries/ui-status/results`);
-assert.ok(results.length > 0, 'No live status query results');
-const computation = await json(`${base}/computation`);
-assert.ok(computation.components.some(component => component.name === 'simulator'));
-assert.ok(computation.components.some(component => component.name === 'gpu-demo-ui'
-  && component.role === 'Sink' && component.implementation.name === 'drasi.network/sse-sink'));
-console.log('Drasi admin UI passed: HTML, bundled JS/CSS, live component details, query results and computation inspection; no state mutation.');
+// Query results leave the graph only through reactions: read the UI's SSE
+// reaction's snapshot of ui-status through the control service.
+const snapshot = await fetch(`${process.env.DEMO_URL ?? 'http://localhost:5400'}/snapshot/ui-status`,
+  { signal: AbortSignal.timeout(15_000) });
+assert.equal(snapshot.status, 200, 'No ui-status snapshot from the SSE reaction');
+assert.ok((await snapshot.json()).length > 0, 'No live status query results');
+const runtime = await json(`${base}/runtime`);
+assert.ok(runtime.components.some(component => component.name === 'simulator'));
+const reaction = await json(`${base}/reactions/gpu-demo-ui`);
+assert.equal(reaction.kind, 'drasi.network/sse-reaction');
+console.log('Drasi admin UI passed: HTML, bundled JS/CSS, live component details, query results through the SSE reaction and runtime inspection; no state mutation.');

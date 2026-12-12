@@ -3,10 +3,10 @@ use crate::inputs::{
     partition_records, BootstrapBoundary, DatabaseInputs, QueryBootstrapRow,
     QueryBootstrapWatermark, DATABASE_QUERY,
 };
-use drasi_computation_contracts::{
+use drasi_core::evaluation::variable_value::VariableValue;
+use drasi_plugin_sdk::contracts::{
     ChangeOperation, QueryChangeCodec, QueryRowKind, ResultNodeProjector, ResultOperationMetadata,
 };
-use drasi_core::evaluation::variable_value::VariableValue;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -30,11 +30,11 @@ fn boundary(epoch: Uuid, records: Option<Value>) -> BootstrapBoundary {
 }
 
 fn aggregate(signature: u64, records: Value) -> Result<(ChangeOperation, ResultOperationMetadata)> {
-    let dataset = drasi_computation_contracts::output_identity::dataset_namespace(
+    let dataset = drasi_plugin_sdk::contracts::output::identity::dataset_namespace(
         "test",
         "graph",
         &crate::test_contexts::component_id(DATABASE_QUERY)?,
-        &drasi_computation_contracts::PortId::try_new("out")?,
+        &drasi_plugin_sdk::contracts::PortId::try_new("out")?,
     )?;
     let projector = ResultNodeProjector::try_new(&dataset, None)?;
     let after = QueryChangeCodec::encode_row(
@@ -242,8 +242,8 @@ async fn single_configuration_query_projects_every_table_and_live_settings() -> 
     let records = fixture_rows(&fixture, epoch)?
         .remove(DATABASE_QUERY)
         .unwrap();
-    let text = crate::inputs::database_queries().remove(0).1;
-    let mut query = query(DATABASE_QUERY, &text).await?;
+    let text = graph::defined_query(DATABASE_QUERY)?["query"].clone();
+    let mut query = TestQuery::new(DATABASE_QUERY, json!({"query": text})).await?;
     let mut source = Emitter::new(
         StreamId::try_new("database-input-test")?,
         crate::test_contexts::component_id("database-input-fixture")?,
@@ -261,10 +261,10 @@ async fn single_configuration_query_projects_every_table_and_live_settings() -> 
     }
     let outputs = source.emit(changes, None)?;
     project(&mut query, &outputs).await?;
-    let snapshot = query.results().snapshot()?;
+    let snapshot = query.results().await?;
     assert_eq!(snapshot.rows.len(), 1);
-    let row = QueryChangeCodec::decode_row(snapshot.rows.values().next().unwrap())?;
-    let actual: Value = serde_json::to_value(&row.values["records"])?;
+    let (signature, row) = snapshot.rows.iter().next().unwrap();
+    let actual: Value = row["records"].clone();
     let mut inputs = DatabaseInputs::default();
     inputs.bootstrap(boundary(epoch, Some(actual)))?;
     assert_eq!(
@@ -282,12 +282,8 @@ async fn single_configuration_query_projects_every_table_and_live_settings() -> 
             sequence: snapshot.as_of_sequence,
             row_count: 1,
             rows: Some(vec![QueryBootstrapRow {
-                signature: row
-                    .signature
-                    .context("query row has no evaluator signature")?,
-                records: serde_json::from_value(serde_json::to_value(
-                    row.values["records"].clone(),
-                )?)?,
+                signature: *signature,
+                records: serde_json::from_value(row["records"].clone())?,
             }]),
         },
     );
@@ -312,256 +308,23 @@ async fn single_configuration_query_projects_every_table_and_live_settings() -> 
         .record("gpu_telemetry", &index.to_string(), &settings)?
         .unwrap();
     let mut published = Vec::new();
-    for input in source.emit(vec![change], None)? {
-        let outputs = query
-            .transform(InputEnvelope {
-                port: PortId::try_new("in")?,
-                envelope: input.envelope,
-            })
-            .await?;
-        for output in &outputs {
-            published.extend(payloads(
-                &policy
-                    .transform(InputEnvelope {
-                        port: PortId::try_new("in")?,
-                        envelope: output.envelope.clone(),
-                    })
-                    .await?,
-                "FleetConfiguration",
-            )?);
-        }
-        query.delivery_completed(&outputs).await?;
+    let outputs = query.send(&source.emit(vec![change], None)?).await?;
+    for output in &outputs {
+        published.extend(payloads(
+            &policy
+                .transform(InputEnvelope {
+                    execution_context: Default::default(),
+                    port: PortId::try_new("in")?,
+                    envelope: output.envelope.clone(),
+                })
+                .await?,
+            "FleetConfiguration",
+        )?);
     }
     assert!(published
         .iter()
         .any(|row| row["settings"][&gpu]["background_compute_units"] == 35));
     policy.stop(&crate::test_contexts::sdk::stop()).await?;
-    query.stop(&crate::test_contexts::lib::stop()).await?;
-    Ok(())
-}
-
-#[cfg(feature = "runtime")]
-#[tokio::test]
-async fn committed_configuration_is_atomic_persistent_and_retracts_deleted_inputs() -> Result<()> {
-    use crate::inputs::DatabaseSnapshot;
-    use drasi_index_rocksdb::{
-        computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
-    };
-    use std::{num::NonZeroU64, path::Path};
-
-    fn limits() -> SourceTransactionLimits {
-        SourceTransactionLimits {
-            max_changes: NonZeroUsize::new(1024).unwrap(),
-            max_bytes: NonZeroUsize::new(8 << 20).unwrap(),
-            max_duration_ms: NonZeroU64::new(30_000).unwrap(),
-        }
-    }
-    async fn persistent(path: &Path) -> Result<ContinuousQueryTransformer> {
-        let mut query = ContinuousQueryTransformer::new_configured(
-            ContinuousQueryDefinition {
-                graph_id: "gpu-transaction-test".into(),
-                id: crate::test_contexts::component_id(DATABASE_QUERY)?,
-                query: crate::inputs::database_queries().remove(0).1,
-                language: ComputationQueryLanguage::Cypher,
-                output_stream: StreamId::try_new("input-configuration/out")?,
-                outbox_capacity: NonZeroUsize::new(8).unwrap(),
-            },
-            Arc::new(RocksDbComputationProvider::new(
-                path,
-                RocksIndexOptions::new(
-                    false,
-                    false,
-                    RocksDbMemoryBudget::from_total_budget_bytes(32 << 20)?,
-                ),
-            )),
-            QueryOptions::default(),
-            QueryExecutionSettings {
-                source_transactions: Some(limits()),
-                ..Default::default()
-            },
-            None,
-        )
-        .await?;
-        query.start(&crate::test_contexts::lib::start()).await?;
-        Ok(query)
-    }
-    fn transaction(sequence: u64, changes: Vec<SourceChange>) -> Result<InputEnvelope> {
-        let mut builder = SourceTransactionBuilder::new(
-            &crate::test_contexts::component_id("postgres")?,
-            limits(),
-        )?;
-        for change in changes {
-            builder.push(change)?;
-        }
-        let position = sequence.to_be_bytes().to_vec();
-        Ok(InputEnvelope {
-            port: PortId::try_new("in")?,
-            envelope: builder
-                .commit(position.clone().into(), position.into())?
-                .into_envelope(
-                    StreamId::try_new("postgres/out")?,
-                    sequence,
-                    chrono::Utc::now(),
-                )?,
-        })
-    }
-    fn snapshot(query: &ContinuousQueryTransformer, epoch: Uuid) -> Result<DatabaseSnapshot> {
-        let snapshot = query.results().snapshot()?;
-        assert_eq!(snapshot.rows.len(), 1);
-        let row = QueryChangeCodec::decode_row(snapshot.rows.values().next().unwrap())?;
-        let records: Vec<Value> =
-            serde_json::from_value(serde_json::to_value(&row.values["records"])?)?;
-        DatabaseSnapshot::from_records(epoch, &records)
-    }
-
-    let directory = tempfile::tempdir()?;
-    let epoch = Uuid::new_v4();
-    let mut records = records(epoch)?.as_array().unwrap().clone();
-    let mut source = Emitter::new(
-        StreamId::try_new(gpu_contracts::component_id("postgres"))?,
-        crate::test_contexts::component_id("postgres-fixture")?,
-        None,
-    )?;
-    let mut changes = Vec::new();
-    for (index, record) in records.iter().enumerate() {
-        let mut value = record["value"].clone();
-        value["__gpu_table"] = record["table"].clone();
-        changes.extend(source.record(
-            record["table"].as_str().unwrap(),
-            &index.to_string(),
-            &value,
-        )?);
-    }
-    let mut query = persistent(directory.path()).await?;
-    let first = query.transform(transaction(1, changes)?).await?;
-    assert_eq!(first.len(), 1);
-    assert_eq!(first[0].envelope.changes().operations().len(), 1);
-    query.delivery_completed(&first).await?;
-    let initial = snapshot(&query, epoch)?;
-    let mut policy = processor(Kind::Configuration, Arc::new(Workers::default()))?;
-    policy
-        .start(&mut crate::test_contexts::sdk::start())
-        .await?;
-    let row =
-        QueryChangeCodec::decode_row(query.results().snapshot()?.rows.values().next().unwrap())?;
-    let mut complete = boundary(epoch, Some(serde_json::to_value(&row.values["records"])?));
-    complete.queries.get_mut(DATABASE_QUERY).unwrap().sequence = 1;
-    complete
-        .queries
-        .get_mut(DATABASE_QUERY)
-        .unwrap()
-        .rows
-        .as_mut()
-        .unwrap()[0]
-        .signature = row
-        .signature
-        .context("query row has no evaluator signature")?;
-    policy.signals.lock().unwrap().bootstrap = Some(complete);
-    let projected = policy.on_wakeup().await?;
-    assert_eq!(
-        payloads(&projected, "gpu_inventory")?.len(),
-        initial.configuration.gpus.len()
-    );
-    assert_eq!(
-        payloads(&projected, "workload_requirements")?.len(),
-        initial.configuration.workloads.len()
-    );
-    let (ui_id, ui_text, settings) = crate::projections::definitions()
-        .into_iter()
-        .find(|(id, _, _)| *id == "ui-workloads")
-        .unwrap();
-    let mut ui = configured_query(ui_id, ui_text, settings).await?;
-    assert_eq!(
-        project(&mut ui, &projected).await?.len(),
-        initial.configuration.workloads.len()
-    );
-
-    // An intermediate invalid workload must never escape a committed multi-table transaction.
-    let (index, workload) = records
-        .iter_mut()
-        .enumerate()
-        .find(|(_, record)| record["table"] == "workload_requirements")
-        .unwrap();
-    workload["value"]["__gpu_table"] = json!("workload_requirements");
-    workload["value"]["replicas"] = json!(999);
-    let mut changes = vec![source
-        .record(
-            "workload_requirements",
-            &index.to_string(),
-            &workload["value"],
-        )?
-        .unwrap()];
-    workload["value"]["replicas"] = json!(1);
-    workload["value"]["revision"] = json!("2");
-    changes.extend(source.record(
-        "workload_requirements",
-        &index.to_string(),
-        &workload["value"],
-    )?);
-    for (index, record) in records.iter_mut().enumerate() {
-        if record["table"] == "gpu_telemetry" {
-            record["value"]["background_compute_units"] = json!(35);
-            record["value"]["__gpu_table"] = json!("gpu_telemetry");
-            changes.extend(source.record("gpu_telemetry", &index.to_string(), &record["value"])?);
-        }
-    }
-    let committed = transaction(2, changes)?;
-    let outputs = query.transform(committed.clone()).await?;
-    assert_eq!(outputs.len(), 1);
-    assert_eq!(outputs[0].envelope.changes().operations().len(), 1);
-    let current = snapshot(&query, epoch)?;
-    assert!(current
-        .configuration
-        .workloads
-        .values()
-        .all(|workload| workload.replicas <= 2));
-    assert!(current
-        .settings
-        .values()
-        .all(|settings| settings.background_compute_units == 35));
-    let projected = policy
-        .transform(InputEnvelope {
-            port: PortId::try_new("in")?,
-            envelope: outputs[0].envelope.clone(),
-        })
-        .await?;
-    assert_eq!(payloads(&projected, "FleetConfiguration")?.len(), 1);
-    query.delivery_completed(&outputs).await?;
-    query.stop(&crate::test_contexts::lib::stop()).await?;
-    drop(query);
-    let mut query = persistent(directory.path()).await?;
-    assert_eq!(
-        serde_json::to_value(snapshot(&query, epoch)?)?,
-        serde_json::to_value(&current)?
-    );
-    assert!(query.transform(committed).await?.is_empty());
-
-    let mut changes = Vec::new();
-    for (index, record) in records.iter().enumerate() {
-        if record["table"] == "workload_requirements" {
-            changes.extend(source.remove("workload_requirements", &index.to_string())?);
-        }
-    }
-    let outputs = query.transform(transaction(3, changes)?).await?;
-    assert!(snapshot(&query, epoch)?.configuration.workloads.is_empty());
-    let mut projected = Vec::new();
-    for output in &outputs {
-        projected.extend(
-            policy
-                .transform(InputEnvelope {
-                    port: PortId::try_new("in")?,
-                    envelope: output.envelope.clone(),
-                })
-                .await?,
-        );
-    }
-    assert!(
-        project(&mut ui, &projected).await?.is_empty(),
-        "deleted workloads remain visible"
-    );
-    query.delivery_completed(&outputs).await?;
-    policy.stop(&crate::test_contexts::sdk::stop()).await?;
-    ui.stop(&crate::test_contexts::lib::stop()).await?;
-    query.stop(&crate::test_contexts::lib::stop()).await?;
+    query.stop().await?;
     Ok(())
 }

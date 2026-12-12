@@ -5,6 +5,22 @@ import { architectureEdges as edges, architectureNodes as nodes, databaseInputs 
 import { queryIds } from './rows';
 
 const source = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+// The lab's graph definition: each component is a two-space-indented entry of
+// its section.
+const definition = source('../../gpu-demo.yaml');
+const entry = (name: string) => {
+  const start = definition.indexOf(`\n  ${name}:\n`);
+  expect(start, name).toBeGreaterThan(-1);
+  const rest = definition.slice(start + 1);
+  const end = rest.slice(1).search(/\n {2}[\w-]+:\n|\n\S/);
+  return end < 0 ? rest : rest.slice(0, end + 1);
+};
+const kind = (name: string) => entry(name).match(/\n {4}kind: (\S+)/)?.[1];
+const reads = (name: string, producer: string) => {
+  const text = entry(name);
+  return text.includes(`\n    - from: ${producer}\n`) || text.includes(`\n    - ${producer}\n`)
+    || new RegExp(`\\n {4}inputs: \\[[^\\]]*\\b${producer}\\b`).test(text);
+};
 const node = (id: string) => {
   const found = nodes.find(n => n.id === id);
   if (!found) throw new Error(`Missing architecture node ${id}`);
@@ -45,27 +61,26 @@ describe('embedded architecture inventory and contracts', () => {
     expect(new Set(declared).size).toBe(19);
     expect([...declared].sort()).toEqual(expected.sort());
     expect(node('views').queryIds).toEqual(queryIds);
-    for (const id of expected.filter(id => !queryIds.includes(id as never))) expect(inputs).toContain(`"${id}"`);
+    for (const id of expected) expect(kind(id), id).toBe('drasi.query/indexed');
     for (const [id, table] of databaseInputs) {
       expect(inputs).toContain(`"${id}"`);
-      expect(source('../../../embedded/src/database.rs')).toContain(`"${table}"`);
+      expect(entry('postgres')).toContain(`{table: ${table}, `);
     }
     expect(node('simulator').schema).toBe(source('../../queries/simulation-inputs.cypher'));
     expect(node('scheduling').schema).toBe(source('../../queries/placement-gpus.cypher'));
   });
 
   it('matches native and plugin implementations and meaningful connections without a hypothetical writer path', () => {
-    const assembly = source('../../../embedded/src/main.rs');
-    const plugins = source('../../crates/native/src/plugins.rs');
     for (const id of ['configuration', 'simulator', 'placement']) {
       const implementation = node(id).implementation.match(/gpu\.lab\/[\w-]+/)?.[0];
       expect(implementation).toBeDefined();
-      expect(assembly).toContain(`("${id}", "${implementation}")`);
+      expect(kind(id)).toBe(implementation);
     }
     expect(node('policy').implementation).toContain('drasi.standard/policy');
     expect(node('optimization').implementation).toContain('drasi.standard/optimization');
-    expect(plugins).toContain('"drasi.standard/policy"');
-    expect(plugins).toContain('"drasi.standard/optimization"');
+    expect(kind('policy')).toBe('drasi.standard/policy');
+    expect(kind('solver')).toBe('drasi.standard/optimization');
+    expect(kind('capacity-check')).toBe('drasi.standard/optimization');
     for (const [from, to] of [
       ['configuration', 'simulation-inputs'], ['configuration', 'placement-pairs'], ['placement-pairs', 'policy'],
       ['policy', 'planner-policy'], ['policy', 'solver'], ['simulator', 'placement-gpus'],
@@ -73,7 +88,7 @@ describe('embedded architecture inventory and contracts', () => {
       ['solver', 'planner-solution'], ['solver', 'planner-status'], ['planner-solution', 'placement'],
       ['simulation-inputs', 'simulator'], ['planner-policy', 'simulator'],
       ['placement', 'plan-output'], ['plan-output', 'plan-writer'], ['placement', 'runtime-context'],
-    ]) expect(plugins).toContain(`("${from}", "${to}")`);
+    ]) expect(reads(to, from), `${from} -> ${to}`).toBe(true);
     expect(edges.find(e => e.id === 'evidence')?.sources).toEqual(['simulator', 'placement', 'policy', 'optimization', 'status']);
     expect(edges.filter(e => e.sources.includes('optimization') && e.targets.includes('writer'))).toEqual([]);
     expect(edges.filter(e => e.targets.includes('writer')).map(e => e.id)).toEqual(['candidate']);
@@ -91,7 +106,7 @@ describe('embedded architecture inventory and contracts', () => {
     const samples = source('../../crates/simulator/src/lib.rs').split('pub struct Sample {')[1].split('\n}')[0];
     const report = edges.find(e => e.id === 'reports');
     for (const field of report?.schema.matchAll(/^\s+(\w+):/gm) ?? []) expect(samples).toContain(`pub ${field[1]}:`);
-    expect(source('../../crates/native/src/inputs.rs')).toContain('MATCH (p:CandidatePlan) RETURN p.payload AS payload');
+    expect(entry('plan-output')).toContain('MATCH (p:CandidatePlan) RETURN p.payload AS payload');
     const control = source('../../../embedded/control/main.rs');
     expect(control).toContain('.route("/internal/placement-plans", post(write_plan))');
     expect(control).toContain('.route("/events/gpu-demo", get(events))');

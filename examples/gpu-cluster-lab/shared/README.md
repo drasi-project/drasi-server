@@ -6,12 +6,13 @@ the future [Drasi Server-hosted demo](../server/README.md).
 | Path | Contents |
 |---|---|
 | `crates/contracts/` | Domain types, validation, profiles, fingerprints and starting fixtures. |
-| `policies/` | Rego bundle evaluated by Core's `drasi.standard/policy` plugin. Placement and resilience use Core's `drasi.standard/optimization` plugin, configured in `crates/native/src/plugins.rs`. |
+| `gpu-demo.yaml` | The lab's graph definition: every component, its settings and inputs. The embedded runtime and the Server configuration both run it. |
+| `policies/` | Rego bundle evaluated by Core's `drasi.standard/policy` plugin, written into `gpu-demo.yaml`. Placement and resilience use Core's `drasi.standard/optimization` plugin, configured there too. |
 | `crates/simulator/` | Simulated execution and telemetry. |
-| `crates/native/` | Native computation plugin, query definitions/projections and diagnostic tools. |
+| `crates/native/` | The lab's plugin (plugin SDK), its tests over the definition, and the `inspect-trace` tool. |
 | `crates/control/` | Shared database operations and plan-writing client library. |
 | `migrations/` | Database schema, roles, publication and reset-state migrations. |
-| `queries/` | Continuous queries and reference queries. |
+| `queries/` | The texts of the definition's queries (a test keeps them equal) and reference queries. |
 | `ui/` | React dashboard, row contracts and UI tests. |
 | `docs/` | Common design and scenario runbook, with current implementation status linked to the embedded guide. |
 
@@ -24,10 +25,10 @@ The existing binary names are retained without duplicating library packages:
 `crates/control/Cargo.toml` points its `gpu-control` binary at
 `../embedded/control/main.rs` (relative to this directory), and
 `crates/native/Cargo.toml` points its optional `gpu-runtime` binary at
-`../embedded/src/main.rs`, which loads the Core policy and optimization plugin
-libraries named by `GPU_POLICY_PLUGIN` and `GPU_OPTIMIZATION_PLUGIN`. Their source code and deployment scripts belong to the
-embedded version; the native plugin remains independently buildable with
-`--features dynamic-plugin --lib`.
+`../embedded/src/main.rs`, which links every plugin the definition names. Their
+source code and deployment scripts belong to the embedded version; the plugin
+remains independently buildable with `--features dynamic-plugin --lib`, for
+Drasi Server.
 
 Native processors and runtime-status output each own a volatile producer identity
 for their constructed lifetime, using the actual component ID and native
@@ -37,14 +38,13 @@ immediate emitter's increasing logical progress. Wakeup emissions share that
 same identity and sequence. Reconstruction creates a new volatile epoch; these
 in-memory sample producers do not claim durable recovery ownership.
 
-The embedded PostgreSQL input statically registers Core's
-`drasi-computation-source-postgres` and `drasi-computation-bootstrap-postgres`
-definitions through `NativePlugin::from_definition`. These use the same native
-factories and operation boundaries as separately loaded libraries, inside the
-existing DrasiLib instance's single graph. The bootstrap and CDC source bind the
-actual database query's progress owner; its committed position carries the
-dedicated slot identity, database/schema binding and LSN. There is no separate
-PostgreSQL service, graph or private checkpoint store.
+The embedded runtime links Core's `drasi-source-postgres` and
+`drasi-bootstrap-postgres` plugins (`drasi.postgres/transactions` with its
+coordinated bootstrap), inside the instance's single graph. The source and the
+database query keep their state in the definition's RocksDB store; the
+source's committed position carries the dedicated slot identity,
+database/schema binding and LSN. There is no separate PostgreSQL service, graph
+or private checkpoint store.
 
 This is not a state-transparent rollout onto a pre-migration installation.
 Completed PostgreSQL positions without the managed-slot ownership field fail

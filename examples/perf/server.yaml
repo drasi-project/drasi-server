@@ -4,6 +4,8 @@
 # A Drasi Server configuration with one instance, described by its graph
 # definition. It replaces the generator `examples/native-perf-config.rs`.
 # The plugins its definition names must be installed in the plugins directory.
+# Parameters without a default are read from the environment variables of the
+# same name (PERF_SOURCE_PORT, PERF_RECEIVER_PORT).
 
 apiVersion: drasi.io/v1
 host: 0.0.0.0
@@ -20,8 +22,10 @@ instances:
           description: Every pipe, queue and outbox capacity (the generator's capacity argument).
         PERF_SOURCE_PORT:
           description: The HTTP source's port on 127.0.0.1 (run_comparison.py assigns a free port).
+          env: PERF_SOURCE_PORT
         PERF_RECEIVER_PORT:
           description: The observer port that receives the reaction's requests (run_comparison.py assigns a free port).
+          env: PERF_RECEIVER_PORT
       instance:
         id: performance
       defaults:

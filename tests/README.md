@@ -264,7 +264,7 @@ All `.rs` files in this directory are integration tests that run automatically w
 |------|------:|-------------|
 | `config_parsing_failure_test.rs` | 45 | Config validation - rejects snake_case fields, unknown fields, invalid values |
 | `config_value_integration_test.rs` | 5 | ConfigValue with static values and environment variable resolution |
-| `example_configs_validation_test.rs` | 29 | Validates all YAML configs in `examples/` directory |
+| `example_configs_validation_test.rs` | 1 | Compiles every example configuration's definitions against the plugins they name |
 | `readme_examples_validation_test.rs` | 4 | Validates YAML code blocks extracted from README.md |
 
 ### CLI Command Tests (37 tests)

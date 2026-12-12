@@ -1,41 +1,68 @@
+//! Opt-in diagnostics: the envelope recorder and its predicate queries
+//! (`GPU_LAB_DIAGNOSTICS=1`) and the query log (`GPU_LAB_LOG_QUERIES`). Both
+//! are application reactions the runtime adds to the instance's definition
+//! and supplies.
+
 use anyhow::{ensure, Context, Result};
-use async_trait::async_trait;
-use drasi_lib::graph::*;
-use gpu_native::projections;
+use drasi_lib::application::{ApplicationContext, ApplicationReaction};
+use drasi_lib::graph::{ConstructedComponent, InputEnvelope, QueryChangeCodec};
+use drasi_lib::DrasiLibBuilder;
+use drasi_plugin_sdk::contracts::{EnvelopeCodec, GraphChangeCodec};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroUsize,
     path::PathBuf,
+    sync::Arc,
 };
-use tokio::{fs, io::AsyncWriteExt};
+use tokio::{fs, io::AsyncWriteExt, sync::Mutex};
 
-pub const SINK: &str = "diagnostic-envelopes";
+/// The envelope recorder.
+pub const RECORDER: &str = "diagnostic-envelopes";
+/// The query log.
+pub const QUERY_LOG: &str = "gpu-query-log";
 pub const DIRECTORY: &str = "/tmp/gpu-lab-trace";
 pub const QUERIES: [&str; 3] = [
     "diagnostic-contexts",
     "diagnostic-workload-predicates",
     "diagnostic-placement-predicates",
 ];
+/// The lab's components whose graph changes the recorder keeps.
+const PRODUCERS: [&str; 7] = [
+    "configuration",
+    "simulator",
+    "placement",
+    "runtime-status",
+    "policy",
+    "solver",
+    "capacity-check",
+];
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The names of the queries of the lab's definition.
+fn query_inventory() -> Result<BTreeSet<String>> {
+    let definition: Value = serde_yaml::from_str(super::DEFINITION)?;
+    Ok(definition["transformers"]
+        .as_object()
+        .context("the lab's definition has no transformers")?
+        .iter()
+        .filter(|(_, entry)| entry["kind"] == "drasi.query/indexed")
+        .map(|(name, _)| name.clone())
+        .collect())
+}
 
 fn log_queries(value: Option<&str>) -> Result<Vec<String>> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
-    let all = gpu_native::inputs::DATABASE_QUERIES
-        .into_iter()
-        .chain(
-            gpu_native::inputs::processing_queries()
-                .into_iter()
-                .map(|q| q.0),
-        )
-        .chain(gpu_contracts::UI_QUERIES)
-        .collect::<BTreeSet<_>>();
+    let all = query_inventory()?;
     let queries = if value == "*" {
-        all.iter().copied().collect::<Vec<_>>()
+        all.iter().cloned().collect::<Vec<_>>()
     } else {
-        value.split(',').map(str::trim).collect()
+        value
+            .split(',')
+            .map(|query| query.trim().to_owned())
+            .collect()
     };
     let mut seen = BTreeSet::new();
     for query in &queries {
@@ -44,11 +71,11 @@ fn log_queries(value: Option<&str>) -> Result<Vec<String>> {
             "unknown GPU_LAB_LOG_QUERIES query: {query:?}"
         );
         ensure!(
-            seen.insert(*query),
+            seen.insert(query.clone()),
             "duplicate GPU_LAB_LOG_QUERIES query: {query}"
         );
     }
-    Ok(queries.into_iter().map(str::to_owned).collect())
+    Ok(queries)
 }
 
 pub fn configured_log_queries() -> Result<Vec<String>> {
@@ -60,42 +87,6 @@ pub fn configured_log_queries() -> Result<Vec<String>> {
     log_queries(value.as_deref())
 }
 
-pub struct QueryLog(ComponentDescriptor);
-impl QueryLog {
-    pub fn new() -> Result<Self> {
-        Ok(Self(ComponentDescriptor::try_new(
-            super::id("gpu-query-log")?,
-            vec![PortDescriptor::new(
-                PortId::try_new("in")?,
-                PortDirection::Input,
-                QueryChangeCodec::schema().descriptor().clone(),
-                PipeRequirements::default(),
-            )],
-        )?))
-    }
-}
-#[async_trait]
-impl ComputationComponent for QueryLog {
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.0
-    }
-    fn description(&self) -> ComponentDescription {
-        ComponentDescription::undeclared()
-    }
-    drasi_lib::passive_component_lifecycle!();
-}
-#[async_trait]
-impl EnvelopeSink for QueryLog {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
-    }
-    async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
-        let result = QueryChangeCodec::to_legacy_result(&input.envelope)?;
-        tracing::info!(query=%result.query_id, result=%serde_json::to_string(&result)?, "GPU query result");
-        Ok(())
-    }
-}
-
 pub fn enabled() -> Result<bool> {
     match std::env::var("GPU_LAB_DIAGNOSTICS") {
         Err(std::env::VarError::NotPresent) => Ok(false),
@@ -105,16 +96,23 @@ pub fn enabled() -> Result<bool> {
     }
 }
 
-pub fn definitions() -> Result<Vec<(&'static str, String, QueryExecutionSettings)>> {
+/// The diagnostic predicate queries, over the lab's UI query texts.
+fn definitions(definition: &Value) -> Result<Vec<(&'static str, String)>> {
+    let text = |name: &str| {
+        definition["transformers"][name]["config"]["query"]
+            .as_str()
+            .with_context(|| format!("{name} has no query text"))
+            .map(str::to_owned)
+    };
     let flags = "epoch_current, inputs_current, plan_applied, workload_matches, policy_current, report_current, assignment_matches";
-    let workloads = projections::WORKLOADS
+    let workloads = text("ui-workloads")?
         .split_once("WITH w, a, r, e, epoch_current")
-        .map(|(prefix, _)| prefix)
+        .map(|(prefix, _)| prefix.to_owned())
         .context("workload predicate prefix missing")?
         .replace("WITH w, a, r, e,\n", "WITH w, a, p, c, r, e, s,\n");
-    let placements = projections::PLACEMENTS
+    let placements = text("ui-placements")?
         .split_once("WITH p, a, c, r, e, epoch_current")
-        .map(|(prefix, _)| prefix)
+        .map(|(prefix, _)| prefix.to_owned())
         .context("placement predicate prefix missing")?
         .replace("WITH p, a, c, r, e,\n", "WITH p, a, c, r, e, s,\n");
     let operands = "toString(p.plan_version) AS saved_version, size(p.assignments) AS saved_count,
@@ -132,18 +130,76 @@ pub fn definitions() -> Result<Vec<(&'static str, String, QueryExecutionSettings
           a.config_fingerprint AS applied_config, c.config_fingerprint AS context_config,
           c.required_replicas AS required_replicas, a.application AS application,
           c.scheduling_signature AS context_scheduling, r.scheduling_signature AS readiness_scheduling,
-          c.policy_signature AS context_policy, r.policy_signature AS readiness_policy".into(), QueryExecutionSettings::default()),
+          c.policy_signature AS context_policy, r.policy_signature AS readiness_policy".into()),
         (QUERIES[1], format!("{workloads} RETURN w.workload_id AS workload_id, e.id AS execution_id,
           a IS NOT NULL AS applied_present, r IS NOT NULL AS readiness_present,
-          a.source_ready AS source_ready, r.inputs_ready AS inputs_ready, {flags}, {operands}"), projections::execution_settings()),
+          a.source_ready AS source_ready, r.inputs_ready AS inputs_ready, {flags}, {operands}")),
         (QUERIES[2], format!("{placements} RETURN e.id AS execution_id,
           a IS NOT NULL AS applied_present, c IS NOT NULL AS context_present, r IS NOT NULL AS readiness_present,
-          a.source_ready AS source_ready, c.current AS context_current, r.inputs_ready AS inputs_ready, {flags}, {operands}"), projections::execution_settings()),
+          a.source_ready AS source_ready, c.current AS context_current, r.inputs_ready AS inputs_ready, {flags}, {operands}")),
     ])
 }
 
+/// Adds the enabled diagnostics to the lab's definition.
+pub fn extend(definition: &mut Value) -> Result<()> {
+    if enabled()? {
+        let joins = definition["transformers"]["ui-workloads"]["config"]["joins"].clone();
+        for (name, query) in definitions(definition)? {
+            let mut config = json!({"query": query, "outboxCapacity": 128});
+            if name != QUERIES[0] {
+                config["joins"] = joins.clone();
+            }
+            definition["transformers"][name] = json!({
+                "kind": "drasi.query/indexed",
+                "inputs": PRODUCERS,
+                "config": config,
+            });
+        }
+        let inputs: Vec<String> = PRODUCERS
+            .iter()
+            .map(|producer| (*producer).to_owned())
+            .chain(query_inventory()?)
+            .chain(QUERIES.iter().map(|query| (*query).to_owned()))
+            .collect();
+        definition["reactions"][RECORDER] =
+            json!({"kind": "application", "completion": "handled", "inputs": inputs});
+    }
+    let logged = configured_log_queries()?;
+    if !logged.is_empty() {
+        definition["reactions"][QUERY_LOG] =
+            json!({"kind": "application", "completion": "handled", "inputs": logged});
+    }
+    Ok(())
+}
+
+/// Supplies the constructors of the enabled diagnostics.
+pub fn supply(mut builder: DrasiLibBuilder) -> Result<DrasiLibBuilder> {
+    if enabled()? {
+        builder = builder.with_application_component(RECORDER, |context: ApplicationContext| {
+            let recorder = Arc::new(Mutex::new(Recorder::new()?));
+            let reaction = ApplicationReaction::callback_for(&context, move |input| {
+                let recorder = recorder.clone();
+                async move { recorder.lock().await.handle(input).await }
+            })?;
+            Ok(ConstructedComponent::reaction(Box::new(reaction)))
+        });
+    }
+    if !configured_log_queries()?.is_empty() {
+        builder = builder.with_application_component(QUERY_LOG, |context: ApplicationContext| {
+            let reaction = ApplicationReaction::callback_for(&context, |input: InputEnvelope| async move {
+                let result = QueryChangeCodec::to_query_result(&input.envelope)?;
+                tracing::info!(query=%result.query_id, result=%serde_json::to_string(&result)?, "GPU query result");
+                Ok(())
+            })?;
+            Ok(ConstructedComponent::reaction(Box::new(reaction)))
+        });
+    }
+    Ok(builder)
+}
+
+/// Writes every envelope it receives, as one JSON line, to a new file in
+/// [`DIRECTORY`] for each construction.
 pub struct Recorder {
-    descriptor: ComponentDescriptor,
     codec: EnvelopeCodec,
     directory: PathBuf,
     path: PathBuf,
@@ -156,27 +212,9 @@ impl Recorder {
         Self::in_directory(PathBuf::from(DIRECTORY))
     }
     fn in_directory(directory: PathBuf) -> Result<Self> {
-        let mut codec = EnvelopeCodec::new(NonZeroUsize::new(8 * 1024 * 1024).unwrap());
+        let mut codec = EnvelopeCodec::new(NonZeroUsize::new(8 * 1024 * 1024).context("bound")?);
         codec.register_schema(GraphChangeCodec::schema())?;
-        let descriptor = ComponentDescriptor::try_new(
-            super::id(SINK)?,
-            [
-                ("graph", GraphChangeCodec::schema()),
-                ("query", QueryChangeCodec::schema()),
-            ]
-            .into_iter()
-            .map(|(name, schema)| {
-                Ok(PortDescriptor::new(
-                    PortId::try_new(name)?,
-                    PortDirection::Input,
-                    schema.descriptor().clone(),
-                    PipeRequirements::default(),
-                ))
-            })
-            .collect::<Result<Vec<_>>>()?,
-        )?;
         Ok(Self {
-            descriptor,
             codec,
             path: directory.join(format!("{}.ndjson", uuid::Uuid::new_v4())),
             directory,
@@ -185,34 +223,9 @@ impl Recorder {
             sequences: BTreeMap::new(),
         })
     }
-}
-#[async_trait]
-impl ComputationComponent for Recorder {
-    fn descriptor(&self) -> &ComponentDescriptor {
-        &self.descriptor
-    }
-    fn description(&self) -> ComponentDescription {
-        ComponentDescription::undeclared()
-    }
-    fn configuration(&self) -> Result<Value> {
-        Ok(json!({"directory":DIRECTORY,"max_total_bytes":MAX_BYTES}))
-    }
-    async fn initialize(&mut self, _: &InitializeContext) -> Result<()> {
-        Ok(())
-    }
-    // Recording happens only inside `handle`, so a pause needs no extra gate.
-    async fn pause(&mut self, _: &PauseContext) -> Result<()> {
-        Ok(())
-    }
-    async fn resume(&mut self, _: &ResumeContext) -> Result<()> {
-        Ok(())
-    }
-    // Trace files are diagnostics for operators and outlive the component.
-    async fn dispose(&mut self, _: &DisposeContext) -> Result<()> {
-        Ok(())
-    }
-    async fn start(&mut self, _: &StartContext) -> Result<()> {
-        ensure!(self.file.is_none(), "diagnostic recorder already started");
+
+    /// Opens a new trace file, refusing when the directory holds too much.
+    async fn open(&mut self) -> Result<()> {
         fs::create_dir_all(&self.directory).await?;
         let mut files = fs::read_dir(&self.directory).await?;
         let mut count = 0;
@@ -230,10 +243,6 @@ impl ComputationComponent for Recorder {
             count < 32 && self.bytes < MAX_BYTES,
             "diagnostic storage limit reached"
         );
-        self.path = self
-            .directory
-            .join(format!("{}.ndjson", uuid::Uuid::new_v4()));
-        self.sequences.clear();
         self.file = Some(
             fs::OpenOptions::new()
                 .write(true)
@@ -244,19 +253,10 @@ impl ComputationComponent for Recorder {
         Ok(())
     }
 
-    async fn stop(&mut self, _: &StopContext) -> Result<()> {
-        if let Some(mut file) = self.file.take() {
-            file.flush().await?;
-        }
-        Ok(())
-    }
-}
-#[async_trait]
-impl EnvelopeSink for Recorder {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Handled
-    }
     async fn handle(&mut self, input: InputEnvelope) -> Result<()> {
+        if self.file.is_none() {
+            self.open().await?;
+        }
         let stream = input.envelope.system().stream().as_str().to_owned();
         let sequence = input.envelope.system().sequence();
         ensure!(
@@ -266,9 +266,16 @@ impl EnvelopeSink for Recorder {
             "diagnostic stream did not advance"
         );
         let frame: Value = serde_json::from_slice(&self.codec.encode(&input.envelope)?)?;
+        // Traces tell query outputs from the lab's graph changes as `query`
+        // and `graph`, as the inspection tools read them.
+        let port = if QueryChangeCodec::is_query_output(&input.envelope) {
+            "query"
+        } else {
+            "graph"
+        };
         let mut line = serde_json::to_vec(&json!({
             "observed_at_ms": chrono::Utc::now().timestamp_millis(),
-            "port":input.port.as_str(), "frame":frame,
+            "port": port, "frame": frame,
         }))?;
         line.push(b'\n');
         let bytes = self
@@ -276,20 +283,23 @@ impl EnvelopeSink for Recorder {
             .checked_add(line.len() as u64)
             .context("trace size overflow")?;
         ensure!(bytes <= MAX_BYTES, "diagnostic storage limit reached");
-        self.file
+        let file = self
+            .file
             .as_mut()
-            .context("diagnostic recorder is stopped")?
-            .write_all(&line)
-            .await?;
+            .context("diagnostic recorder is closed")?;
+        file.write_all(&line).await?;
+        file.flush().await?;
         self.bytes = bytes;
         self.sequences.insert(stream, sequence);
         Ok(())
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_core::models::{ElementMetadata, ElementReference, SourceChange};
+    use drasi_plugin_sdk::contracts::{PortId, StreamId};
+    use drasi_plugin_sdk::types::models::{ElementMetadata, ElementReference, SourceChange};
 
     #[test]
     fn query_logging_is_opt_in_and_uses_the_real_query_inventory() -> Result<()> {
@@ -312,6 +322,14 @@ mod tests {
         Ok(())
     }
 
+    fn input(envelope: drasi_plugin_sdk::contracts::ChangeEnvelope) -> Result<InputEnvelope> {
+        Ok(InputEnvelope {
+            execution_context: Default::default(),
+            port: PortId::try_new("in")?,
+            envelope,
+        })
+    }
+
     #[tokio::test]
     async fn recorder_preserves_envelopes_and_rejects_repeated_sequences() -> Result<()> {
         let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -330,21 +348,10 @@ mod tests {
             3,
             None,
         )?;
-        let input = InputEnvelope {
-            port: PortId::try_new("graph")?,
-            envelope: envelope.clone(),
-        };
-        assert!(recorder.handle(input.clone()).await.is_err());
-        recorder
-            .start(&gpu_native::test_contexts::lib::start())
-            .await?;
-        recorder.handle(input.clone()).await?;
-        assert!(recorder.handle(input.clone()).await.is_err());
-        recorder
-            .stop(&gpu_native::test_contexts::lib::stop())
-            .await?;
-        let first = recorder.path.clone();
-        let recorded: Value = serde_json::from_slice(&fs::read(&first).await?)?;
+        recorder.handle(input(envelope.clone())?).await?;
+        assert!(recorder.handle(input(envelope.clone())?).await.is_err());
+        let recorded: Value = serde_json::from_slice(&fs::read(&recorder.path).await?)?;
+        assert_eq!(recorded["port"], "graph");
         let decoded = recorder
             .codec
             .decode(&serde_json::to_vec(&recorded["frame"])?)?;
@@ -354,14 +361,6 @@ mod tests {
             GraphChangeCodec::decode_changes(&decoded)?,
             GraphChangeCodec::decode_changes(&envelope)?
         );
-        recorder
-            .start(&gpu_native::test_contexts::lib::start())
-            .await?;
-        recorder.handle(input).await?;
-        recorder
-            .stop(&gpu_native::test_contexts::lib::stop())
-            .await?;
-        fs::remove_file(first).await?;
         fs::remove_file(&recorder.path).await?;
         fs::remove_dir(directory).await?;
         Ok(())
@@ -369,18 +368,18 @@ mod tests {
 
     #[tokio::test]
     async fn recorder_rejects_storage_exhaustion_before_writing() -> Result<()> {
-        let mut recorder = Recorder::new()?;
+        let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/native")
+            .join(format!("diagnostic-test-{}", uuid::Uuid::new_v4()));
+        let mut recorder = Recorder::in_directory(directory.clone())?;
+        recorder.open().await?;
         recorder.bytes = MAX_BYTES;
         let envelope =
             GraphChangeCodec::encode_changes(&[], StreamId::try_new("test/out")?, 1, None)?;
-        let error = recorder
-            .handle(InputEnvelope {
-                port: PortId::try_new("graph")?,
-                envelope,
-            })
-            .await
-            .unwrap_err();
+        let error = recorder.handle(input(envelope)?).await.unwrap_err();
         assert!(error.to_string().contains("storage limit"), "{error}");
+        fs::remove_file(&recorder.path).await?;
+        fs::remove_dir(directory).await?;
         Ok(())
     }
 }

@@ -1,12 +1,12 @@
 use crate::wire::Emitter;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_computation_contracts::{ComponentDescriptor, OutputEnvelope, StreamId};
-use drasi_computation_plugin_sdk::lifecycle::{
+use drasi_plugin_sdk::contracts::{ComponentDescriptor, OutputEnvelope, StreamId};
+use drasi_plugin_sdk::lifecycle::{
     nothing_to_do, DisposeContext, InitializeContext, LifecycleResult, PauseContext, ResumeContext,
     StartContext, StopContext,
 };
-use drasi_computation_plugin_sdk::{NativeComponent, NativeSource};
+use drasi_plugin_sdk::{PluginComponent, PluginSource};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
@@ -427,7 +427,7 @@ impl Producer {
         descriptor: ComponentDescriptor,
         configuration: serde_json::Value,
         hub: Arc<Hub>,
-        scope: Option<&drasi_computation_plugin_sdk::wire::Scope>,
+        scope: Option<&drasi_plugin_sdk::wire::Scope>,
     ) -> Result<Self> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -450,7 +450,7 @@ impl Producer {
     }
 }
 #[async_trait]
-impl NativeComponent for Producer {
+impl PluginComponent for Producer {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -504,7 +504,7 @@ impl NativeComponent for Producer {
     }
 }
 #[async_trait]
-impl NativeSource for Producer {
+impl PluginSource for Producer {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         anyhow::ensure!(self.running, "status producer is stopped");
         loop {

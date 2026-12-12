@@ -1,24 +1,20 @@
 # GPU Cluster Lab
 
 GPU Cluster Lab demonstrates continuous GPU workload placement using Drasi
-queries, native computation components, a policy engine, and simulated telemetry.
+queries, the lab's own plugin components, a policy engine, and simulated telemetry.
 The application assets are shared; the hosting arrangements are kept separate.
 
-> **Not runnable against this Server yet.** The embedded runtime and the
-> shared crates are built on the computation SDK crates that the move to
-> graph definitions removed (`drasi-computation-contracts`,
-> `drasi-computation-plugin-sdk`, the `drasi-computation-*` plugins and the
-> host SDK's `computation` loader), and the runtime assembles its graph in code
-> rather than from a definition. Moving it to a definition needs its native
-> plugins (policy, solver, capacity check, plan writer and the database inputs)
-> ported to the plugin SDK, and its diagnostics recorder is an application
-> reaction with two input ports (`graph` and `query`), which this version does
-> not support. See `docs/remaining-work.md` (SW-42).
+The lab's graph is one definition, [shared/gpu-demo.yaml](shared/gpu-demo.yaml).
+The embedded runtime builds its DrasiLib instance from it and links every plugin
+it names; the lab's own components are a plugin-SDK plugin
+(`shared/crates/native`). Results leave the graph only through reactions: the UI
+reads the `gpu-demo-ui` SSE reaction, and the runtime reads the queries it needs
+through its own application reaction.
 
 | Directory | Status and purpose |
 |---|---|
-| [embedded/](embedded/README.md) | The previous demo; not runnable against this Server (see above). Its custom `gpu-runtime` executable embeds `DrasiLib` and Drasi Server API/UI routes. |
-| [server/](server/README.md) | Reserved for the stock `drasi-server`-hosted version. Not implemented or runnable yet. |
+| [embedded/](embedded/README.md) | The demo. Its `gpu-runtime` executable builds the instance from the definition and serves the Drasi Server API/UI routes for it. |
+| [server/](server/README.md) | The same definition hosted by the stock `drasi-server`: it builds and validates, but does not run the lab yet (see its README). |
 | [shared/](shared/README.md) | Domain libraries, native plugin, database helpers and migrations, policies, queries, React UI, fixtures and common documentation. |
 
 ## Run the existing demo
@@ -112,8 +108,9 @@ select a new database volume or different image names. Local `.env` credentials
 and `.build` artifacts belong in `embedded/`; Rust artifacts belong in
 `shared/target/`. None are versioned.
 
-The existing host and application behavior are retained. This layout change
-does not implement the Server-hosted version or change the live scenario.
+The existing host and application behavior are retained. The Server-hosted
+version runs the same definition but lacks the host's bootstrap and readiness
+feeds (see [server/](server/README.md)).
 The shared Cargo manifests retain the existing package and binary names;
 embedded executable sources are referenced explicitly from those manifests.
 The root `rust-toolchain.toml` and Docker build context are common to the layout.

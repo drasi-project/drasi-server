@@ -1,12 +1,12 @@
 use anyhow::{ensure, Context, Result};
-use drasi_computation_contracts::{
+use drasi_plugin_sdk::contracts::{
     ChangeEnvelope, ChangeOperation, ComponentId, GraphChangeCodec, GraphProducerIdentity,
     GraphProducerProgress, InputEnvelope, OutputEnvelope, PortId, QueryChangeCodec, StreamId,
 };
-use drasi_computation_plugin_sdk::wire::Scope;
-use drasi_core_types::models::{
+use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, ElementValue, SourceChange,
 };
+use drasi_plugin_sdk::wire::Scope;
 use gpu_contracts::{policy::Assessment, Configuration, Plan, Settings};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
@@ -196,6 +196,7 @@ impl Emitter {
         GraphProducerProgress::annotate(&mut envelope, &self.identity, sequence)?;
         self.sequence = sequence;
         Ok(vec![OutputEnvelope {
+            execution_context: Default::default(),
             port: PortId::try_new("out")?,
             envelope,
         }])

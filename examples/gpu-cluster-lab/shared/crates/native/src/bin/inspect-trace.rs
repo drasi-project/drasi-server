@@ -1,8 +1,8 @@
 use anyhow::{ensure, Context, Result};
-use drasi_computation_contracts::{
+use drasi_plugin_sdk::contracts::{
     ChangeOperation, EnvelopeCodec, GraphChangeCodec, QueryChangeCodec,
 };
-use drasi_core_types::models::SourceChange;
+use drasi_plugin_sdk::types::models::SourceChange;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -37,15 +37,15 @@ fn main() -> Result<()> {
             for change in GraphChangeCodec::decode_changes(&envelope)? {
                 changes.push(match change {
                     SourceChange::Insert { element } | SourceChange::Replace { element } => json!({
-                        "metadata":element.get_metadata(),
-                        "properties":Value::Object(element.get_properties().into()),
+                        "metadata":element.metadata(),
+                        "properties":Value::Object(element.properties().into()),
                     }),
                     SourceChange::Update {
                         element,
                         removed_properties,
                     } => json!({
-                        "metadata":element.get_metadata(),
-                        "properties":Value::Object(element.get_properties().into()),
+                        "metadata":element.metadata(),
+                        "properties":Value::Object(element.properties().into()),
                         "removed_properties":removed_properties,
                     }),
                     SourceChange::Delete { metadata } => json!({"deleted":metadata}),

@@ -93,7 +93,7 @@ class NativeSseClient extends DrasiClient {
     });
   }
 
-  private async read(path: string, signal: AbortSignal): Promise<unknown> {
+  private async readInstance(path: string, signal: AbortSignal): Promise<unknown> {
     const { origin, instanceId } = this.nativeOptions;
     const response = await fetch(`${origin}/api/v1/instances/${encodeURIComponent(instanceId)}/${path}`, {
       signal, credentials: 'same-origin', redirect: 'error',
@@ -118,8 +118,8 @@ class NativeSseClient extends DrasiClient {
     try {
       const { outputs, reactionId } = this.nativeOptions;
       const [runtime, reaction] = await Promise.all([
-        this.read('runtime', requestSignal),
-        this.read(`reactions/${encodeURIComponent(reactionId)}`, requestSignal),
+        this.readInstance('runtime', requestSignal),
+        this.readInstance(`reactions/${encodeURIComponent(reactionId)}`, requestSignal),
       ]);
       validateNativeSseGraph(runtime, reaction, outputs, reactionId);
     } catch (error) {

@@ -1,159 +1,197 @@
-//! An in-process copy of the runtime's processing graph: the database
-//! configuration query, the lab transformers, the processing queries and the
-//! real `drasi.standard/policy` and `drasi.standard/optimization` instances,
-//! wired by the same `plugins::EDGES` the runtime registers.
+//! The lab's processing graph, run from the lab's definition in a DrasiLib
+//! instance: an application source stands in for the PostgreSQL source, and
+//! the test does what the runtime does at startup (bootstrap boundary).
+use super::graph::{middleware, WAIT};
 use super::*;
 use crate::inputs::{
     BootstrapBoundary, QueryBootstrapRow, QueryBootstrapWatermark, DATABASE_QUERY,
 };
-use drasi_computation_plugin_sdk::{testing, Component, ControlSender, Factory};
+use drasi_host_sdk::{management::HostManagementResources, plugins::PluginLibrary, PluginRegistry};
+use drasi_lib::application::{ApplicationContext, ApplicationSource, ApplicationSourceHandle};
+use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
+use drasi_lib::management::{ApplyMode, ApplyOptions};
+use drasi_lib::test_support::results;
+use drasi_lib::DrasiLib;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
+use tokio::sync::mpsc;
 
-pub(super) enum Node {
-    Native(Box<dyn NativeTransformer>),
-    Query(Box<ContinuousQueryTransformer>),
-}
+/// The producers whose outputs the lab logs.
+const PRODUCERS: [&str; 7] = [
+    "runtime-status",
+    "configuration",
+    "simulator",
+    "placement",
+    "policy",
+    "solver",
+    "capacity-check",
+];
 
 pub(super) struct Lab {
-    nodes: BTreeMap<String, Node>,
-    edges: Vec<(String, String)>,
-    database: Emitter,
+    core: DrasiLib,
+    database: ApplicationSourceHandle,
+    emitter: Emitter,
     records: Vec<Value>,
-    configuration: Arc<std::sync::Mutex<crate::lifecycle::Signals>>,
-    bootstrapped: bool,
+    queries: Vec<String>,
+    streams: BTreeMap<String, String>,
+    output: mpsc::Receiver<InputEnvelope>,
+    rows: BTreeMap<String, Vec<Value>>,
     pub(super) workers: Arc<Workers>,
     pub(super) log: Vec<(String, OutputEnvelope)>,
 }
 
-fn plugin(factory: &dyn Factory, name: &str, config: Value) -> Result<Box<dyn NativeTransformer>> {
-    let request =
-        testing::create_request(factory, &crate::test_contexts::component_id(name)?, config);
-    match factory
-        .create(&request, ControlSender::default())?
-        .component
-    {
-        Component::Transformer(transformer) => Ok(transformer),
-        _ => anyhow::bail!("{name} is not a transformer"),
-    }
+/// The lab's definition with an application source for the database, the
+/// query reading it without the PostgreSQL JSON decoding (the fixture's rows
+/// are already decoded), and only the UI queries in `ui`.
+fn definition(ui: &[&str]) -> Result<Value> {
+    let mut definition = super::graph::definition()?;
+    let object = definition.as_object_mut().context("definition")?;
+    object.remove("storage");
+    object.remove("bootstrapProviders");
+    object.remove("reactions");
+    let sources = object
+        .get_mut("sources")
+        .and_then(Value::as_object_mut)
+        .context("sources")?;
+    let id = sources["postgres"]["id"].clone();
+    sources.insert("postgres".into(), json!({"kind": "application", "id": id}));
+    let transformers = object
+        .get_mut("transformers")
+        .and_then(Value::as_object_mut)
+        .context("transformers")?;
+    transformers.retain(|name, _| !name.starts_with("ui-") || ui.contains(&name.as_str()));
+    let input = transformers
+        .get_mut(DATABASE_QUERY)
+        .and_then(Value::as_object_mut)
+        .context("input-configuration")?;
+    input.remove("storage");
+    input.insert(
+        "inputs".into(),
+        json!([{"from": "postgres", "pipe": {"capacity": 1}}]),
+    );
+    let config = input
+        .get_mut("config")
+        .and_then(Value::as_object_mut)
+        .context("input-configuration config")?;
+    config.remove("middleware");
+    config.remove("sourceTransactions");
+    Ok(definition)
 }
 
 impl Lab {
-    /// Builds the processing graph plus the named UI queries, which observe
-    /// the database tables and every producer as in the runtime.
+    /// Runs the processing graph plus the named UI queries.
     pub(super) async fn new(ui: &[&str]) -> Result<Self> {
         let workers = Arc::new(Workers::default());
-        let mut nodes = BTreeMap::new();
-        let configuration = processor(Kind::Configuration, workers.clone())?;
-        let signals = configuration.signals.clone();
-        for (name, node) in [
-            ("configuration", configuration),
-            ("simulator", processor(Kind::Simulator, workers.clone())?),
-            ("placement", processor(Kind::Placement, workers.clone())?),
+        let mut plugins = PluginRegistry::new();
+        for definition in [
+            crate::plugin_with_workers(workers.clone()),
+            drasi_transformer_query::plugin_with_middleware_registry(middleware()),
+            drasi_transformer_policy::plugin(),
+            drasi_transformer_optimization::plugin(),
         ] {
-            let mut node: Box<dyn NativeTransformer> = Box::new(node);
-            node.start(&mut crate::test_contexts::sdk::start()).await?;
-            nodes.insert(name.to_owned(), Node::Native(node));
+            plugins.register_plugin(PluginLibrary::from_definition(definition?)?)?;
         }
-        for (name, mut node) in [
-            (
-                "policy",
-                plugin(
-                    &drasi_computation_transformer_policy::PolicyFactory,
-                    "policy",
-                    crate::plugins::policy(),
-                )?,
-            ),
-            (
-                "solver",
-                plugin(
-                    &drasi_computation_transformer_optimization::OptimizationFactory,
-                    "solver",
-                    crate::plugins::solver(),
-                )?,
-            ),
-            (
-                "capacity-check",
-                plugin(
-                    &drasi_computation_transformer_optimization::OptimizationFactory,
-                    "capacity-check",
-                    crate::plugins::capacity_check(),
-                )?,
-            ),
-        ] {
-            node.start(&mut drasi_computation_plugin_sdk::testing::contexts::start())
-                .await?;
-            nodes.insert(name.to_owned(), Node::Native(node));
-        }
-        let text = crate::inputs::database_queries().remove(0).1;
-        nodes.insert(
-            DATABASE_QUERY.into(),
-            Node::Query(Box::new(query(DATABASE_QUERY, &text).await?)),
-        );
-        for (id, text, settings) in crate::inputs::processing_queries() {
-            nodes.insert(
-                id.into(),
-                Node::Query(Box::new(configured_query(id, text, settings).await?)),
-            );
-        }
-        let mut edges: Vec<(String, String)> = vec![
-            ("database".into(), DATABASE_QUERY.into()),
-            (DATABASE_QUERY.into(), "configuration".into()),
-        ];
-        edges.extend(
-            crate::plugins::EDGES
-                .iter()
-                .filter(|(from, to)| nodes.contains_key(*from) && nodes.contains_key(*to))
-                .map(|(from, to)| ((*from).to_owned(), (*to).to_owned())),
-        );
-        for (id, text, settings) in crate::projections::definitions() {
-            if !ui.contains(&id) {
-                continue;
+        let definition = definition(ui)?;
+        let queries = definition["transformers"]
+            .as_object()
+            .context("transformers")?
+            .iter()
+            .filter(|(_, entry)| entry["kind"] == "drasi.query/indexed")
+            .map(|(name, _)| name.clone())
+            .collect();
+        let slot = Arc::new(std::sync::Mutex::new(None));
+        let constructed = slot.clone();
+        let core = DrasiLib::builder()
+            .with_component_factories(plugins.factory_registry()?)
+            .with_provider_registry(plugins.provider_registry()?.definition_registry()?)
+            .with_management_resources(Arc::new(HostManagementResources::new(
+                &plugins,
+                middleware(),
+            )?))
+            .with_definition(GraphDefinition::from_yaml(&serde_json::to_string(
+                &definition,
+            )?)?)
+            .with_application_component("postgres", move |context: ApplicationContext| {
+                let (source, handle) = ApplicationSource::channel_for(
+                    &context,
+                    std::num::NonZeroUsize::new(4096).expect("capacity"),
+                )?;
+                *constructed.lock().expect("source slot") = Some(handle);
+                Ok(ConstructedComponent::source(Box::new(source)))
+            })
+            .build()
+            .await?;
+        core.start().await?;
+        let database = tokio::time::timeout(WAIT, async {
+            loop {
+                if let Some(handle) = slot.lock().expect("source slot").clone() {
+                    return handle;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
             }
-            nodes.insert(
-                id.into(),
-                Node::Query(Box::new(configured_query(id, text, settings).await?)),
-            );
-            for producer in [
-                "runtime-status",
-                "configuration",
-                "simulator",
-                "placement",
-                "policy",
-                "solver",
-                "capacity-check",
-            ] {
-                edges.push((producer.into(), id.into()));
-            }
+        })
+        .await
+        .context("the database source was not constructed")?;
+        let output = results::add_output(&core, "lab-log", &PRODUCERS).await?;
+        let mut streams = BTreeMap::new();
+        for producer in PRODUCERS {
+            let id = core
+                .component_by_name(&drasi_lib::ComponentName::try_new(producer)?)?
+                .id()
+                .clone();
+            streams.insert(format!("{id}/out"), producer.to_owned());
         }
         Ok(Self {
-            nodes,
-            edges,
-            database: Emitter::new(
+            core,
+            database,
+            emitter: Emitter::new(
                 StreamId::try_new("lab-database")?,
                 crate::test_contexts::component_id("lab-database")?,
                 None,
             )?,
             records: Vec::new(),
-            configuration: signals,
-            bootstrapped: false,
+            queries,
+            streams,
+            output,
+            rows: BTreeMap::new(),
             workers,
             log: Vec::new(),
         })
     }
 
-    /// Adds a test-only query fed by `producers`.
+    /// Adds a test-only query `id` that reads `producers`.
     pub(super) async fn probe(&mut self, id: &str, text: &str, producers: &[&str]) -> Result<()> {
-        self.nodes
-            .insert(id.into(), Node::Query(Box::new(query(id, text).await?)));
-        for producer in producers {
-            self.edges.push(((*producer).into(), id.into()));
+        let definition = json!({
+            "version": 1,
+            "transformers": {id: {
+                "kind": "drasi.query/indexed",
+                "inputs": producers,
+                "config": {"query": text},
+            }},
+        });
+        self.core
+            .apply_definition(
+                &GraphDefinition::from_yaml(&serde_json::to_string(&definition)?)?,
+                ApplyOptions {
+                    mode: ApplyMode::Merge,
+                    ..Default::default()
+                },
+            )
+            .await?;
+        self.queries.push(id.to_owned());
+        Ok(())
+    }
+
+    async fn write(&mut self, changes: Vec<SourceChange>) -> Result<()> {
+        if !changes.is_empty() {
+            self.database.send_batch(changes).await?;
         }
         Ok(())
     }
 
-    /// Writes the fixture's tables and bootstraps the configuration processor
-    /// from the database query's snapshot, as the runtime's boundary does.
+    /// Writes the fixture's tables, waits for the database query to hold
+    /// them, and sends the configuration processor the bootstrap boundary
+    /// over the query's control channel, as the runtime does.
     pub(super) async fn bootstrap(
         &mut self,
         fixture: &fixtures::Fixture,
@@ -167,37 +205,62 @@ impl Lab {
         for (index, record) in self.records.iter().enumerate() {
             let mut value = record["value"].clone();
             value["__gpu_table"] = record["table"].clone();
-            changes.extend(self.database.record(
+            changes.extend(self.emitter.record(
                 record["table"].as_str().context("table")?,
                 &index.to_string(),
                 &value,
             )?);
         }
-        let outputs = self.database.emit(changes, None)?;
-        self.deliver("database", outputs).await?;
-        let Some(Node::Query(query)) = self.nodes.get(DATABASE_QUERY) else {
-            unreachable!()
+        self.write(changes).await?;
+        let expected = self.records.len();
+        let deadline = tokio::time::Instant::now() + WAIT;
+        let current = loop {
+            let current = results::query_results_by_name(&self.core, DATABASE_QUERY, WAIT).await?;
+            if current.rows.values().next().is_some_and(|row| {
+                row["records"]
+                    .as_array()
+                    .is_some_and(|records| records.len() == expected)
+            }) {
+                break current;
+            }
+            anyhow::ensure!(
+                tokio::time::Instant::now() < deadline,
+                "the database query did not hold the fixture"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
         };
-        let snapshot = query.results().snapshot()?;
-        let row = QueryChangeCodec::decode_row(snapshot.rows.values().next().context("no row")?)?;
-        self.configuration.lock().unwrap().bootstrap = Some(BootstrapBoundary {
+        let (signature, row) = current.rows.into_iter().next().context("no row")?;
+        let boundary = BootstrapBoundary {
             epoch,
             queries: BTreeMap::from([(
                 DATABASE_QUERY.into(),
                 QueryBootstrapWatermark {
-                    sequence: snapshot.as_of_sequence,
+                    sequence: current.as_of_sequence,
                     row_count: 1,
                     rows: Some(vec![QueryBootstrapRow {
-                        signature: row.signature.context("row signature")?,
-                        records: serde_json::from_value(serde_json::to_value(
-                            row.values["records"].clone(),
-                        )?)?,
+                        signature,
+                        records: serde_json::from_value(row["records"].clone())?,
                     }]),
                 },
             )]),
-        });
-        self.bootstrapped = true;
-        self.pump().await
+        };
+        let control = self
+            .core
+            .component_by_name(&drasi_lib::ComponentName::try_new(DATABASE_QUERY)?)?
+            .control()?;
+        let target = crate::test_contexts::component_id("configuration")?;
+        for (kind, payload) in crate::bootstrap::notifications(&boundary)? {
+            control.notify_neighbor(&target, ControlNotification::Custom { kind, payload })?;
+        }
+        let mut configured = false;
+        self.until("the configuration's first output", |lab| {
+            configured = configured
+                || !lab
+                    .payloads("configuration", "FleetConfiguration")?
+                    .is_empty();
+            Ok(configured)
+        })
+        .await
     }
 
     /// Inserts a database row into `table`.
@@ -207,11 +270,10 @@ impl Lab {
         let mut value = self.records[index]["value"].clone();
         value["__gpu_table"] = json!(table);
         let change = self
-            .database
+            .emitter
             .record(table, &index.to_string(), &value)?
             .context("unchanged row")?;
-        let outputs = self.database.emit(vec![change], None)?;
-        self.deliver("database", outputs).await
+        self.write(vec![change]).await
     }
 
     /// Edits the first database row of `table` accepted by `select`.
@@ -240,95 +302,49 @@ impl Lab {
         let mut value = record["value"].clone();
         value["__gpu_table"] = json!(table);
         let change = self
-            .database
+            .emitter
             .record(table, &index.to_string(), &value)?
             .context("unchanged row")?;
-        let outputs = self.database.emit(vec![change], None)?;
-        self.deliver("database", outputs).await
+        self.write(vec![change]).await
     }
 
-    /// Delivers `outputs` of `from` through the graph.
-    pub(super) async fn deliver(&mut self, from: &str, outputs: Vec<OutputEnvelope>) -> Result<()> {
-        let mut queue: VecDeque<_> = outputs.into_iter().map(|o| (from.to_owned(), o)).collect();
-        while let Some((from, output)) = queue.pop_front() {
-            self.log.push((from.clone(), output.clone()));
-            let targets: Vec<_> = self
-                .edges
-                .iter()
-                .filter(|(source, _)| *source == from)
-                .map(|(_, target)| target.clone())
-                .collect();
-            for target in targets {
-                if target == "configuration" && !self.bootstrapped {
-                    continue;
-                }
-                let input = InputEnvelope {
-                    port: PortId::try_new("in")?,
-                    envelope: output.envelope.clone(),
-                };
-                let produced = match self.nodes.get_mut(&target).context("node")? {
-                    Node::Native(node) => {
-                        let produced = node
-                            .transform(input)
-                            .await
-                            .with_context(|| format!("{target} processing {from}"))?;
-                        node.delivery_completed(&produced).await?;
-                        produced
-                    }
-                    Node::Query(query) => {
-                        let produced = query
-                            .transform(input)
-                            .await
-                            .with_context(|| format!("{target} processing {from}"))?;
-                        query.delivery_completed(&produced).await?;
-                        produced
-                    }
-                };
-                queue.extend(produced.into_iter().map(|o| (target.clone(), o)));
+    /// Reads the outputs logged so far and every query's current rows.
+    async fn refresh(&mut self) -> Result<()> {
+        while let Ok(input) = self.output.try_recv() {
+            let stream = input.envelope.system().stream().to_string();
+            let producer = self
+                .streams
+                .get(&stream)
+                .with_context(|| format!("unexpected logged stream {stream}"))?
+                .clone();
+            self.log.push((
+                producer,
+                OutputEnvelope {
+                    execution_context: input.execution_context,
+                    port: PortId::try_new("out")?,
+                    envelope: input.envelope,
+                },
+            ));
+        }
+        for query in self.queries.clone() {
+            if let Ok(rows) =
+                results::query_rows_by_name(&self.core, &query, Duration::from_millis(500)).await
+            {
+                self.rows.insert(query, rows);
             }
         }
         Ok(())
     }
 
-    /// Runs every component's due timers once.
-    pub(super) async fn pump(&mut self) -> Result<()> {
-        let names: Vec<_> = self.nodes.keys().cloned().collect();
-        for name in names {
-            let produced = match self.nodes.get_mut(&name).context("node")? {
-                Node::Native(node) => {
-                    let mut produced = Vec::new();
-                    while node.has_pending_emissions() {
-                        produced.extend(node.continue_transform().await?);
-                    }
-                    if node.wakeup_source().is_some() {
-                        produced.extend(node.on_wakeup().await?);
-                    }
-                    produced
-                }
-                Node::Query(query) => {
-                    if query.wakeup_source().is_none() {
-                        continue;
-                    }
-                    query.on_wakeup().await?
-                }
-            };
-            if let Node::Query(query) = self.nodes.get_mut(&name).context("node")? {
-                query.delivery_completed(&produced).await?;
-            }
-            self.deliver(&name, produced).await?;
-        }
-        Ok(())
-    }
-
-    /// Pumps timers until `done` holds.
+    /// Waits until `done` holds.
     pub(super) async fn until(
         &mut self,
         what: &str,
         mut done: impl FnMut(&mut Self) -> Result<bool>,
     ) -> Result<()> {
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = Instant::now() + WAIT;
         loop {
-            self.pump().await?;
+            self.refresh().await?;
             if done(self)? {
                 return Ok(());
             }
@@ -337,22 +353,13 @@ impl Lab {
         }
     }
 
-    /// The current rows of query `id`.
+    /// The rows of query `id` when last read.
     pub(super) fn rows(&self, id: &str) -> Result<Vec<Value>> {
-        let Some(Node::Query(query)) = self.nodes.get(id) else {
-            anyhow::bail!("{id} is not a query");
-        };
-        query
-            .results()
-            .snapshot()?
-            .rows
-            .values()
-            .map(|record| {
-                Ok(serde_json::to_value(
-                    QueryChangeCodec::decode_row(record)?.values,
-                )?)
-            })
-            .collect()
+        anyhow::ensure!(
+            self.queries.iter().any(|query| query == id),
+            "{id} is not a query"
+        );
+        Ok(self.rows.get(id).cloned().unwrap_or_default())
     }
 
     /// Payloads `producer` emitted with `label`, oldest first.
@@ -376,14 +383,7 @@ impl Lab {
     }
 
     pub(super) async fn stop(self) -> Result<()> {
-        for (_, node) in self.nodes {
-            match node {
-                Node::Native(mut node) => {
-                    node.stop(&crate::test_contexts::sdk::stop()).await?;
-                }
-                Node::Query(mut query) => query.stop(&crate::test_contexts::lib::stop()).await?,
-            }
-        }
+        self.core.stop().await?;
         Ok(())
     }
 }

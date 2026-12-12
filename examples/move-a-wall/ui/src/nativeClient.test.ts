@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
-import { NativeSseProvider, validateNativeSseGraph as validateGraph } from '@drasi/example-native-sse';
+import { NativeSseProvider, validateNativeSseGraph as validateGraph, type NativeOutput } from '@drasi/example-native-sse';
 import { queryIds } from './records';
 
-const outputs = queryIds.map(id => ({ id, component: id, port: 'out' }));
+const outputs: NativeOutput[] = queryIds.map(id => ({ id, component: id, port: 'out' }));
 const validateNativeSseGraph = ({ runtime, reaction }: ReturnType<typeof instance>) =>
   validateGraph(runtime, reaction, outputs, 'wall-ui');
 

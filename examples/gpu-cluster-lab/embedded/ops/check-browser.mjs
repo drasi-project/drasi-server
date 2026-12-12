@@ -15,10 +15,12 @@ const { chromium } = await import(pathToFileURL(path.resolve(process.env.PLAYWRI
 const failures = [], observed = new Set();
 const browser = await chromium.launch({ headless: true });
 let page;
+// Query results leave the graph only through reactions: a query's rows are
+// the UI SSE reaction's snapshot of it, served through the control service.
 async function rows(query) {
-  const response = await fetch(`${demo}/api/v1/instances/gpu-demo/queries/${query}/results`);
+  const response = await fetch(`${demo}/snapshot/${query}`);
   assert.equal(response.status, 200);
-  const { data } = await response.json();
+  const data = (await response.json()).map(change => change.after);
   assert.ok(Array.isArray(data));
   const keys = new Set();
   for (const row of data) {

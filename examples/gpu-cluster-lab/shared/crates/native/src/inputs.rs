@@ -1,44 +1,12 @@
 use anyhow::{ensure, Context, Result};
-use drasi_computation_contracts::{
+use drasi_plugin_sdk::contracts::{
     ChangeOperation, QueryChangeCodec, ResultNodeProjector, ResultOperationMetadata,
 };
 use gpu_contracts::{Configuration, Plan, Settings};
-use gpu_control::db::Table;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use uuid::Uuid;
-
-pub const SIMULATION_QUERY: &str = include_str!("../../../queries/simulation-inputs.cypher");
-pub const PAIRS_QUERY: &str = include_str!("../../../queries/placement-pairs.cypher");
-pub const GPUS_QUERY: &str = include_str!("../../../queries/placement-gpus.cypher");
-pub const CANDIDATES_QUERY: &str = include_str!("../../../queries/placement-candidates.cypher");
-pub const PLANNER_POLICY_QUERY: &str = include_str!("../../../queries/planner-policy.cypher");
-
-/// Continuous queries feeding the native, policy and optimization transformers.
-#[cfg(any(test, feature = "runtime", feature = "query-isolation"))]
-pub fn processing_queries() -> Vec<(
-    &'static str,
-    &'static str,
-    drasi_lib::graph::QueryExecutionSettings,
-)> {
-    use drasi_lib::graph::QueryExecutionSettings;
-    let labelled = |label: &str, mut settings: QueryExecutionSettings| {
-        settings.result.label = Some(label.into());
-        settings
-    };
-    vec![
-        ("simulation-inputs", SIMULATION_QUERY, QueryExecutionSettings::default()),
-        ("placement-pairs", PAIRS_QUERY, labelled("PlacementPair", crate::projections::pair_settings())),
-        ("placement-gpus", GPUS_QUERY, labelled("PlacementGpu", crate::projections::cluster_settings())),
-        ("placement-candidates", CANDIDATES_QUERY, labelled("PlacementCandidate", crate::projections::cluster_settings())),
-        ("planner-policy", PLANNER_POLICY_QUERY, QueryExecutionSettings::default()),
-        ("planner-solution", "MATCH (a:PlacementAssignment) RETURN a.workload_id AS workload_id, a.replica_index AS replica_index, a.gpu_id AS gpu_id", QueryExecutionSettings::default()),
-        ("planner-status", "MATCH (s:PlacementStatus) RETURN s.status AS status, s.detail AS detail, s.signature AS signature, s.provenance AS provenance", QueryExecutionSettings::default()),
-        ("plan-output", "MATCH (p:CandidatePlan) RETURN p.payload AS payload", QueryExecutionSettings::default()),
-        ("runtime-context", "MATCH (c:SchedulingContext) RETURN c.scheduling_signature AS scheduling_signature, c.policy_signature AS policy_signature, c.required_replicas AS required_replicas, c.current AS current", QueryExecutionSettings::default()),
-    ]
-}
 
 pub const DATABASE_QUERY: &str = "input-configuration";
 pub const DATABASE_QUERIES: [&str; 1] = [DATABASE_QUERY];
@@ -51,36 +19,6 @@ pub const TABLE_INPUTS: [(&str, &str); 7] = [
     ("input-workloads", "workload_requirements"),
     ("input-plan", "gpu_placements"),
 ];
-
-pub fn database_queries() -> Vec<(&'static str, String)> {
-    let tables = [
-        Table::Clusters,
-        Table::Policies,
-        Table::Data,
-        Table::Gpus,
-        Table::Settings,
-        Table::Workloads,
-    ];
-    let mut cases: Vec<_> = tables
-        .into_iter()
-        .map(|table| {
-            let fields = table
-                .columns()
-                .iter()
-                .copied()
-                .chain(["revision"])
-                .map(|column| format!("{column}: n.{column}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("WHEN '{}' THEN {{{fields}}}", table.name())
-        })
-        .collect();
-    cases.push("WHEN 'gpu_placements' THEN {fleet_id:n.fleet_id, plan_version:n.plan_version, decision_id:n.decision_id, config_fingerprint:n.config_fingerprint, policy_signature:n.policy_signature, policy_bundle_hash:n.policy_bundle_hash, assignments:n.assignments, decision_details:n.decision_details}".into());
-    vec![(DATABASE_QUERY, format!(
-        "MATCH (n) RETURN collect({{table: n.`__gpu_table`, value: CASE n.`__gpu_table` {} END}}) AS records",
-        cases.join(" ")
-    ))]
-}
 
 /// Snapshot of the single transactional input query, including its output watermark.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

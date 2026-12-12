@@ -11,14 +11,12 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use drasi_computation_contracts::*;
-use drasi_computation_plugin_sdk::{
-    lifecycle::{
-        nothing_to_do, DisposeContext, InitializeContext, LifecycleResult, PauseContext,
-        ResumeContext, StartContext, StopContext,
-    },
+use drasi_plugin_sdk::contracts::*;
+use drasi_plugin_sdk::{
+    lifecycle::{LifecycleResult, StartContext, StopContext},
+    log,
     wire::Scope,
-    NativeComponent, NativeSource,
+    PluginComponent, PluginSource,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -48,6 +46,7 @@ pub struct Store {
 }
 pub struct SceneSource {
     descriptor: ComponentDescriptor,
+    stream: StreamId,
     receiver: mpsc::Receiver<OutputEnvelope>,
     started: bool,
     http_store: Option<Arc<Mutex<Store>>>,
@@ -66,11 +65,13 @@ pub fn channel() -> Result<(Store, SceneSource)> {
             ComponentId::try_new(SCENE_TEST_ID)?,
             vec![wire::port("out", PortDirection::Output)?],
         )?,
+        StreamId::try_new(format!("{SCENE_TEST_ID}/out"))?,
         None,
     )
 }
 fn channel_with_descriptor(
     descriptor: ComponentDescriptor,
+    stream: StreamId,
     scope: Option<&Scope>,
 ) -> Result<(Store, SceneSource)> {
     let (sender, receiver) = mpsc::channel(32);
@@ -78,15 +79,12 @@ fn channel_with_descriptor(
         Store {
             revision: 0,
             scene: Scene::new(),
-            emitter: Emitter::new(
-                &format!("{}/out", descriptor.id()),
-                descriptor.id().clone(),
-                scope,
-            )?,
+            emitter: Emitter::new(stream.clone(), descriptor.id().clone(), scope)?,
             sender,
         },
         SceneSource {
             descriptor,
+            stream,
             receiver,
             started: false,
             http_store: None,
@@ -94,9 +92,21 @@ fn channel_with_descriptor(
         },
     ))
 }
+/// The scene source's settings: only the stream DrasiLib derives.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Configuration {
+    stream: StreamId,
+}
+
 impl SceneSource {
-    pub fn hosted(descriptor: ComponentDescriptor, scope: Option<&Scope>) -> Result<Self> {
-        let (store, mut source) = channel_with_descriptor(descriptor, scope)?;
+    pub fn hosted(
+        descriptor: ComponentDescriptor,
+        configuration: serde_json::Value,
+        scope: Option<&Scope>,
+    ) -> Result<Self> {
+        let Configuration { stream } = serde_json::from_value(configuration)?;
+        let (store, mut source) = channel_with_descriptor(descriptor, stream, scope)?;
         source.http_store = Some(Arc::new(Mutex::new(store)));
         Ok(source)
     }
@@ -116,7 +126,8 @@ mod identity_tests {
             ComponentId::try_new(crate::tests::test_id("scene-worker"))?,
             vec![wire::port("out", PortDirection::Output)?],
         )?;
-        let (mut store, mut source) = channel_with_descriptor(descriptor, Some(&scope))?;
+        let stream = StreamId::try_new(format!("{}/out", crate::tests::test_id("scene-worker")))?;
+        let (mut store, mut source) = channel_with_descriptor(descriptor, stream, Some(&scope))?;
         source.start(&mut crate::tests::native_start()).await?;
         store.command(0, Command::Reset).await?;
         let output = source.next().await?.context("scene output")?;
@@ -232,16 +243,14 @@ impl Store {
 }
 
 #[async_trait]
-impl NativeComponent for SceneSource {
+impl PluginComponent for SceneSource {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
     fn configuration(&self) -> Result<serde_json::Value> {
-        Ok(json!({}))
+        Ok(json!({"stream": self.stream}))
     }
-    async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    drasi_plugin_sdk::passive_lifecycle!(initialize);
     async fn start(&mut self, _ctx: &mut StartContext) -> LifecycleResult {
         async {
             ensure!(
@@ -273,12 +282,7 @@ impl NativeComponent for SceneSource {
         .map_err(Into::into)
     }
     // The host pulls `next`, so no output is produced while paused.
-    async fn pause(&mut self, _ctx: &PauseContext) -> LifecycleResult {
-        nothing_to_do()
-    }
-    async fn resume(&mut self, _ctx: &ResumeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    drasi_plugin_sdk::passive_lifecycle!(pause, resume);
     async fn stop(&mut self, _ctx: &StopContext) -> LifecycleResult {
         async {
             self.receiver.close();
@@ -291,12 +295,10 @@ impl NativeComponent for SceneSource {
         .await
         .map_err(Into::into)
     }
-    async fn dispose(&mut self, _ctx: &DisposeContext) -> LifecycleResult {
-        nothing_to_do()
-    }
+    drasi_plugin_sdk::passive_lifecycle!(dispose);
 }
 #[async_trait]
-impl NativeSource for SceneSource {
+impl PluginSource for SceneSource {
     async fn next(&mut self) -> Result<Option<OutputEnvelope>> {
         if let Some((_, task)) = self.server.as_ref() {
             ensure!(
@@ -329,7 +331,7 @@ async fn command(
     let request = match payload {
         Ok(Json(request)) => request,
         Err(error) => {
-            tracing::warn!("Malformed command: {error}");
+            log::warn!("Malformed command: {error}");
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Json(json!({"error":error.to_string()})),
@@ -345,7 +347,7 @@ async fn command(
     {
         Ok(revision) => Json(json!({"accepted_revision":revision})).into_response(),
         Err(error) => {
-            tracing::warn!("Command rejected: {error:#}");
+            log::warn!("Command rejected: {error:#}");
             (
                 StatusCode::CONFLICT,
                 Json(json!({"error":format!("{error:#}")})),

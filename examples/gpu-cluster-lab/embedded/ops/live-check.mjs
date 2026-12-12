@@ -15,11 +15,14 @@ async function json(base, path, options = {}) {
   assert.ok(response.ok, `${path}: ${response.status} ${JSON.stringify(body)}`);
   return body;
 }
+// Query results leave the graph only through reactions: a query's rows are
+// the UI SSE reaction's snapshot of it, served through the control service.
 async function rows(query) {
-  const body = await json(demo, `/api/v1/instances/gpu-demo/queries/${query}/results`);
-  assert.ok(Array.isArray(body.data), `${query}: missing Server result data`);
+  const changes = await json(demo, `/snapshot/${query}`);
+  assert.ok(Array.isArray(changes), `${query}: missing snapshot changes`);
+  const data = changes.map(change => change.after);
   const keys = new Set();
-  for (const row of body.data) {
+  for (const row of data) {
     try {
       validateRow(query, row);
     } catch (error) {
@@ -29,7 +32,7 @@ async function rows(query) {
     assert.ok(!keys.has(key), `${query}: duplicate identity ${key}`);
     keys.add(key);
   }
-  return body.data;
+  return data;
 }
 async function until(description, check, timeout = 30_000) {
   const deadline = Date.now() + timeout;
@@ -392,35 +395,27 @@ const health = await json(demo, '/health/ready');
 assert.equal(health.ready, true);
 const instances = await json(drasi, '/api/v1/instances');
 assert.deepEqual(instances.data.map(instance => instance.id), ['gpu-demo']);
-const { data: graph } = await json(demo, '/api/v1/instances/gpu-demo/computation');
-assert.equal(graph.graph.state, 'Running');
-assert.equal(graph.graph.driverFailed, false);
-for (const [id, role, implementation] of [
-  ['postgres', 'Source', 'drasi/postgres-transactions'],
-  ['input-configuration', 'Query', 'drasi/continuous-query'],
-  ['gpu-demo-ui', 'Sink', 'drasi.network/sse-sink'],
-]) {
-  const node = graph.components.find(node => node.name === id);
-  assert.ok(node, `${id}: missing native node`);
+const { data: runtime } = await json(demo, '/api/v1/instances/gpu-demo/runtime');
+assert.equal(runtime.running, true);
+for (const [name, role] of [['postgres', 'source'], ['input-configuration', 'query'], ['gpu-demo-ui', 'reaction']]) {
+  const node = runtime.components.find(node => node.name === name);
+  assert.ok(node, `${name}: missing component`);
   assert.equal(node.role, role);
-  assert.equal(node.implementation.name, implementation);
-  assert.equal(node.lifecycle, 'Running');
-  assert.equal(node.failurePhase, null);
+  assert.equal(node.status, 'Running');
 }
-// Graph edges address components by ID; the checks use readable names.
-const graphId = name => graph.components.find(node => node.name === name)?.id;
-const databaseEdges = graph.relationships.filter(edge => edge.from.component === graphId('postgres'));
-assert.equal(databaseEdges.length, 1, 'PostgreSQL must have exactly one persistent transaction owner');
-assert.equal(databaseEdges[0].to.component, graphId('input-configuration'));
+// What each component reads is in the instance's definition.
+const { data: definition } = await json(drasi, '/api/v1/instances/gpu-demo/definition');
+const producers = entry => (entry?.inputs ?? []).map(input => (typeof input === 'string' ? input : input.from).split('.')[0]);
+const readers = Object.entries({ ...definition.transformers, ...definition.reactions })
+  .filter(([, entry]) => producers(entry).includes('postgres')).map(([name]) => name);
+assert.deepEqual(readers, ['input-configuration'], 'PostgreSQL must have exactly one persistent transaction owner');
+assert.equal(definition.reactions['gpu-demo-ui'].kind, 'drasi.network/sse-reaction');
 for (const query of queryIds) {
-  assert.ok(graph.relationships.some(edge => edge.from.component === graphId(query) &&
-    edge.from.port === 'out' && edge.to.component === graphId('gpu-demo-ui') && edge.to.port === 'in' &&
-    edge.representation === 'NativeProvider' && edge.binding === 'Bound'), `${query}: missing native SSE edge`);
+  assert.ok(producers(definition.reactions['gpu-demo-ui']).includes(query), `${query}: missing SSE reaction input`);
 }
 for (const query of queryIds) {
-  const config = await json(demo, `/api/v1/instances/gpu-demo/queries/${query}?view=full`);
-  assert.equal(config.data.name, query);
-  assert.equal(config.data.status.toLowerCase(), 'running');
+  const status = await json(demo, `/api/v1/instances/gpu-demo/queries/${query}/status`);
+  assert.equal(String(status.data.status).toLowerCase(), 'running');
   assert.ok((await rows(query)).length > 0, `${query}: no live rows`);
 }
 await confirmed();

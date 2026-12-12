@@ -125,13 +125,15 @@ produce visible errors.
 
 ## What actually runs
 
-The scene plugin uses the native SDK and shared message contracts; it does not
-include the query engine, `drasi-lib` or any geometry code. The geometry is
-Drasi Core's standard `drasi.standard/geometry` transformer
-(`drasi-computation-transformer-geometry`), configured entirely in
+The scene plugin is built on Drasi Core's plugin SDK (`drasi-plugin-sdk`); it
+does not include the query engine, `drasi-lib` or any geometry code. The
+geometry is Drasi Core's standard `drasi.standard/geometry` transformer
+(`drasi-transformer-geometry`), configured entirely in
 [`server.yaml`](server.yaml). Drasi Server owns the graph and queries. The
-example's Rust tests select the runtime and the geometry crate as test
-dependencies.
+example's Rust tests run `server.yaml`'s definition in a DrasiLib instance with
+the plugins it names linked statically (the scene, `drasi-transformer-query`,
+`drasi-transformer-geometry` and `drasi-reaction-sse`), send commands to the
+scene's HTTP listener and read results through reactions.
 
 ```text
 React input command (no geometry)
@@ -164,9 +166,9 @@ affected-journeys CQ (cart + journey + destination + cause)  |
 
 All sources, CQs, the transformer and SSE execute **inside `drasi-server`**.
 There is no runnable custom host, alternate query API, synthetic SSE producer,
-browser geometry calculation, or derived-state polling service. The native
-plugins use the real computation-plugin SDK ABI, factory metadata, schema
-validators, lifecycle and `GraphChangeCodec`.
+browser geometry calculation, or derived-state polling service. The plugins
+use the plugin SDK's ABI, factory metadata, configuration schemas, lifecycle
+and `GraphChangeCodec`.
 The queries are `drasi.query/indexed` transformers. Each query's output is an
 input of the `wall-ui` SSE reaction (`drasi.network/sse-reaction`); query
 results reach the UI only through that reaction (the Server's API serves no
@@ -199,9 +201,8 @@ Every pipe in this table uses the same graph-change v2 schema. A query's `RETURN
 aliases are properties of its Result nodes, whose identities are scoped to that
 query output; query ID, row kind, generation, sequence and snapshot markers are
 scoped envelope metadata. No pipe converts between a separate query-row and
-graph schema. The Server REST snapshot API remains row JSON; the native SSE
-`/events` and `/snapshot/:alias` carry the graph-change shape at the delivery
-boundary.
+graph schema. The SSE reaction's `/events` and `/snapshot/:alias` carry the
+graph-change shape at the delivery boundary.
 
 The SSE reaction explicitly configures `heartbeatIntervalMs: 5000`. This is
 only a connection heartbeat; it never triggers geometry computation.
@@ -340,10 +341,11 @@ Run `./demo setup` with the example stopped. It:
 2. Installs the example UI's locked dependencies with local packages linked to
    their source, then type-checks and builds the UI.
 3. Runs the Server's standard `make build`, including its administration UI.
-4. Builds the scene plugin and Core's individual `drasi-reaction-sse`
-   and `drasi-transformer-geometry` plugins, then stages those three
-   libraries in `.build/plugins`. No other Core network component is built or
-   loaded.
+4. Builds the scene plugin and Core's `drasi-transformer-query`,
+   `drasi-transformer-geometry` and `drasi-reaction-sse` plugins (the Core
+   plugins in their own `$CARGO_TARGET_DIR/move-a-wall-plugins` target, so the
+   example's tests can link the same crates), then stages those four libraries
+   in a fresh `.build/plugins`. No other Core component is built or loaded.
 5. Validates the checked-in `server.yaml`, including its nine native components.
 
 Wait for **`Ready: ./demo start`**. A failure stops setup; fix the reported error
@@ -404,7 +406,7 @@ curl --fail --silent --show-error http://127.0.0.1:8422/snapshot/scene-status
 ```
 
 Before edits, the response's one `ADD` change has an `after` with
-`id: "current"`, `revision: 1`, `objects: 9`, and `obstructions: 0`.
+`id: "current"`, `revision: 1` and `objects: 9`.
 
 ### Stopping, rebuilding and build outputs
 
@@ -433,7 +435,7 @@ Complete setup first. For the Rust/UI checks, run this with the demo stopped:
 
 ```sh
 # From examples/move-a-wall:
-./demo test                  # scene/geometry real-Cypher tests, Rust fmt/Clippy, UI tests/build
+./demo test                  # scene unit tests, server.yaml's graph run in DrasiLib, Rust fmt/Clippy, UI tests/build
 ```
 
 For live acceptance, run `./demo start` in one terminal. In a **second terminal**:
@@ -453,13 +455,16 @@ is `(cd ui && npm run check:about)`; it needs Chromium but no running backend.
 using it. They finish at the default fixture on success, not at your custom scene.
 Do not start a second launcher while the first one still owns the demo's ports.
 
-The real query tests cover crossing, finite footprint/clearance, near misses,
-contact, polyline turns, overlapping causes, invalid shapes and inactive objects;
-obstacle-only/path-only changes, stable insert/update/delete diffs, no-op commands,
-cart/path/obstacle deletion, empty/bootstrap/reset, stale commands/envelopes,
-upstream active filtering and downstream destination/task enrichment.
-These tests use the real Cypher evaluator, not mocked query output. They are
-test-only, not a substitute for the stock-server live check.
+The Rust tests check the scene source's records, no-op commands and revision
+conflicts directly, then run `server.yaml`'s definition in a DrasiLib instance
+with the real scene, query, geometry and SSE plugins linked statically (they
+bind the same fixed ports, so run them with the demo stopped). Commands go to
+the scene's HTTP listener as the UI sends them; results are read through
+reactions (an application results view and the SSE reaction's snapshot). They
+cover the wall sweep's distance threshold, obstacle-only and path-only changes,
+multiple causes, name enrichment, inactive objects, cart/path/obstacle/
+destination deletion, reset and clear, and stale, malformed and unauthorized
+commands. They are not a substitute for the stock-server live check.
 
 `check` is an acceptance script for native topology, exact enriched rows, active
 filtering, multiple causes, retractions, reset and real SSE delivery. It requires
@@ -529,17 +534,22 @@ The shared-package JSX regression is covered alongside the graph validator.
 These records predate the graph definition: `server.yaml` then declared a
 query catalog resource and a separate results component. It now declares only
 the scene source, the queries, the geometry transformer and the `wall-ui` SSE
-reaction. Rebuild all three plugins after a Core/SDK update; an older plugin
+reaction. Rebuild all four plugins after a Core/SDK update; an older plugin
 left in `target/` is not evidence that the current source works.
+
+The scene plugin moved from the removed computation SDK crates to
+`drasi-plugin-sdk` on 2026-12-09 (Core `ec5fee9bd`, Server `17046b6`, both with
+uncommitted changes). Setup, `./demo test`, `./demo check`, `./demo browser`
+and `npm run check:about` passed against the stock Server.
 
 Verified locally on macOS (Apple Silicon); the Linux prerequisites above are
 provided for Linux source builds, not a claim of a Linux validation run:
 
-- Nine Rust tests driving the scene source, the actual footprint/impact Cypher
-  queries and Core's `drasi.standard/geometry` transformer configured from
-  `server.yaml`, including a distance-threshold parity sweep, active filtering,
-  deletes and task/destination enrichment; eleven UI record/native-topology
-  tests; formatting, Clippy, TypeScript and production UI build.
+- Five Rust tests: the scene source's records, no-op and revision conflicts,
+  and `server.yaml`'s graph run with the real scene, query, geometry and SSE
+  plugins, including the distance-threshold sweep, active filtering, deletes
+  and task/destination enrichment; eleven UI record/native-topology tests;
+  formatting, Clippy, TypeScript and production UI build.
 - Actual stock Server bootstrap: `scene-status` returns revision 1 and nine
   objects, with zero obstructions.
 - Real source commands through the standard geometry transformer into query

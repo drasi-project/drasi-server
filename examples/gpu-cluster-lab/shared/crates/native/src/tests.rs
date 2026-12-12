@@ -4,15 +4,16 @@ use crate::{
     wire::{Emitter, Message},
 };
 use anyhow::{Context, Result};
-use drasi_computation_plugin_sdk::{NativeComponent, NativeSink, NativeSource, NativeTransformer};
-use drasi_core::{computation::InMemoryComputationProvider, models::SourceChange};
 use drasi_lib::graph::*;
+use drasi_plugin_sdk::types::models::SourceChange;
+use drasi_plugin_sdk::{PluginComponent, PluginReaction, PluginSource, PluginTransformer};
 use gpu_contracts::*;
-use std::{
-    num::NonZeroUsize,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 use uuid::Uuid;
+
+#[path = "graph_tests.rs"]
+mod graph;
+use graph::{defined, project, query, TestQuery};
 
 #[path = "projection_tests.rs"]
 mod projections;
@@ -44,67 +45,8 @@ fn processor(kind: Kind, workers: Arc<Workers>) -> Result<Processor> {
         None,
     )
 }
-async fn query(id: &str, text: &str) -> Result<ContinuousQueryTransformer> {
-    configured_query(id, text, QueryExecutionSettings::default()).await
-}
-async fn configured_query(
-    id: &str,
-    text: &str,
-    settings: QueryExecutionSettings,
-) -> Result<ContinuousQueryTransformer> {
-    let mut query = ContinuousQueryTransformer::new_configured(
-        ContinuousQueryDefinition {
-            graph_id: "gpu-cluster-test".into(),
-            id: crate::test_contexts::component_id(id)?,
-            query: text.into(),
-            language: ComputationQueryLanguage::Cypher,
-            output_stream: StreamId::try_new(format!("{id}/out"))?,
-            outbox_capacity: NonZeroUsize::new(64).unwrap(),
-        },
-        Arc::new(InMemoryComputationProvider),
-        QueryOptions::default(),
-        settings,
-        None,
-    )
-    .await?;
-    query.start(&crate::test_contexts::lib::start()).await?;
-    Ok(query)
-}
-async fn project(
-    query: &mut ContinuousQueryTransformer,
-    outputs: &[OutputEnvelope],
-) -> Result<Vec<serde_json::Value>> {
-    for output in outputs {
-        let projected = query
-            .transform(InputEnvelope {
-                port: PortId::try_new("in")?,
-                envelope: output.envelope.clone(),
-            })
-            .await
-            .with_context(|| {
-                format!(
-                    "query {} processing stream {} sequence {}",
-                    query.descriptor().id(),
-                    output.envelope.system().stream(),
-                    output.envelope.system().sequence(),
-                )
-            })?;
-        query.delivery_completed(&projected).await?;
-    }
-    query
-        .results()
-        .snapshot()?
-        .rows
-        .values()
-        .map(|record| {
-            Ok(serde_json::to_value(
-                QueryChangeCodec::decode_row(record)?.values,
-            )?)
-        })
-        .collect()
-}
 async fn send(
-    query: &mut ContinuousQueryTransformer,
+    query: &mut TestQuery,
     emitter: &mut Emitter,
     key: &str,
     message: &Message,
@@ -112,18 +54,8 @@ async fn send(
     let change = emitter
         .record("Input", key, message)?
         .context("test message unchanged")?;
-    let output = emitter
-        .emit(vec![change], None)?
-        .pop()
-        .context("test source empty")?;
-    let rows = query
-        .transform(InputEnvelope {
-            port: PortId::try_new("in")?,
-            envelope: output.envelope,
-        })
-        .await?;
-    query.delivery_completed(&rows).await?;
-    Ok(rows)
+    let output = emitter.emit(vec![change], None)?;
+    query.send(&output).await
 }
 fn payloads(outputs: &[OutputEnvelope], label: &str) -> Result<Vec<serde_json::Value>> {
     let mut values = Vec::new();
@@ -200,6 +132,7 @@ async fn actual_cq_native_policy_simulator_and_five_second_non_event() -> Result
         for row in send(&mut inputs, &mut source, key, message).await? {
             simulator
                 .transform(InputEnvelope {
+                    execution_context: Default::default(),
                     port: PortId::try_new("in")?,
                     envelope: row.envelope,
                 })
@@ -214,18 +147,10 @@ async fn actual_cq_native_policy_simulator_and_five_second_non_event() -> Result
     )
     .await?;
     let sent = Instant::now();
-    for output in &samples {
-        let outputs = heartbeat
-            .transform(InputEnvelope {
-                port: PortId::try_new("in")?,
-                envelope: output.envelope.clone(),
-            })
-            .await?;
-        heartbeat.delivery_completed(&outputs).await?;
-        assert!(outputs
-            .iter()
-            .all(|o| o.envelope.changes().operations().is_empty()));
-    }
+    let outputs = heartbeat.send(&samples).await?;
+    assert!(outputs
+        .iter()
+        .all(|o| o.envelope.changes().operations().is_empty()));
     let mut settings = f.settings.clone();
     for setting in settings.values_mut() {
         setting.reporting_enabled = false;
@@ -240,6 +165,7 @@ async fn actual_cq_native_policy_simulator_and_five_second_non_event() -> Result
     for row in send(&mut inputs, &mut source, "configuration", &message).await? {
         let outputs = simulator
             .transform(InputEnvelope {
+                execution_context: Default::default(),
                 port: PortId::try_new("in")?,
                 envelope: row.envelope,
             })
@@ -250,19 +176,13 @@ async fn actual_cq_native_policy_simulator_and_five_second_non_event() -> Result
         );
     }
     assert!(payloads(&simulator.on_wakeup().await?, "GpuSample")?.is_empty());
-    let wakeup = heartbeat
-        .wakeup_source()
-        .context("time-aware query has no wakeup")?;
     let count = tokio::time::timeout(Duration::from_millis(5500), async {
         let mut count = 0;
         while count < 6 {
-            wakeup.wait().await?;
-            let expired = heartbeat.on_wakeup().await?;
-            heartbeat.delivery_completed(&expired).await?;
-            count += expired
-                .iter()
-                .map(|o| o.envelope.changes().operations().len())
-                .sum::<usize>();
+            let Some(expired) = heartbeat.next(Duration::from_millis(5500)).await? else {
+                break;
+            };
+            count += expired.envelope.changes().operations().len();
         }
         Ok::<_, anyhow::Error>(count)
     })
@@ -291,6 +211,7 @@ async fn actual_cq_native_policy_simulator_and_five_second_non_event() -> Result
     {
         let output = simulator
             .transform(InputEnvelope {
+                execution_context: Default::default(),
                 port: PortId::try_new("in")?,
                 envelope: row.envelope,
             })
@@ -312,6 +233,7 @@ async fn actual_cq_native_policy_simulator_and_five_second_non_event() -> Result
     for row in send(&mut inputs, &mut source, "delayed-policy", &fresh_policy).await? {
         let output = simulator
             .transform(InputEnvelope {
+                execution_context: Default::default(),
                 port: PortId::try_new("in")?,
                 envelope: row.envelope,
             })
@@ -323,6 +245,7 @@ async fn actual_cq_native_policy_simulator_and_five_second_non_event() -> Result
     for row in send(&mut inputs, &mut source, "fresh-bootstrap", &bootstrap).await? {
         simulator
             .transform(InputEnvelope {
+                execution_context: Default::default(),
                 port: PortId::try_new("in")?,
                 envelope: row.envelope,
             })
@@ -332,6 +255,7 @@ async fn actual_cq_native_policy_simulator_and_five_second_non_event() -> Result
     for row in send(&mut inputs, &mut source, "recovery-policy", &fresh_policy).await? {
         let output = simulator
             .transform(InputEnvelope {
+                execution_context: Default::default(),
                 port: PortId::try_new("in")?,
                 envelope: row.envelope,
             })
@@ -342,8 +266,8 @@ async fn actual_cq_native_policy_simulator_and_five_second_non_event() -> Result
     assert_eq!(resumed.len(), 8);
     assert!(resumed.iter().all(|e| e["state"] == "running"));
     simulator.stop(&crate::test_contexts::sdk::stop()).await?;
-    inputs.stop(&crate::test_contexts::lib::stop()).await?;
-    heartbeat.stop(&crate::test_contexts::lib::stop()).await?;
+    inputs.stop().await?;
+    heartbeat.stop().await?;
     Ok(())
 }
 
@@ -393,6 +317,7 @@ async fn simulator_recovery_requires_a_bootstrap_after_the_latest_invalidation()
         for row in send(&mut inputs, &mut source, &index.to_string(), message).await? {
             let output = simulator
                 .transform(InputEnvelope {
+                    execution_context: Default::default(),
                     port: PortId::try_new("in")?,
                     envelope: row.envelope,
                 })
@@ -436,6 +361,7 @@ async fn simulator_recovery_requires_a_bootstrap_after_the_latest_invalidation()
     for row in send(&mut inputs, &mut source, "removal", &configuration).await? {
         let output = simulator
             .transform(InputEnvelope {
+                execution_context: Default::default(),
                 port: PortId::try_new("in")?,
                 envelope: row.envelope,
             })
@@ -459,7 +385,7 @@ async fn simulator_recovery_requires_a_bootstrap_after_the_latest_invalidation()
             .is_err(),
         "restart must construct fresh volatile state"
     );
-    inputs.stop(&crate::test_contexts::lib::stop()).await?;
+    inputs.stop().await?;
     Ok(())
 }
 
@@ -557,7 +483,7 @@ async fn managed_plan_reaction_reports_real_receipts_via_status_producer() -> Re
         hub,
         None,
     )?;
-    assert_eq!(reaction.completion(), SinkCompletion::Accepted);
+    assert_eq!(reaction.completion(), ReactionCompletion::Accepted);
     status
         .start(&mut crate::test_contexts::sdk::start())
         .await?;
@@ -584,22 +510,16 @@ async fn managed_plan_reaction_reports_real_receipts_via_status_producer() -> Re
         .record("Input", "demo", &candidate)?
         .context("test candidate missing")?;
     for output in emitter.emit(vec![change], None)? {
-        let rows = inputs
-            .transform(InputEnvelope {
-                port: PortId::try_new("in")?,
-                envelope: output.envelope,
-            })
-            .await?;
+        let rows = inputs.send(&[output]).await?;
         for row in &rows {
             reaction
                 .handle(InputEnvelope {
+                    execution_context: Default::default(),
                     port: PortId::try_new("in")?,
                     envelope: row.envelope.clone(),
                 })
                 .await?;
         }
-
-        inputs.delivery_completed(&rows).await?;
     }
     let receipt = tokio::time::timeout(Duration::from_secs(3), async {
         loop {
@@ -618,7 +538,7 @@ async fn managed_plan_reaction_reports_real_receipts_via_status_producer() -> Re
     assert_eq!(receipt["plan_version"], "2");
     reaction.stop(&crate::test_contexts::sdk::stop()).await?;
     status.stop(&crate::test_contexts::sdk::stop()).await?;
-    inputs.stop(&crate::test_contexts::lib::stop()).await?;
+    inputs.stop().await?;
     server.abort();
     let _ = server.await;
     Ok(())
@@ -646,6 +566,15 @@ async fn policy_infeasibility_withdraws_the_candidate_and_reports_capacity() -> 
             .rows("placement-status")?
             .first()
             .is_some_and(|row| row["status"] == "optimal"))
+    })
+    .await?;
+    lab.until("the planner to settle", |lab| {
+        Ok(lab
+            .payloads("placement", "RuntimeStatus")?
+            .last()
+            .is_some_and(|status| {
+                status["status"] == "plan-current" || status["status"] == "candidate-produced"
+            }))
     })
     .await?;
     let mark = lab.log.len();
@@ -677,4 +606,66 @@ async fn policy_infeasibility_withdraws_the_candidate_and_reports_capacity() -> 
         .is_empty());
     assert_eq!(lab.rows("capacity")?[0]["status"], "optimal");
     lab.stop().await
+}
+
+/// The lab's definition compiles against the plugins it names, as the
+/// runtime and Drasi Server run it.
+#[test]
+fn the_lab_definition_compiles_against_its_plugins() -> Result<()> {
+    use drasi_host_sdk::{plugins::PluginLibrary, PluginRegistry};
+    use drasi_lib::definition::{compile, CompileContext, GraphDefinition, GraphDefinitionExt};
+    let mut plugins = PluginRegistry::new();
+    for definition in [
+        crate::plugin(),
+        drasi_transformer_query::plugin_with_middleware_registry(graph::middleware()),
+        drasi_transformer_policy::plugin(),
+        drasi_transformer_optimization::plugin(),
+        drasi_source_postgres::plugin(),
+        drasi_bootstrap_postgres::plugin(),
+        drasi_reaction_sse::plugin(),
+        drasi_index_rocksdb::provider::plugin(),
+    ] {
+        plugins.register_plugin(PluginLibrary::from_definition(definition?)?)?;
+    }
+    let definition = GraphDefinition::from_yaml(include_str!("../../../gpu-demo.yaml"))?;
+    let factories = plugins.factory_registry()?;
+    let providers = plugins.provider_registry()?.definition_registry()?;
+    let applications = std::collections::BTreeSet::new();
+    compile(
+        &definition,
+        &CompileContext::new(&factories, "gpu-demo")
+            .with_provider_registry(&providers)
+            .with_application_components(&applications),
+    )
+    .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+    Ok(())
+}
+
+/// The definition's query texts and policy modules are the reviewed ones in
+/// `queries/` and `policies/`, whose hash the planner checks.
+#[test]
+fn the_definition_runs_the_reviewed_queries_and_policies() -> Result<()> {
+    let definition = graph::definition()?;
+    let modules = &definition["transformers"]["policy"]["config"]["modules"];
+    let bundle = policy::policy_bundle();
+    assert_eq!(modules, &bundle["modules"]);
+    assert_eq!(
+        definition["transformers"]["policy"]["config"]["query"],
+        bundle["query"]
+    );
+    let queries = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../queries");
+    for (name, entry) in definition["transformers"]
+        .as_object()
+        .context("transformers")?
+    {
+        let Ok(text) = std::fs::read_to_string(queries.join(format!("{name}.cypher"))) else {
+            continue;
+        };
+        assert_eq!(
+            entry["config"]["query"].as_str().map(str::trim),
+            Some(text.trim()),
+            "{name}"
+        );
+    }
+    Ok(())
 }

@@ -49,7 +49,7 @@ try {
   assert.equal(await page.locator('.revision').textContent(),originalRevision,'Info must not submit a command or reset the scene');
   await nameInput.fill(originalName);
   const footer = page.locator('footer');
-  assert.deepEqual(await footer.getByRole('link').allTextContents(),['Actual graph API ↗','Drasi Server Web UI ↗']);
+  assert.deepEqual(await footer.getByRole('link').allTextContents(),['Graph definition API ↗','Drasi Server Web UI ↗']);
   assert.equal(await footer.locator('span').count(),0);
   assert.equal(await footer.getByRole('link',{name:'Graph definition API ↗',exact:true}).getAttribute('href'),'/api/v1/instances/move-a-wall/definition');
   const [admin] = await Promise.all([
@@ -61,7 +61,7 @@ try {
   assert.equal(admin.url(),'http://127.0.0.1:8421/ui/');
   assert.equal(await admin.title(),'Drasi Server');
   await admin.getByText('move-a-wall',{exact:true}).first().waitFor({timeout:30000});
-  await admin.locator('.react-flow__node').filter({hasText:/00000000-0000-4000-8000-000000000002\s*Transformer/i}).first().waitFor({timeout:30000});
+  await admin.locator('.react-flow__node').filter({hasText:/^geometry\s*Transformer · drasi.standard\/geometry/i}).first().waitFor({timeout:30000});
   await admin.close();
   await page.bringToFront();
   await page.evaluate(() => window.scrollTo(0,0));

@@ -75,17 +75,32 @@ What is left:
   fails and the Server does not choose another. Instances a program builds
   itself and hands to `DrasiServer::from_core`/`from_cores` have no live
   views: the Server did not give them its host or its secret store.
-- **GPU cluster lab.** `examples/gpu-cluster-lab` embeds Server with its own
-  native graph and computation SDK crates that no longer exist; it is marked
-  not runnable. Moving it to a definition needs its native plugins ported to
-  the plugin SDK and a reaction with two input ports for its diagnostics
-  recorder.
+- **GPU cluster lab.** The lab's graph is one definition
+  (`examples/gpu-cluster-lab/shared/gpu-demo.yaml`) and its plugin is on the
+  plugin SDK; the embedded runtime builds from the definition and reads the
+  queries it needs through its own application reaction. Its Rust, UI and ops
+  unit tests pass; the Compose stack, the PostgreSQL qualification and the
+  live/browser checks were not run after the move. One test is ignored:
+  `ui-workloads.ready_replicas` stays null after `DemoReadiness.inputs_ready`
+  turns true, although simpler queries over the same producers see the change
+  (`native_evidence_projects_into_real_ui_queries`); not yet traced to the
+  query engine or the query. The stock-Server hosting is in
+  [SW-25](#sw-25).
 - **Unverified runs.** `examples/postgres/qualify.py`, `examples/mysql/qualify.py`,
   the Getting Started and GitHub webhooks scripts, the integration scripts
   under `tests/integration`, the move-a-wall checks, the React examples'
   browser and live suites and the Trading live test now read results through
   SSE reactions, but need Podman, a registry or network packages that the last
-  run did not have; they were not run.
+  run did not have; they were not run. The move-a-wall checks (`./demo test`,
+  `check`, `browser`, `check:about`) passed on 2026-12-09.
+- **Example checks.** `tests/example_configs_validation_test.rs` compiles every
+  example definition against the plugins it names, but cannot see settings
+  written as references or rules a factory applies at construction: the MySQL
+  example named `drasi.mysql/changes` with `startFrom: snapshot`, which only
+  `drasi.mysql/transactions` accepts, and the test passed (fixed in the
+  example). The React example (`dev-tools/react/examples`) still targets the
+  published registry runtime: its startup scripts and `test/config.test.mjs`
+  expect the former configuration template, and it was not run.
 - **Trading live test.** See [SW-40](#sw-40).
 - **Tests.** Restored over definitions: persisted instances
   (`src/server/persistence_tests.rs`: a store seeds once and wins on restart,
@@ -324,8 +339,8 @@ agree.
   for published current-ABI builds. Until they are, auto-install may fetch
   libraries the host refuses.
 - `examples/move-a-wall` and `examples/gpu-cluster-lab/shared/crates/native`
-  and their lockfiles have been ported to the current lifecycle API, but were
-  not rebuilt or run in the last full run. See [SW-23](#sw-23).
+  build on the plugin SDK; their example builds load the plugins through the
+  Server's plugin loading. See [SW-23](#sw-23).
 - The HTTP and gRPC sources and the SSE reaction work. Write them in the
   instance's definition, and use `--skip-verification` when the plugins
   directory has no lockfile.
@@ -456,9 +471,14 @@ receipt and instance-isolation cases are owned by [SW-21](#sw-21).
 
 Two example sets do not yet run on the current native stack:
 
-- **GPU Cluster Lab on stock Server.** `examples/gpu-cluster-lab/server/` is a
-  reserved deployment; only the embedded variant is implemented. Build the
-  stock-Server variant, reusing the shared domain, plugin and UI code.
+- **GPU Cluster Lab on stock Server.** `examples/gpu-cluster-lab/server/server.yaml`
+  names the lab's definition and all seven plugins load, but the Server does
+  not register the lab's `gpu-postgres-json` query middleware, and it sends
+  neither the configuration transformer's bootstrap boundary nor the
+  `runtime-status` observations the embedded runtime sends
+  (`examples/gpu-cluster-lab/server/README.md`). **Decision:** a Server
+  feature for these, or a lab plugin that takes its input's starting state
+  instead of a host boundary.
 - **PostgreSQL examples.** These still use the ordinary PostgreSQL source and
   should use the native one (see the source's `DESIGN.md`):
   `postgres-cdc-complete.yaml`, Getting Started steps 3–6, and Trading's

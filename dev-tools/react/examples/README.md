@@ -112,7 +112,8 @@ Open **http://127.0.0.1:5373/** after the command prints `Example ready`.
 The other pages are linked in the navigation. Leave the command in the
 foreground; **Ctrl+C** stops only its own server and web listener.
 Each start uses a fresh `.runtime/live-...` directory for plugins, logs and
-WAL data. The source's two seed nodes are loaded from `config/readings.jsonl`.
+WAL data. Once the server listens, startup inserts the source's two seed
+probes through the HTTP source (`scripts/feed.mjs`).
 Resources are created by the explicit **server configuration**, before the
 web listener is exposed. The browser only reads them and never provisions or
 starts resources.
@@ -133,7 +134,7 @@ skip that real-plugin check; they are not template-engine evidence.
 
 `scripts/runtime.mjs` runs the existing immutable, signature-verifying plugin
 installer and validates actual loaded hashes/versions/ABI. It reuses the
-reviewed five-plugin backend pin set; only HTTP source, scriptfile bootstrap
+reviewed five-plugin backend pin set; only the HTTP source
 and SSE reaction are used here. The unused PostgreSQL plugins do not start a
 database. This reuse of backend setup policy is not a Trading frontend import.
 No local-SDK rebuild, unsigned download or verification bypass is used.

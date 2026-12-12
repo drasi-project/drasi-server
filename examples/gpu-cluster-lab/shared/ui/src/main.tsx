@@ -16,5 +16,5 @@ if (!root) throw new Error('Missing application root');
 createRoot(root).render(<React.StrictMode>{MockApp
   ? <Suspense fallback={<p>Loading mock UI preview…</p>}><MockApp/></Suspense>
   : <NativeSseProvider origin={location.origin} instanceId="gpu-demo" outputs={outputs}
-      sinkId="gpu-demo-ui" endpoint={`${location.origin}/events/gpu-demo`}><LiveApp/></NativeSseProvider>
+      reactionId="gpu-demo-ui" endpoint={`${location.origin}/events/gpu-demo`}><LiveApp/></NativeSseProvider>
 }</React.StrictMode>);

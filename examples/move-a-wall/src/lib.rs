@@ -18,4 +18,4 @@ pub const QUERIES: [&str; 6] = [
 ];
 
 #[cfg(feature = "dynamic-plugin")]
-drasi_computation_plugin_sdk::export_computation_plugin!(plugin());
+drasi_plugin_sdk::export_plugin!(plugin());

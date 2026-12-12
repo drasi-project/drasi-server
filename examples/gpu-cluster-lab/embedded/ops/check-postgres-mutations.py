@@ -152,8 +152,21 @@ class Probe:
         except HTTPError as error:
             return error.code, json.load(error)
 
+    def query(self, query):
+        """The query's rows as the runtime's results reaction holds them, in
+        the former results response's shape."""
+        output = self.run([*self.compose, "exec", "-T", "control", "sh", "-eu", "-c",
+                           'curl --silent --show-error --max-time 15 --write-out "\\n%{http_code}" '
+                           '-H "Authorization: Bearer $INTERNAL_TOKEN" '
+                           f'http://drasi:8080/internal/queries/{query}']).decode()
+        body, status = output.rsplit("\n", 1)
+        body = json.loads(body)
+        if int(status) == 200:
+            body = {"success": True, "data": body["rows"], "sequence": body["sequence"]}
+        return int(status), body
+
     def rows(self, query):
-        status, body = self.response(f"{PREFIX}/queries/{query}/results")
+        status, body = self.query(query)
         assert status == 200 and body.get("success") is True, (query, status, body)
         rows = body["data"]
         assert isinstance(rows, list), (query, body)
@@ -195,9 +208,9 @@ class Probe:
         self.save(f"{label}-database.json", self.database())
         for query in QUERIES:
             try:
-                status, body = self.response(f"{PREFIX}/queries/{query}/results")
+                status, body = self.query(query)
                 observation = {"http_status": status, **body}
-            except URLError as error:
+            except (URLError, RuntimeError) as error:
                 observation = {"http_status": None, "transport_error": str(error)}
                 self.event("snapshot-transport-error", label=label, query=query, error=str(error))
             self.save(f"{label}-{query}.json", observation)
@@ -266,12 +279,12 @@ class Probe:
 
         def started():
             try:
-                status, body = self.response(f"{PREFIX}/computation")
+                status, body = self.response(f"{PREFIX}/runtime")
             except URLError as error:
                 self.event("startup-connection", error=str(error))
                 return False
             return status == 200 and any(row.get("name") == "gpu-query-log"
-                                        and row["lifecycle"] == "Running"
+                                        and row["status"] == "Running"
                                         for row in (body.get("data") or {}).get("components", []))
         self.until("native gpu-query-log sink is running", started, timeout=120)
         self.mirror()
@@ -416,8 +429,8 @@ class Probe:
 
         def restarted():
             try:
-                status, body = self.response(f"{PREFIX}/queries/ui-status/results")
-            except URLError as error:
+                status, body = self.query("ui-status")
+            except (URLError, RuntimeError) as error:
                 self.event("restart-connection", error=str(error))
                 return False
             return (status == 200 and len(body.get("data") or []) == 1

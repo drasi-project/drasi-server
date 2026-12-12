@@ -1,15 +1,15 @@
 use crate::status::Hub;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_computation_contracts::{
-    ChangeOperation, ComponentDescriptor, InputEnvelope, PortId, QueryChangeCodec, SinkCompletion,
-    SnapshotConsumer,
+use drasi_plugin_sdk::contracts::{
+    ChangeOperation, ComponentDescriptor, InputEnvelope, PortId, QueryChangeCodec,
+    ReactionCompletion, SnapshotConsumer,
 };
-use drasi_computation_plugin_sdk::lifecycle::{
+use drasi_plugin_sdk::lifecycle::{
     nothing_to_do, DisposeContext, InitializeContext, LifecycleResult, PauseContext, ResumeContext,
     StartContext, StopContext,
 };
-use drasi_computation_plugin_sdk::{NativeComponent, NativeSink};
+use drasi_plugin_sdk::{PluginComponent, PluginReaction};
 use gpu_contracts::Candidate;
 use gpu_control::writer::{Outcome, PlanWriter};
 use serde::Deserialize;
@@ -78,7 +78,7 @@ impl Reaction {
     }
 }
 #[async_trait]
-impl NativeComponent for Reaction {
+impl PluginComponent for Reaction {
     fn descriptor(&self) -> &ComponentDescriptor {
         &self.descriptor
     }
@@ -187,9 +187,9 @@ impl NativeComponent for Reaction {
     }
 }
 #[async_trait]
-impl NativeSink for Reaction {
-    fn completion(&self) -> SinkCompletion {
-        SinkCompletion::Accepted
+impl PluginReaction for Reaction {
+    fn completion(&self) -> ReactionCompletion {
+        ReactionCompletion::Accepted
     }
     fn snapshot_consumer(&mut self, port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
         (port.as_str() == "in").then_some(self)

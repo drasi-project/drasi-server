@@ -705,9 +705,10 @@ async fn proxy(
     let parts: Vec<_> = path.split('/').collect();
     let query = parts.first() == Some(&"queries")
         && parts.get(1).is_some_and(|id| UI_QUERIES.contains(id))
-        && (parts.len() == 2 || (parts.len() == 3 && parts[2] == "results"));
-    let topology = path == "computation";
-    if !(query || topology) || uri.query().is_some_and(|q| !query || q != "view=full") {
+        && (parts.len() == 2 || (parts.len() == 3 && parts[2] == "status"));
+    // The browser binding checks the running graph and the SSE reaction's entry.
+    let graph = path == "runtime" || path == "reactions/gpu-demo-ui";
+    if !(query || graph) || uri.query().is_some_and(|q| !query || q != "view=full") {
         return Err(ApiError {
             status: StatusCode::NOT_FOUND,
             code: "NOT_FOUND",

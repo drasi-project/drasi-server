@@ -1,9 +1,9 @@
 use anyhow::{Context, Result};
-use drasi_computation_contracts::*;
-use drasi_computation_plugin_sdk::wire::Scope;
-use drasi_core_types::models::{
+use drasi_plugin_sdk::contracts::*;
+use drasi_plugin_sdk::types::models::{
     Element, ElementMetadata, ElementPropertyMap, ElementReference, SourceChange,
 };
+use drasi_plugin_sdk::wire::Scope;
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -61,8 +61,7 @@ pub struct Emitter {
     records: Records,
 }
 impl Emitter {
-    pub fn new(stream: &str, component: ComponentId, scope: Option<&Scope>) -> Result<Self> {
-        let stream = StreamId::try_new(stream)?;
+    pub fn new(stream: StreamId, component: ComponentId, scope: Option<&Scope>) -> Result<Self> {
         let identity = GraphProducerIdentity::volatile(
             scope
                 .map_or("volatile", |scope| scope.instance_id.as_str())
@@ -102,6 +101,7 @@ impl Emitter {
         self.records = records;
         self.sequence = next;
         Ok(vec![OutputEnvelope {
+            execution_context: Default::default(),
             port: PortId::try_new("out")?,
             envelope,
         }])
@@ -137,7 +137,7 @@ mod replacement_tests {
         let [SourceChange::Replace { element }] = changes.as_slice() else {
             panic!("a changed complete view must produce one full replacement");
         };
-        assert!(element.get_properties().get("removed").is_none());
-        assert_eq!(element.get_effective_from(), 2);
+        assert!(element.properties().get("removed").is_none());
+        assert_eq!(element.effective_from(), 2);
     }
 }

@@ -94,6 +94,8 @@ const consume = (async () => {
 try {
   const definition = await get('/definition');
   const runtime = await get('/runtime');
+  // The SSE reaction names each output by the producer's component ID.
+  const id = Object.fromEntries(runtime.components.map(component => [component.name, component.id]));
   const entries = {...definition.sources,...definition.transformers,...definition.reactions};
   // An input names its producer: `name`, `name.port` or `{from: ...}`.
   const producers = name => (entries[name]?.inputs ?? []).map(input => (typeof input === 'string' ? input : input.from).split('.')[0]);

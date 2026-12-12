@@ -15,7 +15,7 @@ instances:
         id: mysql
       sources:
         mysql-source:
-          kind: drasi.mysql/changes
+          kind: drasi.mysql/transactions
           bootstrap:
             provider: mysql-source-bootstrap
           config:
