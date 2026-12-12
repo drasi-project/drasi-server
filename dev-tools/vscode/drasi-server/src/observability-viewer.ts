@@ -184,8 +184,6 @@ export class LogTerminalViewer {
       case 'Running':
         return COLORS.green;
       case 'Error':
-      case 'Failed':
-      case 'TerminalError':
         return COLORS.red;
       case 'Starting':
       case 'Stopping':

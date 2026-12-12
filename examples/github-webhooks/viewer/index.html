@@ -188,21 +188,20 @@
             };
         }
 
+        // An SSE reaction frame: {output: {alias, component, port}, sequence, publishedAt, changes}.
+        // `alias` names the query; the viewer lists each row a query adds.
         function handleEvent(data) {
+            if (data.type === 'heartbeat') return;
             addRawEvent(JSON.stringify(data));
-
-            // Handle added items from different queries
-            if (data.added) {
-                for (const item of data.added) {
-                    const after = item.after || item;
-                    if (after.CommitMessage !== undefined) {
-                        addPushEvent(after);
-                    } else if (after.PRNumber !== undefined) {
-                        addPREvent(after);
-                    } else if (after.IssueNumber !== undefined) {
-                        addIssueEvent(after);
-                    }
-                }
+            const handlers = {
+                'recent-pushes': addPushEvent,
+                'open-pull-requests': addPREvent,
+                'issues-opened': addIssueEvent,
+            };
+            const handler = data.output && handlers[data.output.alias];
+            if (!handler) return;
+            for (const change of data.changes || []) {
+                if (change.operation === 'ADD') handler(change.after);
             }
         }
 

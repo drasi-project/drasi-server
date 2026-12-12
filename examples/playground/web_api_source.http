@@ -18,18 +18,21 @@
 
 @hostname = localhost
 @port = 8380
-@source_id = data-feed
+@source_id = demo-source
 
 ### GET LIST of all sources
-GET http://{{hostname}}:{{port}}/api/v1/sources
+GET http://{{hostname}}:{{port}}/api/v1/instances/playground-server/sources
 
-### GET STATE of a specific source
-GET http://{{hostname}}:{{port}}/api/v1/sources/{{source_id}}
+### GET the definition entry of a specific source
+GET http://{{hostname}}:{{port}}/api/v1/instances/playground-server/sources/{{source_id}}
+
+### GET STATUS of a specific source
+GET http://{{hostname}}:{{port}}/api/v1/instances/playground-server/sources/{{source_id}}/status
 
 ### START a specific source
-POST http://{{hostname}}:{{port}}/api/v1/sources/{{source_id}}/start
+POST http://{{hostname}}:{{port}}/api/v1/instances/playground-server/sources/{{source_id}}/start
 Content-Type: application/json
 
 ### STOP a specific source
-POST http://{{hostname}}:{{port}}/api/v1/sources/{{source_id}}/stop
+POST http://{{hostname}}:{{port}}/api/v1/instances/playground-server/sources/{{source_id}}/stop
 Content-Type: application/json

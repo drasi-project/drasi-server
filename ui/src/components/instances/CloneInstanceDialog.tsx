@@ -44,15 +44,12 @@ export default function CloneInstanceDialog({
     setProgress({ phase: "Creating instance", current: 1, total: 2 });
 
     try {
-      // Step 1: Create the new empty instance
-      await api.createInstance({ id: newId.trim() });
+      // Step 1: Create the new instance with an empty definition
+      await api.createInstance({ definition: { version: 1, instance: { id: newId.trim() } } });
 
-      // Step 2: Clone all components via server-side endpoint
-      setProgress({ phase: "Cloning components", current: 2, total: 2 });
-      const result = await api.cloneInstance(newId.trim(), sourceInstanceId);
-      if (!result.success) {
-        throw new Error(result.errors.join(", "));
-      }
+      // Step 2: Merge the source instance's definition into it
+      setProgress({ phase: "Copying the definition", current: 2, total: 2 });
+      await api.cloneInstance(newId.trim(), sourceInstanceId);
 
       setCloneState("success");
       
@@ -121,7 +118,7 @@ export default function CloneInstanceDialog({
                 placeholder="my-instance-clone"
               />
               <p className="text-[10px] text-drasi-text-secondary">
-                All components will be copied with autoStart disabled.
+                The new instance gets every component of this one's definition; its own instance settings and defaults are not copied.
               </p>
             </div>
 

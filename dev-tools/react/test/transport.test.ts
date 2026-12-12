@@ -9,7 +9,7 @@ import { DrasiSSEClient, type EventSourceFactory } from '../src/client/DrasiSSEC
 import { DrasiError } from '../src/client/errors';
 import type { DrasiHeadersProvider, DrasiRequestContext } from '../src/client/types';
 import { FakeEventSource, fakeEventSourceFactory } from './FakeEventSource';
-import { component, deferred, failure, json, queryConfig, ReadServer, refs } from './server';
+import { componentStatus, deferred, failure, json, queryEntry, ReadServer, refs } from './server';
 
 const clients: Array<DrasiClient | DrasiSSEClient> = [];
 afterEach(async () => {
@@ -43,7 +43,7 @@ describe('shared read-only transport/auth policy', () => {
       factory.instances[0].open();
       await connected;
       await client.getQuery('stocks');
-      await client.getQueryConfig('stocks');
+      await client.getQueryEntry('stocks');
       await client.getReaction();
       await client.getQueryResults('stocks');
       for (const [url, init] of server.fetch.mock.calls) {
@@ -97,7 +97,7 @@ describe('shared read-only transport/auth policy', () => {
     const { client, server, factory } = setup({ credentials: 'include', headers: { Authorization: 'fixture' } });
     server.fetch.mockImplementation(async () => failure(status));
     for (const read of [
-      () => client.getQuery('stocks'), () => client.getQueryConfig('stocks'),
+      () => client.getQuery('stocks'), () => client.getQueryEntry('stocks'),
       () => client.getQueryResults('stocks'), () => client.getReaction(), () => client.initialize(),
     ]) {
       await expect(read()).rejects.toMatchObject({
@@ -161,7 +161,7 @@ describe('shared read-only transport/auth policy', () => {
     });
     const pending = (endpoint === 'reaction' ? client.getReaction()
       : endpoint === 'query' ? client.getQuery('stocks')
-        : endpoint === 'config' ? client.getQueryConfig('stocks')
+        : endpoint === 'config' ? client.getQueryEntry('stocks')
           : client.getQueryResults('stocks')).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(0);
     expect(received).toBe(true);
@@ -188,7 +188,7 @@ describe('shared read-only transport/auth policy', () => {
     server.fetch.mockImplementation(async () => new Response(new ReadableStream(), { status: 202 }));
     const controller = new AbortController();
     const reason = new DOMException('Caller cancelled after headers', 'AbortError');
-    const request = client.getQueryConfig('stocks', controller.signal).catch((error: unknown) => error);
+    const request = client.getQueryEntry('stocks', controller.signal).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(0);
     controller.abort(reason);
     expect(await request).toBe(reason);
@@ -202,7 +202,7 @@ describe('shared read-only transport/auth policy', () => {
       const controller = new AbortController(), reason = new DOMException('Fixture cancellation', 'AbortError');
       const pending = endpoint === 'reaction' ? client.getReaction(controller.signal)
         : endpoint === 'query' ? client.getQuery('stocks', controller.signal)
-          : endpoint === 'config' ? client.getQueryConfig('stocks', controller.signal)
+          : endpoint === 'config' ? client.getQueryEntry('stocks', controller.signal)
             : client.getQueryResults('stocks', controller.signal);
       controller.abort(reason);
       await expect(pending).rejects.toBe(reason);
@@ -212,14 +212,14 @@ describe('shared read-only transport/auth policy', () => {
     },
   );
 
-  it('does not follow a redirect into another instance or accept a mismatched full-view link', async () => {
+  it('does not follow a redirect into another instance or accept another component\'s entry', async () => {
     const { client, server } = setup();
     server.fetch.mockResolvedValueOnce(new Response(null, {
       status: 302, headers: { Location: 'https://drasi.invalid/api/v1/instances/other/queries/stocks' },
     }));
     await expect(client.getQuery('stocks')).rejects.toMatchObject({ code: 'INCOMPATIBLE_RESOURCE', retryable: false });
     expect(server.fetch).toHaveBeenCalledOnce();
-    server.fetch.mockResolvedValueOnce(json(component('queries', 'stocks', queryConfig('stocks'), 'Running', 'other')));
+    server.fetch.mockResolvedValueOnce(json(queryEntry('other')));
     await expect(client.getQuery('stocks')).rejects.toMatchObject({ code: 'INVALID_PAYLOAD', instanceId: refs.instanceId });
   });
 
@@ -227,12 +227,13 @@ describe('shared read-only transport/auth policy', () => {
     const fetcher = vi.fn<typeof fetch>(async input => {
       const url = new URL(String(input)), segments = url.pathname.split('/');
       const instanceId = decodeURIComponent(segments[4]), id = decodeURIComponent(segments[6]);
-      return json(component('queries', id, queryConfig(id, { query: `RETURN '${instanceId}'` }), 'Running', instanceId));
+      return json(segments[7] === 'status' ? componentStatus(id)
+        : queryEntry(id, { config: { query: `RETURN '${instanceId}'` } }));
     });
     const first = setup({ fetch: fetcher, instanceId: 'tenant/one' }).client;
     const second = setup({ fetch: fetcher, instanceId: 'tenant two' }).client;
-    expect((await first.getQueryConfig('stocks')).query).toBe("RETURN 'tenant/one'");
-    expect((await second.getQueryConfig('stocks')).query).toBe("RETURN 'tenant two'");
+    expect((await first.getQueryEntry('stocks')).config.query).toBe("RETURN 'tenant/one'");
+    expect((await second.getQueryEntry('stocks')).config.query).toBe("RETURN 'tenant two'");
     expect(first.getServerUiUrl()).toContain('tenant%2Fone');
     expect(second.getServerUiUrl()).toContain('tenant%20two');
   });
@@ -280,7 +281,7 @@ describe('native EventSource authentication and execution boundary', () => {
     const { client, server } = setup({
       eventSourceFactory: undefined, credentials: 'omit', headers: { Authorization: 'fixture-only' },
     });
-    expect((await client.getQueryConfig('stocks')).id).toBe('stocks');
+    expect((await client.getQueryEntry('stocks')).name).toBe('stocks');
     expect(new Headers(server.fetch.mock.calls[0][1]?.headers).get('Authorization')).toBe('fixture-only');
     await expect(client.initialize()).rejects.toMatchObject({ code: 'INVALID_CONFIGURATION' });
   });

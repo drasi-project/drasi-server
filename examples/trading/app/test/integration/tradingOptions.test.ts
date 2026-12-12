@@ -5,21 +5,39 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { DrasiError, type ResultRow } from '@drasi/react/client';
-import { routeTradingData, tradingResultAdapter, DRASI_SERVER_URL, TRADING_REACTION } from '../../src/drasi/config';
+import {
+  DRASI_SERVER_URL, TRADING_DEFINITION, TRADING_GRAPH_SNAPSHOTS, TRADING_REACTION, tradingResultAdapter,
+} from '../../src/drasi/config';
 import { portfolioRowKey, tradingQueryOptions } from '../../src/drasi/queryOptions';
 import { ALL_QUERIES, HAS_PRICE, ON_WATCHLIST, ORDER_HAS_PRICE, OWNS_STOCK } from '../../src/services/queries';
 import type { TradingQueryId } from '../../src/types';
 import { formatCompactNumber, formatCurrency, formatPercent, formatPrice, formatVolume } from '../../src/utils/formatters';
-import { QUERY_IDS, SyntheticTrading } from '../fixtures/synthetic/trading';
+import { QUERY_IDS, SyntheticTrading, nativeFrame } from '../fixtures/synthetic/trading';
 
 describe('Trading query and deployment contract', () => {
   it('retains all query IDs, synthetic joins, source identities, thresholds and financial expressions', () => {
     expect(ALL_QUERIES.map(query => query.id)).toEqual(QUERY_IDS);
     expect(DRASI_SERVER_URL).toBe('http://localhost:8280');
     expect(TRADING_REACTION).toEqual({
-      id: 'sse-stream', kind: 'sse', host: '0.0.0.0', port: 8281,
-      ssePath: '/events', heartbeatIntervalMs: 15000,
+      id: 'sse-stream',
+      entry: {
+        kind: 'drasi.network/sse-reaction', inputs: QUERY_IDS,
+        config: {
+          host: '127.0.0.1', port: 8281, ssePath: '/events', heartbeatIntervalMs: 15000,
+          corsAllowedOrigins: [location.origin],
+        },
+      },
     });
+    expect(Object.keys(TRADING_DEFINITION.transformers)).toEqual(QUERY_IDS);
+    expect(TRADING_DEFINITION.transformers['portfolio-query']).toEqual({
+      kind: 'drasi.query/indexed',
+      description: ALL_QUERIES[1].description,
+      inputs: ['postgres-stocks', 'price-feed'],
+      config: { query: ALL_QUERIES[1].query, joins: [OWNS_STOCK, HAS_PRICE], outboxCapacity: 1000 },
+    });
+    expect(TRADING_DEFINITION.transformers['price-ticker-query'].config).not.toHaveProperty('joins');
+    expect(TRADING_DEFINITION.reactions).toEqual({ 'sse-stream': TRADING_REACTION.entry });
+    expect(TRADING_GRAPH_SNAPSHOTS.url('portfolio-query')).toBe('http://localhost:8281/snapshot/portfolio-query');
     const definitions = new Map(ALL_QUERIES.map(query => [query.id, query]));
     expect(definitions.get('watchlist-query')?.joins).toEqual([ON_WATCHLIST, HAS_PRICE]);
     expect(definitions.get('portfolio-query')?.joins).toEqual([OWNS_STOCK, HAS_PRICE]);
@@ -57,30 +75,6 @@ describe('Trading query and deployment contract', () => {
     expect(gainers.map(row => row.changePercent)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
     expect(losers.map(row => row.changePercent)).toEqual([-12, -11, -10, -9, -8, -7, -6, -5, -4, -3]);
     expect(volume.map(row => row.volume)).toEqual([24, 23, 22, 21, 20, 19, 18, 17, 16, 15].map(value => value * 1_000_000));
-  });
-
-  it.each([
-    [{ total_value: 2, total_cost: 1 }, ['portfolio-summary-query']],
-    [{ order_type: 'buy', target_price: 10 }, ['active-orders-query']],
-    [{ id: 7, _deleted: true }, ['portfolio-query']],
-    [{ sector: 'Technology', stockCount: 2 }, ['sector-performance-query']],
-    [{ watchlist_id: 1 }, ['watchlist-query']],
-    [{ symbol: 'AAPL', price: 110 }, ['watchlist-query', 'top-gainers-query', 'top-losers-query', 'high-volume-query', 'price-ticker-query', 'price-screener-query']],
-  ])('characterizes the app-owned unidentified-data adapter for %j', (input, ids) => {
-    const deliver = vi.fn();
-    routeTradingData([input], deliver);
-    expect(deliver.mock.calls.map(call => call[0])).toEqual(ids);
-    expect(deliver.mock.calls.every(call => call[1][0] === input)).toBe(true);
-  });
-
-  it('rejects unknown legacy shapes safely rather than logging rows or assigning arbitrary queries', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const deliver = vi.fn();
-    routeTradingData([], deliver);
-    expect(() => routeTradingData([{ unrelated: 'private-row-value' }], deliver))
-      .toThrowError(new DrasiError('UNROUTABLE_RESULT'));
-    expect(deliver).not.toHaveBeenCalled();
-    expect(warn).not.toHaveBeenCalled();
   });
 });
 
@@ -204,54 +198,30 @@ describe('Trading raw identity and validated projections', () => {
   });
 });
 
-describe('Trading explicit legacy adapter', () => {
+describe('Trading SSE reaction frames', () => {
   const context = { receivedAt: 10, instanceId: 'trading-server' };
 
-  it('keeps official envelope IDs and before/after instead of routing by financial shape', () => {
-    const before = { id: 1, symbol: 'OLD' }, after = { id: 2, symbol: 'NEW' };
-    const deltas = tradingResultAdapter({
+  it('reads each frame as graph changes of the query its output alias names', () => {
+    const before = { id: 1, symbol: 'OLD' }, after = { id: 1, symbol: 'NEW' };
+    const frame = nativeFrame({
       queryId: 'active-orders-query', timestamp: 5,
-      results: [{ type: 'UPDATE', data: after, before, after }],
-    }, context);
-    expect(deltas).toEqual([{
+      results: [{ type: 'UPDATE', data: after, before, after }, { type: 'DELETE', data: { id: 2 } }],
+    }, 3);
+    expect(tradingResultAdapter(frame, context)).toEqual([{
       kind: 'delta', outputId: 'active-orders-query', receivedAt: 10, sourceTimestamp: 5,
-      changes: [{ kind: 'update', before, after }],
+      changes: [
+        { kind: 'graph-replace', identity: { namespace: 'active-orders-query', id: '1' }, before, after },
+        { kind: 'graph-delete', identity: { namespace: 'active-orders-query', id: '2' }, before: { id: 2 } },
+      ],
     }]);
-    expect(tradingResultAdapter({
-      query_id: 'active-orders-query', results: [{ op: 'u', before, after }],
-    }, context)[0].changes).toEqual([{ kind: 'update', before, after }]);
   });
 
-  it('routes each original unidentified row synchronously and preserves price fan-out', () => {
-    const portfolio = { id: 7 }, price = { symbol: 'AAPL', price: 110 };
-    const deliver = vi.fn();
-    routeTradingData([portfolio, price], deliver);
-    expect(deliver).toHaveBeenCalledTimes(7);
-    expect(deliver.mock.calls[0]).toEqual(['portfolio-query', [portfolio]]);
-    expect(deliver.mock.calls[0][1][0]).toBe(portfolio);
-    for (const call of deliver.mock.calls.slice(1)) expect(call[1][0]).toBe(price);
-  });
-
-  it('rejects unknown and mixed unidentified rows without delivering or leaking payloads', () => {
-    const deliver = vi.fn();
+  it('rejects rows that do not name their output without delivering or leaking payloads', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const privateRow = { unrelated: 'private-row-value' };
-    expect(() => routeTradingData([{ id: 7 }, privateRow], deliver)).toThrowError(new DrasiError('UNROUTABLE_RESULT'));
-    expect(() => tradingResultAdapter(privateRow, context)).toThrowError(new DrasiError('UNROUTABLE_RESULT'));
-    expect(deliver).not.toHaveBeenCalled();
+    expect(() => tradingResultAdapter(privateRow, context)).toThrowError(DrasiError);
+    expect(() => tradingResultAdapter({ queryId: 'portfolio-query', results: [] }, context)).toThrowError(DrasiError);
     expect(warn).not.toHaveBeenCalled();
-    expect(log).not.toHaveBeenCalled();
-    expect(error).not.toHaveBeenCalled();
-  });
-
-  it('names the unidentified legacy update limitation as delete then upsert', () => {
-    const before = { id: 1, symbol: 'OLD' }, after = { id: 2, symbol: 'NEW' };
-    expect(tradingResultAdapter({ results: [{ op: 'u', before, after }] }, context)).toEqual([{
-      kind: 'delta', outputId: 'portfolio-query', receivedAt: 10, sourceTimestamp: undefined,
-      changes: [{ kind: 'delete', before }, { kind: 'upsert', after }],
-    }]);
   });
 });
 

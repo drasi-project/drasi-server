@@ -1,6 +1,12 @@
 import axios, { AxiosResponse } from 'axios';
-import { ApiResponse, ComponentEvent, ComponentListItem, CreateInstanceRequest, InstanceListItem, LogMessage } from './models/common';
+import {
+  ApiResponse, ComponentEvent, ComponentListItem, ComponentStatus, ConfigurationChange, CreateInstanceRequest, ErrorBody,
+  InstanceListItem, LogMessage,
+} from './models/common';
 import { ConnectionRegistry } from './sdk/config';
+
+const CONTENT_TYPE = 'Content-Type';
+const ACCEPT = 'Accept';
 
 export class DrasiClient {
   private registry: ConnectionRegistry;
@@ -41,10 +47,11 @@ export class DrasiClient {
     });
   }
 
-  private async put<T>(path: string, data?: any): Promise<AxiosResponse<T>> {
+  private async put<T>(path: string, data?: any, contentType?: string): Promise<AxiosResponse<T>> {
     return axios.put<T>(`${this.baseUrl}${path}`, data, {
       validateStatus: () => true,
       timeout: this.timeout,
+      headers: contentType ? { [CONTENT_TYPE]: contentType } : undefined,
     });
   }
 
@@ -58,7 +65,7 @@ export class DrasiClient {
   async listInstances(): Promise<InstanceListItem[]> {
     const res = await this.get<ApiResponse<InstanceListItem[]>>(`${this.apiBase}/instances`);
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
     return res.data.data ?? [];
   }
@@ -66,7 +73,7 @@ export class DrasiClient {
   async createInstance(request: CreateInstanceRequest): Promise<void> {
     const res = await this.post<ApiResponse<any>>(`${this.apiBase}/instances`, request);
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
   }
 
@@ -94,38 +101,47 @@ export class DrasiClient {
     throw new Error('No instance selected. Select or create an instance before operating on components.');
   }
 
-  async listSources(): Promise<ComponentListItem[]> {
+  private instancePath(instanceId: string, ...segments: string[]) {
+    return [`${this.apiBase}/instances/${encodeURIComponent(instanceId)}`, ...segments.map(encodeURIComponent)].join('/');
+  }
+
+  /** The components of one collection, each with its status from the instance's runtime. */
+  async listComponents(collection: string): Promise<ComponentListItem[]> {
     const instanceId = await this.getCurrentInstanceId();
-    const res = await this.get<ApiResponse<ComponentListItem[]>>(`${this.apiBase}/instances/${instanceId}/sources`);
-    if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+    const [entries, runtime] = await Promise.all([
+      this.get<ApiResponse<Record<string, unknown>[]>>(this.instancePath(instanceId, collection)),
+      this.get<ApiResponse<{ components: { name: string; status?: ComponentStatus }[] }>>(
+        this.instancePath(instanceId, 'runtime'),
+      ),
+    ]);
+    if (!entries.data?.success) {
+      throw failure(entries);
     }
-    return res.data.data ?? [];
+    const statuses = new Map((runtime.data?.data?.components ?? []).map((component) => [component.name, component.status]));
+    return (entries.data.data ?? []).map((entry) => ({
+      id: String(entry.name),
+      status: statuses.get(String(entry.name)),
+      entry,
+    }));
+  }
+
+  async listSources(): Promise<ComponentListItem[]> {
+    return this.listComponents('sources');
   }
 
   async listQueries(): Promise<ComponentListItem[]> {
-    const instanceId = await this.getCurrentInstanceId();
-    const res = await this.get<ApiResponse<ComponentListItem[]>>(`${this.apiBase}/instances/${instanceId}/queries`);
-    if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
-    }
-    return res.data.data ?? [];
+    return this.listComponents('queries');
   }
 
   async listReactions(): Promise<ComponentListItem[]> {
-    const instanceId = await this.getCurrentInstanceId();
-    const res = await this.get<ApiResponse<ComponentListItem[]>>(`${this.apiBase}/instances/${instanceId}/reactions`);
-    if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
-    }
-    return res.data.data ?? [];
+    return this.listComponents('reactions');
   }
 
   async deleteSource(id: string) {
     const instanceId = await this.getCurrentInstanceId();
     const res = await this.delete<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/sources/${id}`);
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
   }
 
@@ -133,7 +149,7 @@ export class DrasiClient {
     const instanceId = await this.getCurrentInstanceId();
     const res = await this.delete<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/queries/${id}`);
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
   }
 
@@ -141,7 +157,7 @@ export class DrasiClient {
     const instanceId = await this.getCurrentInstanceId();
     const res = await this.delete<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/reactions/${id}`);
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
   }
 
@@ -149,7 +165,7 @@ export class DrasiClient {
     const instanceId = await this.getCurrentInstanceId();
     const res = await this.post<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/sources/${id}/start`);
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
   }
 
@@ -157,7 +173,7 @@ export class DrasiClient {
     const instanceId = await this.getCurrentInstanceId();
     const res = await this.post<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/sources/${id}/stop`);
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
   }
 
@@ -165,7 +181,7 @@ export class DrasiClient {
     const instanceId = await this.getCurrentInstanceId();
     const res = await this.post<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/queries/${id}/start`);
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
   }
 
@@ -173,7 +189,7 @@ export class DrasiClient {
     const instanceId = await this.getCurrentInstanceId();
     const res = await this.post<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/queries/${id}/stop`);
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
   }
 
@@ -181,7 +197,7 @@ export class DrasiClient {
     const instanceId = await this.getCurrentInstanceId();
     const res = await this.post<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/reactions/${id}/start`);
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
   }
 
@@ -189,7 +205,7 @@ export class DrasiClient {
     const instanceId = await this.getCurrentInstanceId();
     const res = await this.post<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/reactions/${id}/stop`);
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
   }
 
@@ -197,7 +213,7 @@ export class DrasiClient {
     const instanceId = await this.getCurrentInstanceId();
     const res = await this.get<ApiResponse<any[]>>(`${this.apiBase}/instances/${instanceId}/queries/${id}/results`);
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
     return res.data.data ?? [];
   }
@@ -208,7 +224,7 @@ export class DrasiClient {
       `${this.apiBase}/instances/${instanceId}/sources/${id}/events?limit=${limit}`
     );
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
     return res.data.data ?? [];
   }
@@ -219,7 +235,7 @@ export class DrasiClient {
       `${this.apiBase}/instances/${instanceId}/queries/${id}/events?limit=${limit}`
     );
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
     return res.data.data ?? [];
   }
@@ -230,7 +246,7 @@ export class DrasiClient {
       `${this.apiBase}/instances/${instanceId}/reactions/${id}/events?limit=${limit}`
     );
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
     return res.data.data ?? [];
   }
@@ -241,7 +257,7 @@ export class DrasiClient {
       `${this.apiBase}/instances/${instanceId}/sources/${id}/logs?limit=${limit}`
     );
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
     return res.data.data ?? [];
   }
@@ -252,7 +268,7 @@ export class DrasiClient {
       `${this.apiBase}/instances/${instanceId}/queries/${id}/logs?limit=${limit}`
     );
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
     return res.data.data ?? [];
   }
@@ -263,7 +279,7 @@ export class DrasiClient {
       `${this.apiBase}/instances/${instanceId}/reactions/${id}/logs?limit=${limit}`
     );
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
     return res.data.data ?? [];
   }
@@ -324,94 +340,109 @@ export class DrasiClient {
     return `${this.baseUrl}${this.apiBase}/instances/${encodeURIComponent(instanceId)}/queries/${encodeURIComponent(id)}/attach`;
   }
 
-  async getSourceConfig(id: string): Promise<Record<string, unknown>> {
+  /** A component's `name` and definition entry, as a create or replace takes it. */
+  async getComponentEntry(collection: string, name: string): Promise<Record<string, unknown>> {
     const instanceId = await this.getCurrentInstanceId();
-    const res = await this.get<ApiResponse<ComponentListItem>>(
-      `${this.apiBase}/instances/${instanceId}/sources/${id}?view=full`
-    );
+    const res = await this.get<ApiResponse<Record<string, unknown>>>(this.instancePath(instanceId, collection, name));
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
-    return res.data.data?.config ?? {};
+    return res.data.data ?? {};
   }
 
-  async getQueryConfig(id: string): Promise<Record<string, unknown>> {
-    const instanceId = await this.getCurrentInstanceId();
-    const res = await this.get<ApiResponse<ComponentListItem>>(
-      `${this.apiBase}/instances/${instanceId}/queries/${id}?view=full`
+  /** Creates or replaces one component of `instanceId`'s definition. */
+  async applyEntry(instanceId: string, collection: string, name: string, entry: Record<string, unknown>) {
+    const res = await this.put<ApiResponse<{ change: ConfigurationChange }>>(
+      this.instancePath(instanceId, collection, name),
+      entry,
     );
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
-    return res.data.data?.config ?? {};
+    return res.data.data?.change;
   }
 
-  async getReactionConfig(id: string): Promise<Record<string, unknown>> {
-    const instanceId = await this.getCurrentInstanceId();
-    const res = await this.get<ApiResponse<ComponentListItem>>(
-      `${this.apiBase}/instances/${instanceId}/reactions/${id}?view=full`
-    );
-    if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+  /** The instance's definition as YAML. */
+  async exportDefinition(instanceId: string): Promise<string> {
+    const res = await axios.get<string>(`${this.baseUrl}${this.instancePath(instanceId, 'definition')}`, {
+      validateStatus: () => true,
+      timeout: this.timeout,
+      headers: { [ACCEPT]: 'application/yaml' },
+      responseType: 'text',
+      transformResponse: (data) => data,
+    });
+    if (res.status < 200 || res.status >= 300) {
+      throw failure({ ...res, data: safeJson(res.data) });
     }
-    return res.data.data?.config ?? {};
+    return res.data;
   }
 
-  async applySource(resource: Record<string, unknown>) {
-    const instanceId = await this.getCurrentInstanceId();
-    const body = normalizeResource(resource, { dropKind: false });
-    const id = body.id as string;
-    const res = await this.put<ApiResponse<any>>(
-      `${this.apiBase}/instances/${instanceId}/sources/${id}`,
-      body
+  /** The change applying `definition` (YAML text) would make. */
+  async previewDefinition(instanceId: string, definition: string, mode: 'merge' | 'replace'): Promise<ConfigurationChange> {
+    const res = await axios.post<ApiResponse<ConfigurationChange>>(
+      `${this.baseUrl}${this.instancePath(instanceId, 'definition', 'preview')}?mode=${mode}`,
+      definition,
+      { validateStatus: () => true, timeout: this.timeout, headers: { [CONTENT_TYPE]: 'application/yaml' } },
     );
-    if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+    if (!res.data?.success || !res.data.data) {
+      throw failure(res);
     }
+    return res.data.data;
   }
 
-  async applyQuery(resource: Record<string, unknown>) {
-    const instanceId = await this.getCurrentInstanceId();
-    const res = await this.post<ApiResponse<any>>(
-      `${this.apiBase}/instances/${instanceId}/queries`,
-      normalizeResource(resource, { dropKind: true })
+  /** Applies `definition` (YAML text) to the instance, at the revision its preview was made at. */
+  async applyDefinition(
+    instanceId: string,
+    definition: string,
+    mode: 'merge' | 'replace',
+    expectedRevision?: number,
+  ): Promise<ConfigurationChange | undefined> {
+    const query = new URLSearchParams({ mode });
+    if (expectedRevision !== undefined) {
+      query.set('expectedRevision', String(expectedRevision));
+    }
+    const res = await this.put<ApiResponse<{ change: ConfigurationChange }>>(
+      `${this.instancePath(instanceId, 'definition')}?${query}`,
+      definition,
+      'application/yaml',
     );
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
+    return res.data.data?.change;
   }
 
-  async applyReaction(resource: Record<string, unknown>) {
-    const instanceId = await this.getCurrentInstanceId();
-    const body = normalizeResource(resource, { dropKind: false });
-    const id = body.id as string;
-    const res = await this.put<ApiResponse<any>>(
-      `${this.apiBase}/instances/${instanceId}/reactions/${id}`,
-      body
-    );
+  /** The configuration changes after `after`. */
+  async listChanges(instanceId: string, after = 0): Promise<ConfigurationChange[]> {
+    const res = await this.get<ApiResponse<ConfigurationChange[]>>(`${this.instancePath(instanceId, 'changes')}?after=${after}`);
     if (!res.data?.success) {
-      throw new Error(res.data?.error ?? res.statusText);
+      throw failure(res);
     }
+    return res.data.data ?? [];
   }
 }
 
-function normalizeResource(resource: Record<string, unknown>, options: { dropKind: boolean }) {
-  const sanitized: Record<string, unknown> = { ...resource };
-  if (resource.kind === 'Source' || resource.kind === 'Query' || resource.kind === 'Reaction') {
-    if (resource.spec && typeof resource.spec === 'object') {
-      const spec = resource.spec as Record<string, unknown>;
-      sanitized.id = spec.id ?? sanitized.id;
-      if (!options.dropKind && spec.kind) {
-        sanitized.kind = spec.kind;
-      }
-      Object.assign(sanitized, spec);
-      delete sanitized.spec;
-    }
-  }
+/** A refused request, with the problems the Server located. */
+export class DrasiRequestError extends Error {
+  readonly issues: { location: string; message: string }[];
 
-  delete sanitized.apiVersion;
-  if (options.dropKind) {
-    delete sanitized.kind;
+  constructor(message: string, issues: { location: string; message: string }[] = []) {
+    super(issues.length > 0
+      ? `${message}\n${issues.map((issue) => `${issue.location}: ${issue.message}`).join('\n')}`
+      : message);
+    this.issues = issues;
   }
-  return sanitized;
+}
+
+function failure(res: { status: number; statusText: string; data?: unknown }): DrasiRequestError {
+  const body = (res.data ?? {}) as ErrorBody & { error?: string };
+  return new DrasiRequestError(body.message ?? body.error ?? `${res.status} ${res.statusText}`, body.issues ?? []);
+}
+
+function safeJson(text: unknown): unknown {
+  try {
+    return typeof text === 'string' ? JSON.parse(text) : text;
+  } catch {
+    return undefined;
+  }
 }

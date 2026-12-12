@@ -252,6 +252,12 @@ All `.rs` files in this directory are integration tests that run automatically w
 | `server_start_stop_test.rs` | 2 | Basic server lifecycle (start/stop cycles) |
 | `library_integration_test.rs` | 7 | DrasiServerBuilder as embedded library, graceful shutdown |
 
+### Observability Tests (2 tests)
+
+| File | Tests | Description |
+|------|------:|-------------|
+| `observability_prometheus_test.rs` | 2 | A Prometheus-configured Server serves a definition-hosted instance's metrics on a shared custom path or a scrape-only listener (each case in its own process) |
+
 ### Configuration Tests (83 tests)
 
 | File | Tests | Description |

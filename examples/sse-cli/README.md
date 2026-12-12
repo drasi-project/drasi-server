@@ -31,18 +31,18 @@ Creating SSE reaction 'sse-cli-a3f1b2c4' for query 'all-messages'... done.
 Streaming events (Ctrl-C to stop)...
 
 {
-  "queryId": "all-messages",
-  "results": [
+  "changes": [
     {
-      "op": "i",
-      "data": {
-        "Id": 5,
-        "Sender": "Alice",
-        "Message": "Hello from Alice"
-      }
+      "after": { "Id": 5, "Sender": "Alice", "Message": "Hello from Alice" },
+      "effectiveFrom": 1739378400000,
+      "element": { "kind": "node", "labels": ["Result"] },
+      "identity": { "id": "0cfac9d73202307d", "namespace": "drasi.output/9f59732e..." },
+      "operation": "ADD"
     }
   ],
-  "timestamp": 1739378400000
+  "output": { "alias": "all-messages", "component": "4aa15225-51ee-443a-9372-c94d167f4688", "port": "out" },
+  "publishedAt": 1739378400003,
+  "sequence": 1
 }
 ```
 
@@ -62,7 +62,7 @@ Usage: drasi-sse-cli [OPTIONS] --server <SERVER> --instance <INSTANCE> --query <
 Options:
   -s, --server <SERVER>      Drasi Server base URL (e.g. http://localhost:8080)
   -i, --instance <INSTANCE>  Instance containing the query
-  -q, --query <QUERY>        Query ID to subscribe to
+  -q, --query <QUERY>        Name of the query to subscribe to
   -d, --debug                Show heartbeat messages (debug mode)
   -l, --log-file <LOG_FILE>  Log received events to a file
   -p, --sse-port <SSE_PORT>  Port for the SSE Reaction HTTP server [default: 8090]
@@ -91,7 +91,7 @@ does not select the first available instance.
 
 ### `--query` / `-q` (required)
 
-The ID of the continuous query to subscribe to. The query must already exist on the Drasi Server. Can also be set via the `DRASI_QUERY` environment variable.
+The name of the continuous query to subscribe to. The query must already exist on the Drasi Server. Can also be set via the `DRASI_QUERY` environment variable.
 
 ```bash
 drasi-sse-cli -s http://localhost:8080 -i my-instance -q all-messages
@@ -111,7 +111,8 @@ Debug output appears on stderr so it doesn't interfere with piping the JSON data
 [heartbeat] ts=1739378415000
 [heartbeat] ts=1739378445000
 {
-  "queryId": "all-messages",
+  "changes": [...],
+  "output": { "alias": "all-messages", ... },
   ...
 }
 [heartbeat] ts=1739378475000
@@ -140,24 +141,26 @@ drasi-sse-cli -s http://localhost:8080 -i my-instance -q query-b --sse-port 8091
 
 ## Sample Output
 
+Each event carries the changes to one query's results. `output.alias` is the
+query's name, `operation` is `ADD`, `REPLACE` or `DELETE`, and `identity`
+identifies a result row across changes.
+
 ### Insert Event
 
 When a new row is inserted into the data source that matches the query:
 
 ```json
 {
-  "queryId": "all-messages",
-  "results": [
+  "changes": [
     {
-      "op": "i",
-      "data": {
-        "Id": 6,
-        "Sender": "Bob",
-        "Message": "Goodbye World"
-      }
+      "after": { "Id": 6, "Sender": "Bob", "Message": "Goodbye World" },
+      "element": { "kind": "node", "labels": ["Result"] },
+      "identity": { "id": "5d1b0c8e7a2f4411", "namespace": "drasi.output/9f59732e..." },
+      "operation": "ADD"
     }
   ],
-  "timestamp": 1739378400000
+  "output": { "alias": "all-messages", "component": "4aa15225-51ee-443a-9372-c94d167f4688", "port": "out" },
+  "sequence": 2
 }
 ```
 
@@ -167,17 +170,17 @@ When an existing row is updated:
 
 ```json
 {
-  "queryId": "all-messages",
-  "results": [
+  "changes": [
     {
-      "op": "u",
-      "data": {
-        "before": { "Id": 6, "Sender": "Bob", "Message": "Goodbye World" },
-        "after": { "Id": 6, "Sender": "Bob", "Message": "Hello Again" }
-      }
+      "before": { "Id": 6, "Sender": "Bob", "Message": "Goodbye World" },
+      "after": { "Id": 6, "Sender": "Bob", "Message": "Hello Again" },
+      "element": { "kind": "node", "labels": ["Result"] },
+      "identity": { "id": "5d1b0c8e7a2f4411", "namespace": "drasi.output/9f59732e..." },
+      "operation": "REPLACE"
     }
   ],
-  "timestamp": 1739378460000
+  "output": { "alias": "all-messages", "component": "4aa15225-51ee-443a-9372-c94d167f4688", "port": "out" },
+  "sequence": 3
 }
 ```
 
@@ -187,18 +190,16 @@ When a row is deleted:
 
 ```json
 {
-  "queryId": "all-messages",
-  "results": [
+  "changes": [
     {
-      "op": "d",
-      "data": {
-        "Id": 6,
-        "Sender": "Bob",
-        "Message": "Hello Again"
-      }
+      "before": { "Id": 6, "Sender": "Bob", "Message": "Hello Again" },
+      "element": { "kind": "node", "labels": ["Result"] },
+      "identity": { "id": "5d1b0c8e7a2f4411", "namespace": "drasi.output/9f59732e..." },
+      "operation": "DELETE"
     }
   ],
-  "timestamp": 1739378520000
+  "output": { "alias": "all-messages", "component": "4aa15225-51ee-443a-9372-c94d167f4688", "port": "out" },
+  "sequence": 4
 }
 ```
 
@@ -214,41 +215,46 @@ The SSE CLI operates in four phases:
 
 ### 1. Create Reaction
 
-On startup, the tool generates a unique reaction ID (e.g., `sse-cli-a3f1b2c4`) and sends a `POST /api/v1/instances/my-instance/reactions` request to the Drasi Server with the following configuration:
+On startup, the tool generates a unique reaction name (e.g., `sse-cli-a3f1b2c4`) and sends a `POST /api/v1/instances/my-instance/reactions` request to the Drasi Server. The body is the reaction's name and its graph-definition entry:
 
 ```json
 {
-  "kind": "sse",
-  "id": "sse-cli-a3f1b2c4",
-  "queries": ["all-messages"],
-  "autoStart": true,
-  "host": "0.0.0.0",
-  "port": 8090,
-  "ssePath": "/events"
+  "name": "sse-cli-a3f1b2c4",
+  "kind": "drasi.network/sse-reaction",
+  "inputs": ["all-messages"],
+  "config": {
+    "host": "127.0.0.1",
+    "port": 8090,
+    "ssePath": "/events"
+  }
 }
 ```
 
 This tells the Drasi Server to create an SSE Reaction that:
-- Subscribes to the specified query
-- Starts an HTTP server on the given port
+- Reads the specified query (its `inputs`)
+- Starts an HTTP server on the given loopback port (the plugin refuses an
+  unauthenticated listener on any other address)
 - Serves an SSE event stream at the `/events` path
+
+The instance records the creation in its configuration change journal
+(`GET /api/v1/instances/my-instance/changes`), like any other change.
 
 ### 2. Connect to Stream
 
-After a brief pause for the reaction's HTTP server to start, the tool opens a long-lived HTTP GET connection to `http://localhost:{sse-port}/events`. This is a standard SSE connection — the server holds it open and pushes `data:` frames as query results change.
+After a brief pause for the reaction's HTTP server to start, the tool opens a long-lived HTTP GET connection to `http://127.0.0.1:{sse-port}/events`. This is a standard SSE connection — the server holds it open and pushes `data:` frames as query results change.
 
 ### 3. Process Events
 
 The tool reads the SSE stream line by line, parsing `data:` frames as JSON:
 
-- **Query result events** (containing `queryId` and `results`) are pretty-printed to stdout and optionally appended to the log file.
+- **Query result events** (containing `output` and `changes`) are pretty-printed to stdout and optionally appended to the log file.
 - **Heartbeat events** (containing `"type": "heartbeat"`) are silently ignored unless `--debug` is enabled, in which case they are printed to stderr.
 - **Raw SSE lines** (like `event:` or `id:` fields) are shown on stderr in debug mode only.
 
 Status messages and diagnostics are always written to stderr, keeping stdout clean for JSON data. This means you can pipe the output:
 
 ```bash
-drasi-sse-cli -s http://localhost:8080 -i my-instance -q all-messages | jq '.results[].data'
+drasi-sse-cli -s http://localhost:8080 -i my-instance -q all-messages | jq '.changes[].after'
 ```
 
 ### 4. Cleanup on Exit
@@ -256,17 +262,17 @@ drasi-sse-cli -s http://localhost:8080 -i my-instance -q all-messages | jq '.res
 When the user presses **Ctrl-C**, the tool:
 
 1. Cancels the SSE stream via `tokio::select!`
-2. Sends a `DELETE /api/v1/instances/my-instance/reactions/{id}` request to the Drasi Server to remove the reaction
+2. Sends a `DELETE /api/v1/instances/my-instance/reactions/{name}` request to the Drasi Server to remove the reaction
 3. Exits
 
 This ensures no orphaned reactions are left on the server. If the delete request fails (e.g., the server is unreachable), a warning is printed but the tool still exits.
 
 ## Design
 
-The tool is a single-file Rust binary (~230 lines) with no external state. Key design decisions:
+The tool is a single-file Rust binary (~330 lines) with no external state. Key design decisions:
 
 - **Standalone Cargo project** — has its own `Cargo.toml` independent of the main Drasi Server workspace, so it can be built and distributed separately.
-- **Ephemeral reactions** — each run creates a fresh reaction with a UUID-based ID and deletes it on exit. No persistent server-side state.
+- **Ephemeral reactions** — each run creates a fresh reaction with a UUID-based name and deletes it on exit. No persistent server-side state.
 - **stderr for status, stdout for data** — all operational messages (connection status, heartbeats, errors) go to stderr. Only query result JSON goes to stdout, making it safe to pipe.
 - **Manual SSE parsing** — uses `reqwest`'s streaming response with line-by-line parsing rather than a dedicated SSE client library, keeping dependencies minimal.
 - **Graceful shutdown** — `tokio::select!` races the SSE stream against `Ctrl-C`, ensuring cleanup always runs.

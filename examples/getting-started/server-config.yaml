@@ -91,9 +91,13 @@ instances:
           inputs: [hello-world-from, message-count, inactive-people]
           config:
             heartbeatIntervalMs: 30000
-            host: ${env:SSE_HOST:-0.0.0.0}
+            # The SSE plugin refuses an unauthenticated listener on any
+            # address but loopback.
+            host: ${env:SSE_HOST:-127.0.0.1}
             port: ${env:SSE_PORT:-8081}
             ssePath: /events
+            # The viewer (scripts/open-viewer.sh) reads the stream cross-origin.
+            corsAllowedOrigins: [http://localhost:5173]
 
 logLevel:
   default: info

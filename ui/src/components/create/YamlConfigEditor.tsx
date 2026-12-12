@@ -1,27 +1,75 @@
 import Editor, { loader } from "@monaco-editor/react";
 import { configureMonacoYaml } from "monaco-yaml";
 import type { MonacoYaml } from "monaco-yaml";
-import { useRef, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { JSONSchema } from "monaco-yaml";
 import yaml from "js-yaml";
 
 let monacoYamlInstance: MonacoYaml | null = null;
 
+/** The schema of each open editor, by its model path. */
+const schemas = new Map<string, Record<string, unknown>>();
+
+let configuring: Promise<void> | null = null;
+
+/** Defines the editor themes and configures monaco-yaml, once. */
+function ensureMonacoYaml(): Promise<void> {
+  configuring ??= loader.init().then((monaco) => {
+    monaco.editor.defineTheme("drasi-yaml-dark", {
+      base: "vs-dark",
+      inherit: true,
+      rules: [],
+      colors: {
+        "editor.background": "#0a0e17",
+        "editor.foreground": "#f1f5f9",
+        "editorLineNumber.foreground": "#475569",
+      },
+    });
+    monaco.editor.defineTheme("drasi-yaml-light", {
+      base: "vs",
+      inherit: true,
+      rules: [],
+      colors: {
+        "editor.background": "#e2e8f0",
+        "editor.foreground": "#0f172a",
+        "editorLineNumber.foreground": "#94a3b8",
+      },
+    });
+    monacoYamlInstance = configureMonacoYaml(monaco, { validate: true, schemas: schemaList() });
+  });
+  return configuring;
+}
+
+function schemaList() {
+  return [...schemas].map(([path, schema]) => ({
+    uri: `drasi://schema/${path}.json`,
+    fileMatch: [path],
+    schema: schema as JSONSchema,
+  }));
+}
+
 interface YamlConfigEditorProps {
   schema: Record<string, unknown>;
   value: string;
   onChange: (yaml: string) => void;
+  /** The editor's model path; each path validates against its own schema. */
+  path?: string;
+  height?: string;
+  /** Called with the editor once it is mounted, for markers and navigation. */
+  onMount?: Parameters<typeof Editor>[0]["onMount"];
 }
 
 export default function YamlConfigEditor({
   schema,
   value,
   onChange,
+  path = "config.yaml",
+  height = "240px",
+  onMount,
 }: YamlConfigEditorProps) {
   const [isDark, setIsDark] = useState(
     document.documentElement.classList.contains("dark"),
   );
-  const initRef = useRef(false);
 
   // Watch for theme changes
   useEffect(() => {
@@ -35,65 +83,22 @@ export default function YamlConfigEditor({
     return () => observer.disconnect();
   }, []);
 
-  // Configure monaco-yaml with schema
+  // Configure monaco-yaml with this editor's schema
   useEffect(() => {
-    if (initRef.current) {
-      // Update existing instance
-      if (monacoYamlInstance) {
-        monacoYamlInstance.update({
-          schemas: [
-            {
-              uri: "drasi://config-schema.json",
-              fileMatch: ["*"],
-              schema: schema as JSONSchema,
-            },
-          ],
-        });
-      }
-      return;
-    }
-    initRef.current = true;
-
-    loader.init().then((monaco) => {
-      // Define themes for YAML editor
-      monaco.editor.defineTheme("drasi-yaml-dark", {
-        base: "vs-dark",
-        inherit: true,
-        rules: [],
-        colors: {
-          "editor.background": "#0a0e17",
-          "editor.foreground": "#f1f5f9",
-          "editorLineNumber.foreground": "#475569",
-        },
-      });
-      monaco.editor.defineTheme("drasi-yaml-light", {
-        base: "vs",
-        inherit: true,
-        rules: [],
-        colors: {
-          "editor.background": "#e2e8f0",
-          "editor.foreground": "#0f172a",
-          "editorLineNumber.foreground": "#94a3b8",
-        },
-      });
-
-      monacoYamlInstance = configureMonacoYaml(monaco, {
-        validate: true,
-        schemas: [
-          {
-            uri: "drasi://config-schema.json",
-            fileMatch: ["*"],
-            schema: schema as JSONSchema,
-          },
-        ],
-      });
-    });
-  }, [schema]);
+    schemas.set(path, schema);
+    void ensureMonacoYaml().then(() => monacoYamlInstance?.update({ validate: true, schemas: schemaList() }));
+    return () => {
+      schemas.delete(path);
+      monacoYamlInstance?.update({ validate: true, schemas: schemaList() });
+    };
+  }, [schema, path]);
 
   return (
     <div className="rounded-xl border border-drasi-border overflow-hidden">
       <Editor
-        height="240px"
+        height={height}
+        path={path}
+        onMount={onMount}
         language="yaml"
         value={value}
         theme={isDark ? "drasi-yaml-dark" : "drasi-yaml-light"}

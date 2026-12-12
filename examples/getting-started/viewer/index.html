@@ -319,6 +319,8 @@ limitations under the License.
         // Configuration
         // Use 127.0.0.1 instead of localhost to avoid IPv6 resolution issues
         const SSE_URL = 'http://127.0.0.1:8081/events';
+        // The SSE reaction serves each query's current rows beside its stream.
+        const SNAPSHOT_URL = queryId => `http://127.0.0.1:8081/snapshot/${encodeURIComponent(queryId)}`;
 
         // State
         const queryData = {
@@ -334,127 +336,86 @@ limitations under the License.
 
         // Connect to SSE
         function connect() {
-            console.log('Connecting to SSE:', SSE_URL);
             addLogEntry('Attempting connection to ' + SSE_URL, 'info');
-
             const eventSource = new EventSource(SSE_URL);
 
-            console.log('EventSource created, readyState:', eventSource.readyState);
-
             eventSource.onopen = () => {
-                console.log('SSE connected!');
                 statusDot.classList.add('connected');
                 statusText.textContent = 'Connected';
                 addLogEntry('Connected to SSE stream', 'info');
+                // The stream carries changes only; (re)load the current rows.
+                Object.keys(queryData).forEach(loadSnapshot);
             };
 
-            eventSource.onerror = (err) => {
-                console.error('SSE error:', err);
-                console.log('EventSource readyState:', eventSource.readyState);
+            eventSource.onerror = () => {
                 statusDot.classList.remove('connected');
                 statusText.textContent = 'Disconnected - Reconnecting...';
                 addLogEntry('Connection error (readyState: ' + eventSource.readyState + ')', 'info');
             };
 
             eventSource.onmessage = (event) => {
-                console.log('SSE message received:', event.data.substring(0, 100));
                 try {
-                    const data = JSON.parse(event.data);
-                    handleEvent(data);
+                    handleFrame(JSON.parse(event.data));
                 } catch (e) {
-                    // Handle heartbeat or non-JSON messages
-                    if (event.data.includes(':heartbeat') || event.data.includes('heartbeat')) {
-                        console.log('Heartbeat received');
-                        addLogEntry('Heartbeat', 'info');
-                    } else {
-                        console.log('Non-JSON message:', event.data);
-                        addLogEntry('Raw: ' + event.data.substring(0, 50), 'info');
-                    }
+                    console.error('Unreadable SSE frame:', e, event.data);
                 }
             };
         }
 
-        // Handle SSE events
-        function handleEvent(data) {
-            const queryId = data.queryId || data.query_id;
-            if (!queryId || !queryData.hasOwnProperty(queryId)) {
-                console.log('Unknown queryId or heartbeat:', queryId);
-                return;
-            }
+        // Each row is keyed by its canonical element identity.
+        function rowKey(identity) {
+            return `${identity.namespace}/${identity.id}`;
+        }
 
-            // Handle new format: results array with type field
-            if (data.results && data.results.length > 0) {
-                data.results.forEach(item => {
-                    const type = (item.type || '').toUpperCase();
-                    // Get the actual data - could be in 'data', 'after', or directly on item
-                    const result = item.data || item.after || item;
-                    const key = getResultKey(queryId, result);
-
-                    if (type === 'ADD' || type === 'ADDED') {
-                        queryData[queryId][key] = result;
-                        addLogEntry(`[${queryId}] + ${JSON.stringify(result)}`, 'add');
-                        updateTable(queryId, 'added');
-                    } else if (type === 'UPDATE' || type === 'UPDATED' || type === 'AGGREGATION') {
-                        // For aggregations, use 'after' data
-                        const updateData = item.after || result;
-                        const updateKey = getResultKey(queryId, updateData);
-                        queryData[queryId][updateKey] = updateData;
-                        addLogEntry(`[${queryId}] ~ ${JSON.stringify(updateData)}`, 'update');
-                        updateTable(queryId, 'updated');
-                    } else if (type === 'DELETE' || type === 'DELETED') {
-                        delete queryData[queryId][key];
-                        addLogEntry(`[${queryId}] - ${JSON.stringify(result)}`, 'delete');
-                        updateTable(queryId, 'deleted');
-                    } else {
-                        // Unknown type, try to add it
-                        console.log('Unknown result type:', type, item);
-                        queryData[queryId][key] = result;
-                        updateTable(queryId, 'added');
-                    }
-                });
-                return;
-            }
-
-            // Legacy format support: addedResults, updatedResults, deletedResults
-            if (data.addedResults && data.addedResults.length > 0) {
-                data.addedResults.forEach(result => {
-                    const key = getResultKey(queryId, result);
-                    queryData[queryId][key] = result;
-                    addLogEntry(`[${queryId}] + ${JSON.stringify(result)}`, 'add');
-                });
+        async function loadSnapshot(queryId) {
+            try {
+                const response = await fetch(SNAPSHOT_URL(queryId));
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const changes = await response.json();
+                queryData[queryId] = {};
+                changes.forEach(change => { queryData[queryId][rowKey(change.identity)] = change.after; });
                 updateTable(queryId, 'added');
-            }
-
-            if (data.updatedResults && data.updatedResults.length > 0) {
-                data.updatedResults.forEach(item => {
-                    const result = item.after || item;
-                    const key = getResultKey(queryId, result);
-                    queryData[queryId][key] = result;
-                    addLogEntry(`[${queryId}] ~ ${JSON.stringify(result)}`, 'update');
-                });
-                updateTable(queryId, 'updated');
-            }
-
-            if (data.deletedResults && data.deletedResults.length > 0) {
-                data.deletedResults.forEach(result => {
-                    const key = getResultKey(queryId, result);
-                    delete queryData[queryId][key];
-                    addLogEntry(`[${queryId}] - ${JSON.stringify(result)}`, 'delete');
-                });
-                updateTable(queryId, 'deleted');
+            } catch (e) {
+                addLogEntry(`[${queryId}] snapshot failed: ${e.message}`, 'info');
             }
         }
 
-        // Get unique key for a result
-        function getResultKey(queryId, result) {
-            if (queryId === 'hello-world-from') {
-                return result.MessageId;
-            } else if (queryId === 'message-count') {
-                return result.Message;
-            } else if (queryId === 'inactive-people') {
-                return result.MessageFrom;
+        // An SSE reaction frame: {output: {alias, component, port}, sequence, publishedAt, changes}.
+        // `alias` is the query's name; each change is ADD, REPLACE, PATCH or DELETE of one row.
+        function handleFrame(frame) {
+            if (frame.type === 'heartbeat') {
+                return;
             }
-            return JSON.stringify(result);
+            const queryId = frame.output && frame.output.alias;
+            if (!queryId || !queryData.hasOwnProperty(queryId)) {
+                console.log('Frame for an unknown query:', queryId);
+                return;
+            }
+            const rows = queryData[queryId];
+            frame.changes.forEach(change => {
+                const key = rowKey(change.identity);
+                switch (change.operation) {
+                    case 'ADD':
+                        rows[key] = change.after;
+                        addLogEntry(`[${queryId}] + ${JSON.stringify(change.after)}`, 'add');
+                        updateTable(queryId, 'added');
+                        break;
+                    case 'REPLACE':
+                    case 'PATCH': {
+                        const next = change.operation === 'PATCH' ? { ...rows[key], ...change.after } : change.after;
+                        (change.removedProperties || []).forEach(name => delete next[name]);
+                        rows[key] = next;
+                        addLogEntry(`[${queryId}] ~ ${JSON.stringify(next)}`, 'update');
+                        updateTable(queryId, 'updated');
+                        break;
+                    }
+                    case 'DELETE':
+                        addLogEntry(`[${queryId}] - ${JSON.stringify(change.before || rows[key])}`, 'delete');
+                        delete rows[key];
+                        updateTable(queryId, 'deleted');
+                        break;
+                }
+            });
         }
 
         // Update table display

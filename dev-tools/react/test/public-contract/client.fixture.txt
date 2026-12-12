@@ -17,8 +17,8 @@ import {
   type DrasiErrorCode,
   type DrasiErrorDetails,
   type ReactionReference,
-  type QueryConfig,
-  type ReactionConfig,
+  type QueryEntry,
+  type ReactionEntry,
   type Component,
   type ResultRow,
   type ResultChange,
@@ -154,35 +154,26 @@ export const badHeadersProvider: DrasiClientOptions = { ...options, headers: asy
 // @ts-expect-error Reaction references do not carry desired server-side configuration.
 export const reactionDeployment: ReactionReference = { ...reaction, kind: 'sse', queries: ['temperatures'] };
 
-const queryConfig: QueryConfig = {
-  id: 'temperatures',
-  query: 'MATCH (s:Station) RETURN s.stationId AS stationId, s.celsius AS celsius',
-  queryLanguage: 'Cypher',
-  inputs: [{ component: 'sensors', nodes: ['Station'], relations: [], pipeline: [] }, 'room-comfort'],
-  result: { label: 'Station' },
+const queryEntry: QueryEntry = {
+  name: 'temperatures',
+  kind: 'drasi.query/indexed',
+  version: '1',
+  inputs: [{ from: 'sensors', config: { nodes: ['Station'] } }, 'room-comfort'],
+  config: { query: 'MATCH (s:Station) RETURN s.stationId AS stationId, s.celsius AS celsius' },
   autoStart: false,
-  middleware: [],
-  enableBootstrap: true,
-  outboxCapacity: 100,
-  bootstrapTimeoutSecs: 30,
 };
-const reactionConfig: ReactionConfig = { id: reaction.id, kind: 'sse', queries: ['temperatures'], port: 9000 };
-const queryPath = '/api/v1/instances/warehouse-west/queries/temperatures';
-const reactionPath = '/api/v1/instances/warehouse-west/reactions/warehouse-events';
-export const query: Component<QueryConfig> = {
-  id: queryConfig.id, status: 'Running', config: queryConfig,
-  links: { self: queryPath, full: `${queryPath}?view=full` },
+const reactionEntry: ReactionEntry = {
+  name: reaction.id, kind: 'drasi.network/sse-reaction', inputs: ['temperatures'], config: { port: 9000 },
 };
-export const events: Component<ReactionConfig> = {
-  id: reaction.id, status: 'Running', config: reactionConfig,
-  links: { self: reactionPath, full: `${reactionPath}?view=full` },
-};
-// @ts-expect-error Read DTO language fields remain typed.
-export const badQuery: QueryConfig = { ...queryConfig, queryLanguage: 'SQL' };
+export const query: Component<QueryEntry> = { name: queryEntry.name, status: 'Running', entry: queryEntry };
+export const events: Component<ReactionEntry> = { name: reaction.id, id: 'b4b4f0de', status: 'Running', entry: reactionEntry };
+export const building: Component<QueryEntry> = { name: queryEntry.name, entry: queryEntry };
+// @ts-expect-error A query entry has its query text in `config.query`.
+export const badQuery: QueryEntry = { ...queryEntry, config: { text: 'MATCH (n) RETURN n' } };
 // @ts-expect-error Component status is the server's finite status union.
-export const badStatus: Component<QueryConfig> = { ...query, status: 'Ready' };
-// @ts-expect-error Flattened plugin values are unknown until narrowed.
-export const unsafePort: number = reactionConfig.port;
+export const badStatus: Component<QueryEntry> = { ...query, status: 'Ready' };
+// @ts-expect-error Plugin settings are JSON until narrowed.
+export const unsafePort: number = reactionEntry.config?.port;
 
 export const details: DrasiErrorDetails = {
   instanceId: options.instanceId, resourceKind: 'query', resourceId: 'temperatures',

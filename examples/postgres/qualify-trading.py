@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Qualify the real Trading app's native group against a fresh isolated Server/database."""
+"""Qualify the real Trading app's definition merge against a fresh isolated Server/database."""
 
 import argparse
 import json
 import os
 from pathlib import Path
-import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+
+import yaml
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -21,9 +22,9 @@ from qualify import EXAMPLES, Qualification, identifier, port
 class Trading(Qualification):
     def __init__(self, args):
         super().__init__(args, [
-            "drasi_computation_source_postgres", "drasi_computation_bootstrap_postgres",
+            "drasi_source_postgres", "drasi_bootstrap_postgres",
             "drasi_transformer_query",
-            "drasi_computation_source_http", "drasi_computation_bootstrap_http", "drasi_reaction_sse",
+            "drasi_source_http", "drasi_bootstrap_http", "drasi_reaction_sse",
         ])
         self.api_process = None
         self.api_log = None
@@ -62,7 +63,7 @@ class Trading(Qualification):
         for kind, tables in [("STOCKS", ["stocks", "portfolio", "watchlist"]), ("BROKER", ["limit_orders"])]:
             slot = "trading_" + uuid4().hex[:16]
             self.slots.append(slot)
-            # The native PostgreSQL source rejects publications that publish TRUNCATE.
+            # The PostgreSQL source rejects publications that publish TRUNCATE.
             self.sql(self.database, f"CREATE PUBLICATION {identifier(slot)} FOR TABLE {','.join(map(identifier, tables))}"
                                     " WITH (publish = 'insert, update, delete');")
             self.sql(self.database, f"SELECT pg_create_logical_replication_slot('{slot}','pgoutput');")
@@ -79,15 +80,6 @@ class Trading(Qualification):
             "VITE_TRADING_SSE_URL": f"http://127.0.0.1:{self.sse_port}/events",
             "RUST_LOG": "info",
         })
-        recipe = EXAMPLES / "trading/server/trading-native-recipe.json"
-        for source in ["postgres-stocks", "postgres-broker", "price-feed"]:
-            exports = self.run([
-                str(self.args.generator.resolve()), "settings", str(recipe), source,
-            ], env=self.env).stdout
-            for line in exports.splitlines():
-                _, assignment = shlex.split(line)
-                key, value = assignment.split("=", 1)
-                self.env[key] = value
         self.api_log = (self.evidence / "trading-api.log").open("w")
         self.api_process = subprocess.Popen([
             self.args.python, str(EXAMPLES / "trading/mock-generator/trading_api.py"),
@@ -99,9 +91,8 @@ class Trading(Qualification):
 
         self.work = self.evidence / "work"
         self.work.mkdir()
-        config = self.inspect(EXAMPLES / "trading/server/trading-sources-only.yaml")
+        config = yaml.safe_load((EXAMPLES / "trading/server/trading-sources-only.yaml").read_text())
         config.update({"host": "127.0.0.1", "port": self.server_port, "enableUi": False})
-        config["instances"][0]["persistIndex"] = False
         runtime = self.evidence / "server.json"
         runtime.write_text(json.dumps(config))
         self.instance = "trading-server"
@@ -111,11 +102,11 @@ class Trading(Qualification):
             str(self.args.server.resolve()), "--config", str(runtime),
             "--plugins-dir", str(self.plugin_dir), "--skip-verification",
         ], cwd=self.work, env=self.env, stdout=self.server_log, stderr=subprocess.STDOUT)
-        self.until("empty Server awaits actual app-owned group", lambda: self.response("/health")[0] == 200)
+        self.until("Server starts the instance with its sources", lambda: self.response("/health")[0] == 200)
 
     def provision(self):
         result = subprocess.run([
-            "node", "--import", "tsx", "scripts/qualify-native-setup.ts",
+            "node", "--import", "tsx", "scripts/qualify-setup.ts",
         ], cwd=EXAMPLES / "trading/app", env=self.env, capture_output=True, text=True, timeout=90)
         (self.evidence / "app-setup.log").write_text(result.stdout + result.stderr)
         if result.returncode:
@@ -142,22 +133,19 @@ class Trading(Qualification):
 
     def exercise(self):
         self.provision()
-        status, initial_inventory = self.response(f"/api/v1/instances/{self.instance}/computation")
-        assert status == 200, initial_inventory
-        components = initial_inventory["data"]["components"]
-        # Inventory IDs are component UUIDs; configured names are in "name".
-        sources = {node["name"]: node["implementation"]["name"] for node in components
-                   if node["name"] in ("price-feed", "postgres-stocks", "postgres-broker")}
+        status, definition = self.response(f"/api/v1/instances/{self.instance}/definition")
+        assert status == 200, definition
+        sources = {name: entry["kind"] for name, entry in definition["data"]["sources"].items()}
         assert sources == {"price-feed": "drasi.network/http-source",
-                           "postgres-stocks": "drasi.postgres/shared-changes",
-                           "postgres-broker": "drasi.postgres/shared-changes"}, sources
-        query_nodes = [node for node in components
-                       if node.get("implementation") is not None
-                       and node["implementation"]["name"]
-                       == "drasi.query/continuous"]
-        assert all(node["role"] == "Query" for node in query_nodes)
-        queries = [node["id"] for node in query_nodes]
+                           "postgres-stocks": "drasi.postgres/changes",
+                           "postgres-broker": "drasi.postgres/changes"}, sources
+        queries = [name for name, entry in definition["data"]["transformers"].items()
+                   if entry["kind"] == "drasi.query/indexed"]
         assert len(queries) == 11, queries
+        assert sorted(definition["data"]["reactions"]["sse-stream"]["inputs"]) == sorted(queries)
+        status, initial_runtime = self.response(f"/api/v1/instances/{self.instance}/runtime")
+        assert status == 200 and initial_runtime["data"]["converged"] is True, initial_runtime
+        assert all(component["status"] == "Running" for component in initial_runtime["data"]["components"]), initial_runtime
         self.until("PG and HTTP bootstrap jointly initialize Trading", lambda:
                    len(self.rows("price-ticker-query")) == 50
                    and self.rows("portfolio-query")[0]["currentPrice"] == 175.5
@@ -171,36 +159,34 @@ class Trading(Qualification):
         assert result["success"] is True, result
         result = self.request(self.trading_api + "/api/watchlist", {"symbol": "MSFT"})
         assert result["success"] is True, result
-        self.until("real Trading API writes reach shared native PG consumers", lambda:
+        self.until("real Trading API writes reach the shared PG sources", lambda:
                    len(self.rows("portfolio-query")) == 2 and len(self.rows("watchlist-query")) == 2)
-        # The HTTP source's event route takes the source's component UUID, not its name.
-        status, listed = self.response(f"/api/v1/instances/{self.instance}/sources")
-        assert status == 200, listed
-        price_feed = next(source["id"] for source in listed["data"] if source["name"] == "price-feed")
-        self.request(f"http://127.0.0.1:{self.source_port}/sources/{price_feed}/events", {
+        # Server forwards a push to the HTTP source by the source's name.
+        self.request(f"{self.api}/api/v1/instances/{self.instance}/sources/price-feed/push", {
             "operation": "update", "timestamp": time.time_ns(),
             "element": {"type": "node", "id": "price_AAPL", "labels": ["stock_prices"],
                         "properties": {"symbol": "AAPL", "price": 210.0, "previous_close": 175.5, "volume": 25000000}},
         })
         self.sql(self.database, """BEGIN; UPDATE portfolio SET quantity=999 WHERE id=1; ROLLBACK;
             BEGIN; UPDATE portfolio SET quantity=11 WHERE id=1;
-            UPDATE stocks SET name='Native Apple' WHERE symbol='AAPL'; COMMIT;""")
+            UPDATE stocks SET name='Renamed Apple' WHERE symbol='AAPL'; COMMIT;""")
         self.until("one live price feeds the real PG joins and aggregations", lambda:
                    any(row["symbol"] == "AAPL" and row["quantity"] == 11 and row["currentPrice"] == 210
-                       and row["name"] == "Native Apple" for row in self.rows("portfolio-query"))
+                       and row["name"] == "Renamed Apple" for row in self.rows("portfolio-query"))
                    and self.rows("portfolio-summary-query")[0]["totalValue"] == 3525.75
                    and self.rows("active-orders-query")[0]["currentPrice"] == 210
                    and any(row["symbol"] == "AAPL" and row["price"] == 210 for row in self.rows("watchlist-query")))
-        self.until("actual native query outlet delivers Trading SSE changes", lambda:
-                   any("Native Apple" in json.dumps(event) for event in self.events))
+        self.until("the SSE reaction delivers Trading changes", lambda:
+                   any("Renamed Apple" in json.dumps(event) for event in self.events))
         assert not self.stream_errors, self.stream_errors
         assert not any('"quantity": 999' in json.dumps(event) for event in self.events), "rollback escaped into SSE"
         final = {query: self.rows(query) for query in queries}
+        # A second setup finds every entry and writes nothing.
         self.provision()
-        status, final_inventory = self.response(f"/api/v1/instances/{self.instance}/computation")
-        assert status == 200 and final_inventory["data"]["graph"]["revision"] == initial_inventory["data"]["graph"]["revision"]
+        status, final_runtime = self.response(f"/api/v1/instances/{self.instance}/runtime")
+        assert status == 200 and final_runtime["data"]["revision"] == initial_runtime["data"]["revision"], final_runtime
         (self.evidence / "observations.json").write_text(json.dumps({
-            "initial": initial, "final": final, "inventory": final_inventory,
+            "initial": initial, "final": final, "definition": definition, "runtime": final_runtime,
         }, indent=2))
         self.stream_stop.set()
         self.stream_thread.join(timeout=10)
@@ -227,7 +213,7 @@ class Trading(Qualification):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ["server", "generator", "plugins", "evidence"]:
+    for name in ["server", "plugins", "evidence"]:
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--python", default=sys.executable, help="Python with Trading API requirements installed")
     proof = Trading(parser.parse_args())
@@ -242,7 +228,7 @@ def main():
         raise
     else:
         proof.cleanup()
-    print(f"Native Trading qualification passed: {proof.evidence}", flush=True)
+    print(f"Trading qualification passed: {proof.evidence}", flush=True)
 
 
 if __name__ == "__main__":

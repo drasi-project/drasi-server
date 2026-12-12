@@ -4,17 +4,12 @@
 // You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 
 import type {
-  Component, ComponentStatus, JsonValue, QueryConfig, QueryJoin, QueryMiddleware,
-  QueryInput, ReactionConfig, ResultRow,
+  Component, ComponentEntry, ComponentStatus, InputEntry, JsonValue, QueryEntry, ResultRow,
 } from './types';
 import { DrasiError, asDrasiError, type DrasiErrorDetails } from './errors';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-export function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(item => typeof item === 'string');
 }
 
 function isJsonValue(value: unknown): value is JsonValue {
@@ -26,10 +21,6 @@ function isJsonValue(value: unknown): value is JsonValue {
 
 function isJsonObject(value: unknown): value is Record<string, JsonValue> {
   return isRecord(value) && Object.values(value).every(isJsonValue);
-}
-
-function isUnsignedInteger(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 /** The raw row boundary is an object, not an assertion about application fields. */
@@ -85,129 +76,86 @@ const statuses: readonly ComponentStatus[] = [
   'Starting', 'Running', 'Stopping', 'Stopped', 'Error', 'Reconfiguring', 'Added', 'Removed',
 ];
 
-export function readComponent(
+/** The kind of the Server's SSE reaction plugin, the one reaction this client reads from. */
+export const SSE_REACTION_KIND = 'drasi.network/sse-reaction';
+
+function isOptionalString(value: unknown): boolean {
+  return value === undefined || typeof value === 'string';
+}
+
+function isInput(value: unknown): value is InputEntry {
+  if (isIdentifier(value)) return true;
+  return isJsonObject(value) && isIdentifier(value.from) &&
+    isOptionalString(value.port) && isOptionalString(value.toPort) && isOptionalString(value.as) &&
+    (value.config === undefined || isJsonObject(value.config));
+}
+
+/**
+ * A component read from `{collection}/{name}`: its `name` and definition
+ * entry. The entry must be the one requested, by name or by UUID.
+ */
+export function readEntry(value: unknown, details: DrasiErrorDetails): ComponentEntry {
+  if (!isJsonObject(value) || !isIdentifier(value.name) ||
+      (value.name !== details.resourceId && value.id !== details.resourceId) ||
+      typeof value.kind !== 'string' || !value.kind ||
+      !isOptionalString(value.version) || !isOptionalString(value.id) ||
+      !isOptionalString(value.description) ||
+      (value.config !== undefined && !isJsonObject(value.config)) ||
+      (value.inputs !== undefined && (!Array.isArray(value.inputs) || !value.inputs.every(isInput))) ||
+      (value.autoStart !== undefined && typeof value.autoStart !== 'boolean')) {
+    throw new DrasiError('INVALID_PAYLOAD', details);
+  }
+  return value as ComponentEntry;
+}
+
+/** A query's entry: a transformer whose `config.query` is its query text. */
+export function readQueryEntry(value: unknown, details: DrasiErrorDetails): QueryEntry {
+  const entry = readEntry(value, details);
+  if (!isRecord(entry.config) || typeof entry.config.query !== 'string') {
+    throw new DrasiError('INVALID_PAYLOAD', details);
+  }
+  return entry as QueryEntry;
+}
+
+/** A component's running state from `{collection}/{name}/status`, joined to its entry. */
+export function readComponent<T extends ComponentEntry>(
+  entry: T,
   value: unknown,
   details: DrasiErrorDetails,
-): Component<Record<string, unknown>> {
-  if (!isRecord(value) || !isIdentifier(value.id) ||
-      (value.name !== undefined && !isIdentifier(value.name)) ||
-      (value.id !== details.resourceId && value.name !== details.resourceId) ||
-      !isRecord(value.config) || !isRecord(value.links) ||
-      (value.error_message !== undefined && typeof value.error_message !== 'string')) {
+): Component<T> {
+  if (!isRecord(value) || value.name !== entry.name || !isOptionalString(value.id) ||
+      !isOptionalString(value.errorMessage) ||
+      (value.status !== undefined && !statuses.includes(value.status as ComponentStatus))) {
     throw new DrasiError('INVALID_PAYLOAD', details);
   }
-  const status = statuses.find(status => status === value.status);
-  if (!status) throw new DrasiError('INVALID_PAYLOAD', details);
-  const kind = details.resourceKind === 'query' ? 'queries' : 'reactions';
-  // Links address the component by the identifier used in the request (UUID
-  // or name). Accept literal or encoded segments, but expose only an
-  // unambiguous, instance-scoped link.
-  const identifiers = [value.id, value.name, details.resourceId].filter(isIdentifier);
-  const encoded = identifiers.map(id => instancePath('', details.instanceId ?? '', kind, id));
-  const links = [...identifiers.map(id => `/api/v1/instances/${details.instanceId}/${kind}/${id}`), ...encoded];
-  const index = links.indexOf(value.links.self as string);
-  if (index < 0 || value.links.full !== `${value.links.self}?view=full`) {
-    throw new DrasiError('INVALID_PAYLOAD', details);
-  }
-  const self = encoded[index % identifiers.length];
   return {
-    id: value.id, ...(value.name === undefined ? {} : { name: value.name }), status, config: value.config,
-    links: { self, full: `${self}?view=full` },
-    ...(value.error_message === undefined ? {} : { error_message: value.error_message }),
+    name: entry.name,
+    ...(typeof value.id === 'string' ? { id: value.id } : {}),
+    ...(value.status === undefined ? {} : { status: value.status as ComponentStatus }),
+    ...(typeof value.errorMessage === 'string' ? { errorMessage: value.errorMessage } : {}),
+    entry,
   };
 }
 
-function isOptionalStringArray(value: unknown): boolean {
-  return value === undefined || isStringArray(value);
+/** Whether `entry` reads `producer`: `producer`, one of its ports, or an input from either. */
+export function readsFrom(entry: ComponentEntry, producer: string): boolean {
+  return (entry.inputs ?? []).some(input => {
+    const from = typeof input === 'string' ? input : input.from;
+    return from === producer || from.startsWith(`${producer}.`);
+  });
 }
 
-function isInput(value: unknown): value is QueryInput {
-  if (isIdentifier(value)) return true;
-  return isRecord(value) &&
-    (isIdentifier(value.component) ? value.id === undefined : isIdentifier(value.id)) &&
-    (value.port === undefined || isIdentifier(value.port)) &&
-    isOptionalStringArray(value.nodes) && isOptionalStringArray(value.relations) &&
-    isOptionalStringArray(value.pipeline) &&
-    Object.keys(value).every(key => ['component', 'id', 'port', 'nodes', 'relations', 'pipeline'].includes(key));
-}
-
-function isResult(value: unknown): boolean {
-  return value === undefined || (isRecord(value) &&
-    (value.label === undefined || (typeof value.label === 'string' && value.label.length > 0)));
-}
-
-function isJoin(value: unknown): value is QueryJoin {
-  return isRecord(value) && isIdentifier(value.id) && Array.isArray(value.keys) &&
-    value.keys.every(key => isRecord(key) && typeof key.label === 'string' && typeof key.property === 'string');
-}
-
-function isMiddleware(value: unknown): value is QueryMiddleware {
-  return isRecord(value) && typeof value.kind === 'string' && typeof value.name === 'string' &&
-    isJsonObject(value.config);
-}
-
-function isQueryConfig(value: unknown): value is QueryConfig {
-  return isRecord(value) && isIdentifier(value.id) && typeof value.query === 'string' &&
-    (value.queryLanguage === 'Cypher' || value.queryLanguage === 'GQL') &&
-    typeof value.autoStart === 'boolean' && typeof value.enableBootstrap === 'boolean' &&
-    isUnsignedInteger(value.outboxCapacity) &&
-    isUnsignedInteger(value.bootstrapTimeoutSecs) &&
-    Array.isArray(value.middleware) && value.middleware.every(isMiddleware) &&
-    Array.isArray(value.inputs) && value.inputs.every(isInput) && isResult(value.result) &&
-    (value.joins === undefined || (Array.isArray(value.joins) && value.joins.every(isJoin))) &&
-    (value.priorityQueueCapacity === undefined || isUnsignedInteger(value.priorityQueueCapacity)) &&
-    (value.dispatchBufferCapacity === undefined || isUnsignedInteger(value.dispatchBufferCapacity)) &&
-    (value.dispatchMode === undefined || value.dispatchMode === 'Channel') &&
-    (value.storageBackend === undefined || isJsonValue(value.storageBackend));
-}
-
-export function readQuery(value: unknown, details: DrasiErrorDetails): Component<QueryConfig> {
-  const component = readComponent(value, details);
-  const config = component.config;
-  if (!isQueryConfig(config) || config.id !== component.id) {
-    throw new DrasiError('INVALID_PAYLOAD', details);
-  }
-  return { ...component, config };
-}
-
-function isReactionConfig(value: unknown): value is ReactionConfig {
-  return isJsonObject(value) && isIdentifier(value.id) && typeof value.kind === 'string' &&
-    isStringArray(value.queries) && value.queries.every(isIdentifier) &&
-    (value.autoStart === undefined || typeof value.autoStart === 'boolean') &&
-    (value.identityProvider === undefined || isIdentifier(value.identityProvider)) &&
-    (value.kind !== 'sse' || (
-      typeof value.host === 'string' &&
-      isUnsignedInteger(value.port) && value.port > 0 && value.port <= 65535 &&
-      typeof value.ssePath === 'string' && value.ssePath.startsWith('/') &&
-      isUnsignedInteger(value.heartbeatIntervalMs)
-    ));
-}
-
-// Servers report subscribed queries by name or as `{ id }` references to the
-// query component's UUID. Expose them uniformly as identifiers.
-function reactionQuery(value: unknown): unknown {
-  return isRecord(value) && Object.keys(value).length === 1 && isIdentifier(value.id) ? value.id : value;
-}
-
-export function readReaction(value: unknown, details: DrasiErrorDetails): Component<ReactionConfig> {
-  const component = readComponent(value, details);
-  const raw = component.config;
-  const config = Array.isArray(raw.queries) ? { ...raw, queries: raw.queries.map(reactionQuery) } : raw;
-  if (!isReactionConfig(config) ||
-      (config.id !== component.id && (component.name === undefined || config.id !== component.name))) {
-    throw new DrasiError('INVALID_PAYLOAD', details);
-  }
-  return { ...component, config };
-}
-
-export function requireRunning(component: Component<unknown>, details: DrasiErrorDetails): void {
+export function requireRunning(component: Component<ComponentEntry>, details: DrasiErrorDetails): void {
   if (component.status === 'Running') return;
-  const code = component.status === 'Starting' || component.status === 'Reconfiguring'
+  const code = component.status === undefined || component.status === 'Starting' ||
+      component.status === 'Reconfiguring'
     ? 'RESOURCE_STARTING'
     : component.status === 'Stopped' || component.status === 'Added'
       ? 'RESOURCE_STOPPED'
       : 'RESOURCE_UNAVAILABLE';
-  throw new DrasiError(code, { ...details, resourceStatus: component.status });
+  throw new DrasiError(code, {
+    ...details, ...(component.status === undefined ? {} : { resourceStatus: component.status }),
+  });
 }
 
 async function readJson(response: Response, details: DrasiErrorDetails): Promise<unknown> {

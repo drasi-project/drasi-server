@@ -16,6 +16,9 @@ import { useState, useEffect } from 'react';
 import { useSources } from '@/hooks/useDrasi';
 import { Source } from '@/types';
 
+/** The playground's sources receive data through Server's push proxy. */
+const HTTP_SOURCE_KIND = 'drasi.network/http-source';
+
 interface SourceManagerProps {
   onSourceSelect?: (sourceId: string) => void;
   selectedSourceId?: string | null;
@@ -32,13 +35,10 @@ export function SourceManager({ onSourceSelect, selectedSourceId }: SourceManage
       const createDemoSource = async () => {
         try {
           await createSource({
-            kind: 'http',
             id: 'demo-source',
-            autoStart: true,
-            host: '0.0.0.0',
-            port: 9000,
-            timeoutMs: 10000,
-          } as any);
+            kind: HTTP_SOURCE_KIND,
+            config: { host: '0.0.0.0', port: 9000, timeoutMs: 10000 },
+          });
           console.log('Created demo-source automatically');
         } catch (err) {
           console.error('Failed to auto-create demo-source:', err);
@@ -62,16 +62,12 @@ export function SourceManager({ onSourceSelect, selectedSourceId }: SourceManage
 
     try {
       // Always create HTTP sources for the playground
-      const sourceConfig: any = {
-        kind: 'http',
+      await createSource({
         id: formData.id,
+        kind: HTTP_SOURCE_KIND,
         autoStart: formData.auto_start,
-        host: '0.0.0.0',
-        port: 9000 + sources.length,
-        timeoutMs: 10000,
-      };
-
-      await createSource(sourceConfig);
+        config: { host: '0.0.0.0', port: 9000 + sources.length, timeoutMs: 10000 },
+      });
       setShowCreateForm(false);
       setFormData({ id: '', auto_start: true });
     } catch (err: any) {
@@ -123,12 +119,8 @@ export function SourceManager({ onSourceSelect, selectedSourceId }: SourceManage
                   // Always create HTTP sources
                   await createSource({
                     id: 'product-catalog',
-                    source_type: 'http',
-                    auto_start: true,
-                    host: '0.0.0.0',
-                    port: 9000 + sources.length,
-                    timeout_ms: 10000,
-                    dispatch_buffer_capacity: 1000,
+                    kind: HTTP_SOURCE_KIND,
+                    config: { host: '0.0.0.0', port: 9000 + sources.length, timeoutMs: 10000 },
                   });
                   alert('Example source "product-catalog" created! Now go to the Data tab to load example products.');
                 } catch (err: any) {
@@ -217,7 +209,7 @@ export function SourceManager({ onSourceSelect, selectedSourceId }: SourceManage
                     </span>
                   </td>
                   <td className="px-6 py-4">
-                    <span className="text-sm text-slate-600">{source.auto_start ? 'Yes' : 'No'}</span>
+                    <span className="text-sm text-slate-600">{source.auto_start === undefined ? 'Instance default' : source.auto_start ? 'Yes' : 'No'}</span>
                   </td>
                   <td className="px-6 py-4 text-right">
                     {deleteConfirm === source.id ? (

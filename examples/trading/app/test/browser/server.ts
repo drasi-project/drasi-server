@@ -7,7 +7,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SyntheticTrading, type FixtureRow } from '../fixtures/synthetic/trading.ts';
+import { SyntheticTrading, nativeFrame, type FixtureRow } from '../fixtures/synthetic/trading.ts';
 
 const dist = resolve(fileURLToPath(new URL('../../dist/', import.meta.url)));
 const consumerDist = resolve(fileURLToPath(new URL('../../.test-runtime/consumer-dist/', import.meta.url)));
@@ -20,8 +20,10 @@ const streams = new Set<ServerResponse>();
 const failures: string[] = [];
 
 function connectBackend(): void {
+  let sequence = 0;
   backend.onBatch = batch => {
-    for (const stream of streams) stream.write(`data: ${JSON.stringify(batch)}\n\n`);
+    const frame = JSON.stringify(nativeFrame(batch, ++sequence));
+    for (const stream of streams) stream.write(`data: ${frame}\n\n`);
   };
 }
 connectBackend();
@@ -75,7 +77,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
   }
   if (process.env.P1_REAL_SERVER_ONLY === '1' &&
       (url.pathname.startsWith('/api/') || url.pathname.startsWith('/__fixture/') ||
-       url.pathname === '/events' || url.pathname === '/health')) {
+       url.pathname === '/events' || url.pathname.startsWith('/snapshot/') || url.pathname === '/health')) {
     throw new Error('Synthetic endpoints are disabled in the real-server gate');
   }
   if (url.pathname === '/__fixture/state') {
@@ -129,8 +131,8 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
     response.on('close', () => streams.delete(response));
     return;
   }
-  if (url.pathname === '/health' || url.pathname.startsWith('/api/')) {
-    const result = backend.handle({ method, path: url.pathname, body: await readJson(request) });
+  if (url.pathname === '/health' || url.pathname.startsWith('/api/') || url.pathname.startsWith('/snapshot/')) {
+    const result = backend.handle({ method, path: url.pathname, search: url.search, body: await readJson(request) });
     json(response, result.status, result.body);
     return;
   }

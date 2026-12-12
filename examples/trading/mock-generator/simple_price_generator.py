@@ -20,30 +20,41 @@ Sends price updates to Drasi HTTP Source using direct format
 """
 
 import random
-import json
 import os
 import time
 import requests
 from datetime import datetime
-from pathlib import Path
 
 
-def wait_for_queries(server_url, instance_id, query_ids):
-    """HTTP snapshots have no replay cursor: initialize every owner before live prices."""
-    url = f"{server_url}/api/v1/instances/{instance_id}/queries"
+TRADING_REACTION = 'sse-stream'
+
+
+def wait_for_trading(server_url, instance_id):
+    """HTTP snapshots have no replay cursor: wait until the app's queries run before live prices.
+
+    The app merges its queries and the `sse-stream` reaction into the instance's
+    definition; until the reaction exists the queries are not all there yet.
+    Returns the `price-feed` source's component UUID.
+    """
+    url = f"{server_url}/api/v1/instances/{instance_id}/runtime"
     while True:
         try:
             response = requests.get(url, timeout=5)
             response.raise_for_status()
             body = response.json()
-            if body.get('success') is not True or not isinstance(body.get('data'), list):
-                raise ValueError('Invalid query readiness response')
-            states = {query['id']: query['status'] for query in body['data']}
-            failed = [query for query in query_ids if states.get(query) in ('Error', 'Failed')]
+            data = body.get('data')
+            if body.get('success') is not True or not isinstance(data, dict) \
+                    or not isinstance(data.get('components'), list):
+                raise ValueError('Invalid instance runtime response')
+            components = {component['name']: component for component in data['components']}
+            queries = [c for c in components.values() if c.get('role') == 'query']
+            failed = [c['name'] for c in queries if c.get('status') == 'Error']
             if failed:
                 raise RuntimeError(f"Trading queries failed: {', '.join(failed)}")
-            if all(states.get(query) == 'Running' for query in query_ids):
-                return
+            source = components.get('price-feed')
+            if TRADING_REACTION in components and source and source.get('id') \
+                    and queries and all(c.get('status') == 'Running' for c in queries):
+                return source['id']
         except requests.RequestException as error:
             print(f"Waiting for Trading query initialization: {error}", flush=True)
         time.sleep(1)
@@ -99,15 +110,6 @@ def main():
     http_source_url = os.getenv('TRADING_PRICE_SOURCE_URL', 'http://localhost:9100')
     server_url = os.getenv('DRASI_SERVER_URL', 'http://localhost:8280')
     instance_id = os.getenv('DRASI_INSTANCE_ID', 'trading-server')
-    bundle = json.loads((Path(__file__).parents[1] / 'app/public/native-computation.json').read_text())
-    components = bundle['definition']['components']
-    query_ids = [node['descriptor']['id'] for node in components
-                 if node['descriptor'].get('semantic_kind') == 'Query']
-    # The HTTP source's event route takes the source's component UUID, not its name.
-    source_id = next((node['descriptor']['id'] for node in components
-                      if node['role'] == 'Source' and node['name'] == 'price-feed'), None)
-    if not query_ids or not source_id:
-        raise ValueError('Generate the native Trading bundle before starting prices')
     
     # Stock symbols with base prices - all 50 stocks from the database
     stocks = {
@@ -176,12 +178,13 @@ def main():
     
     print(f"Starting simple price generator...")
     print(f"HTTP Source URL: {http_source_url}")
-    print(f"Source ID: {source_id}")
     print(f"Generating prices for {len(stocks)} stocks")
     print("-" * 50)
     
-    print("Waiting for the app to initialize all native query owners...", flush=True)
-    wait_for_queries(server_url, instance_id, query_ids)
+    print("Waiting for the app to add and start its queries...", flush=True)
+    # The HTTP source's event route takes the source's component UUID, not its name.
+    source_id = wait_for_trading(server_url, instance_id)
+    print(f"Source ID: {source_id}")
     # Send initial prices for all stocks
     print("Sending initial prices...")
     for symbol, base_price in stocks.items():
@@ -194,7 +197,7 @@ def main():
     
     try:
         while True:
-            wait_for_queries(server_url, instance_id, query_ids)
+            source_id = wait_for_trading(server_url, instance_id)
             # Pick a random subset of stocks to update
             num_updates = random.randint(3, 8)
             symbols_to_update = random.sample(list(stocks.keys()), num_updates)

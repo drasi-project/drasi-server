@@ -804,9 +804,24 @@ component, each problem at its location:
 
 ## Web UI
 
-The Web UI (`/ui`) and the VS Code extension still read and write components
-in the format of the previous API; `docs/remaining-work.md` (SW-42) lists
-what each needs to move to definition entries.
+The Web UI (`/ui`) shows each instance's graph and works on its definition:
+
+- **Canvas and components**: every source, query, reaction, transformer,
+  bootstrap provider and service entry with its status (from `/runtime` and
+  the component event stream), and the inputs between them.
+- **Add and edit**: forms built from each kind's settings in
+  `GET /api/v1/instances/{instanceId}/definition/schema`, or the entry as
+  YAML. A refused change shows the Server's issues on the field they name.
+- **Definition**: export the instance's definition, edit or import one,
+  preview the change (`POST .../definition/preview`) and apply it, merged or
+  replacing the definition, guarded by the revision it was read at.
+- **History**: the definition's changes (`GET .../changes`).
+- **Push and results**: push data to an HTTP source through Server, and view a
+  query's current results.
+
+The [VS Code extension](dev-tools/vscode/drasi-server) validates definition
+files against the same schema and previews and applies them to a running
+instance.
 
 ---
 

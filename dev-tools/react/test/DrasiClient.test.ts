@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DrasiClient, type DrasiClientOptions } from '../src/client/DrasiClient';
 import { DrasiError } from '../src/client/errors';
 import { fakeEventSourceFactory } from './FakeEventSource';
-import { ReadServer, component, deferred, failure, json, queryConfig, refs } from './server';
+import { ReadServer, deferred, failure, json, queryEntry, refs } from './server';
 
 const clients: DrasiClient[] = [];
 const servers: ReadServer[] = [];
@@ -57,7 +57,7 @@ describe('connect-only DrasiClient', () => {
     expect(factory.instances).toHaveLength(1);
     expect(factory.instances[0].url).toBe(refs.reaction.endpoint);
     expect(client.isInitialized()).toBe(true);
-    expect(await client.getQueryConfig('stocks')).toMatchObject({ queryLanguage: 'Cypher', inputs: [] });
+    expect(await client.getQueryEntry('stocks')).toMatchObject({ name: 'stocks', kind: 'drasi.query/indexed', inputs: [] });
     expect(await client.getQueryResults('stocks')).toEqual([{ id: 'A', value: '10', price: 10 }]);
     expect(client.getServerUiUrl()).toBe(`${refs.serverUrl}/ui?instance=${encodeURIComponent(refs.instanceId)}`);
     expect(server.fetch.mock.calls.length).toBeGreaterThan(3);
@@ -65,21 +65,21 @@ describe('connect-only DrasiClient', () => {
 
   it('overlaps independent validation reads but waits for every query before opening SSE', async () => {
     const { client, server, factory } = setup({ outputIds: ['stocks', 'other'] });
-    server.reaction.queries = ['stocks', 'other'];
+    server.reaction.inputs = ['stocks', 'other'];
     const first = deferred<Response>(), second = deferred<Response>();
     const read = server.fetch.getMockImplementation()!;
     server.fetch.mockImplementation((input, init) => {
-      if (String(input).includes('/queries/stocks?')) return first.promise;
-      if (String(input).includes('/queries/other?')) return second.promise;
+      if (String(input).endsWith('/queries/stocks')) return first.promise;
+      if (String(input).endsWith('/queries/other')) return second.promise;
       return read(input, init);
     });
     const connected = client.initialize();
     expect(server.fetch).toHaveBeenCalledTimes(2);
     expect(factory.instances).toHaveLength(0);
-    second.resolve(json(component('queries', 'other', queryConfig('other'))));
+    second.resolve(json(queryEntry('other')));
     await Promise.resolve();
     expect(factory.instances).toHaveLength(0);
-    first.resolve(json(component('queries', 'stocks', queryConfig('stocks'))));
+    first.resolve(json(queryEntry('stocks')));
     await vi.waitFor(() => expect(factory.instances).toHaveLength(1));
     factory.instances[0].open();
     await connected;
@@ -91,8 +91,8 @@ describe('connect-only DrasiClient', () => {
     const read = server.fetch.getMockImplementation()!;
     let otherSignal: AbortSignal | null | undefined;
     server.fetch.mockImplementation((input, init) => {
-      if (String(input).includes('/queries/stocks?')) return Promise.resolve(failure(404, 'QUERY_NOT_FOUND'));
-      if (String(input).includes('/queries/other?')) {
+      if (String(input).endsWith('/queries/stocks')) return Promise.resolve(failure(404, 'QUERY_NOT_FOUND'));
+      if (String(input).endsWith('/queries/other')) {
         otherSignal = init?.signal;
         return other.promise;
       }
@@ -145,6 +145,12 @@ describe('connect-only DrasiClient', () => {
     await expect(client.initialize()).rejects.toMatchObject({ code, resourceKind: 'reaction' });
   });
 
+  it('classifies a query the graph has not built yet as starting', async () => {
+    const { client, server } = setup();
+    server.queryStatus = undefined;
+    await expect(client.initialize()).rejects.toMatchObject({ code: 'RESOURCE_STARTING', retryable: true });
+  });
+
   it.each([401, 403, 400, 500, 503, 408, 429])('classifies HTTP %s and hides raw server errors', async status => {
     const { client, server } = setup();
     server.fetch.mockImplementation(async () => failure(status));
@@ -166,11 +172,11 @@ describe('connect-only DrasiClient', () => {
     new Response('<html>Not found</html>', { status: 404 }),
     failure(404),
     new Response('bad json'),
-    json({ status: 'Running', config: {} }),
-    json({ id: 'stocks', status: 'Mystery', config: {} }),
-    json({ id: 'stocks', status: 'Running', config: { id: 'stocks', query: 7, queryLanguage: 'Cypher', inputs: [] } }),
+    json({ kind: 'drasi.query/indexed', config: { query: 'MATCH (n) RETURN n' } }),
+    json({ name: 'stocks', status: 'Mystery' }),
+    json({ name: 'stocks', kind: 'drasi.query/indexed', config: { query: 7 }, inputs: [] }),
     new Response(JSON.stringify({ success: false, data: [] })),
-  ])('rejects unsupported DTOs/opaque 404s rather than inventing absence', async response => {
+  ])('rejects unsupported bodies/opaque 404s rather than inventing absence', async response => {
     const { client, server } = setup();
     server.fetch.mockResolvedValue(response);
     await expect(client.initialize()).rejects.toMatchObject({ code: 'INVALID_PAYLOAD', retryable: false });
@@ -178,16 +184,16 @@ describe('connect-only DrasiClient', () => {
 
   it.each(['wrong-kind', 'missing-membership'])('rejects incompatible reaction %s', async mode => {
     const { client, server } = setup();
-    if (mode === 'wrong-kind') server.reaction.kind = 'log';
-    else server.reaction.queries = [];
+    if (mode === 'wrong-kind') server.reaction.kind = 'drasi.standard/log';
+    else server.reaction.inputs = [];
     await expect(client.initialize()).rejects.toMatchObject({ code: 'INCOMPATIBLE_RESOURCE', resourceId: 'stream' });
   });
 
   it('rejects malformed reaction membership before opening a stream', async () => {
     const { client, server, factory } = setup();
     const read = server.fetch.getMockImplementation()!;
-    server.fetch.mockImplementation((input, init) => String(input).includes('/reactions/')
-      ? Promise.resolve(json({ id: 'stream', status: 'Running', config: { ...server.reaction, queries: [7] } }))
+    server.fetch.mockImplementation((input, init) => String(input).endsWith('/reactions/stream')
+      ? Promise.resolve(json({ ...server.reaction, inputs: [7] }))
       : read(input, init));
     await expect(client.initialize()).rejects.toMatchObject({ code: 'INVALID_PAYLOAD', resourceId: 'stream' });
     expect(factory.instances).toHaveLength(0);
@@ -206,7 +212,7 @@ describe('connect-only DrasiClient', () => {
 
   it('rejects traversal-like optional read IDs instead of escaping the selected instance', async () => {
     const { client, server } = setup();
-    await expect(client.getQueryConfig('..')).rejects.toMatchObject({ code: 'INVALID_CONFIGURATION' });
+    await expect(client.getQueryEntry('..')).rejects.toMatchObject({ code: 'INVALID_CONFIGURATION' });
     expect(server.fetch).not.toHaveBeenCalled();
   });
 
@@ -246,7 +252,8 @@ describe('connect-only DrasiClient', () => {
     const first = client.initialize({ maxInitialReconnectAttempts: 0 }).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(0);
     expect(await first).toMatchObject({ code: 'RESOURCE_STARTING', retryable: true });
-    expect(server.fetch).toHaveBeenCalledOnce();
+    // The query's entry and its status.
+    expect(server.fetch).toHaveBeenCalledTimes(2);
     expect(factory.instances).toHaveLength(0);
     expect(vi.getTimerCount()).toBe(0);
 
@@ -290,14 +297,14 @@ describe('connect-only DrasiClient', () => {
     const error = await first;
     expect(await joined).toBe(error);
     expect(error).toMatchObject({ code: 'RESOURCE_STARTING' });
-    expect(server.fetch).toHaveBeenCalledOnce();
+    expect(server.fetch).toHaveBeenCalledTimes(2);
 
     const next = client.initialize({ maxInitialReconnectAttempts: 1 }).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(999);
-    expect(server.fetch).toHaveBeenCalledTimes(2);
+    expect(server.fetch).toHaveBeenCalledTimes(4);
     await vi.advanceTimersByTimeAsync(1);
     expect(await next).toMatchObject({ code: 'RESOURCE_STARTING' });
-    expect(server.fetch).toHaveBeenCalledTimes(3);
+    expect(server.fetch).toHaveBeenCalledTimes(6);
     expect(factory.instances).toHaveLength(0);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -319,7 +326,7 @@ describe('connect-only DrasiClient', () => {
     const connected = client.initialize();
     const rejected = expect(connected).rejects.toMatchObject({ name: 'AbortError' });
     await client.disconnect();
-    pending.resolve(json({ id: 'stocks', status: 'Running', config: {} }));
+    pending.resolve(json(queryEntry('stocks')));
     await rejected;
     expect(factory.instances).toHaveLength(0);
     expect(client.isInitialized()).toBe(false);
@@ -331,12 +338,12 @@ describe('connect-only DrasiClient', () => {
     server.fetch.mockImplementation((_input, init) => new Promise((_resolve, reject) => {
       init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
     }));
-    const request = client.getQueryConfig('stocks');
+    const request = client.getQueryEntry('stocks');
     const rejected = expect(request).rejects.toMatchObject({ code: 'SERVER_UNAVAILABLE' });
     await vi.advanceTimersByTimeAsync(20);
     await rejected;
     const controller = new AbortController();
-    const aborted = client.getQueryConfig('stocks', controller.signal);
+    const aborted = client.getQueryEntry('stocks', controller.signal);
     controller.abort();
     await expect(aborted).rejects.toBe(controller.signal.reason);
   });
@@ -351,7 +358,7 @@ describe('connect-only DrasiClient', () => {
           else init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason), { once: true });
         },
       })));
-      const pending = client.getQueryConfig('stocks').catch((error: unknown) => error);
+      const pending = client.getQueryEntry('stocks').catch((error: unknown) => error);
       await vi.advanceTimersByTimeAsync(20);
       const error = await pending;
       expect(error).toBeInstanceOf(DrasiError);
@@ -383,7 +390,7 @@ describe('connect-only DrasiClient', () => {
         },
       }), { status });
     });
-    const pending = client.getQueryConfig('stocks').catch((error: unknown) => error);
+    const pending = client.getQueryEntry('stocks').catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(20);
     const error = await pending;
     expect(error).toBeInstanceOf(DrasiError);

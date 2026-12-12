@@ -4,15 +4,15 @@ import { Search, Loader2, Radio, WifiOff } from "lucide-react";
 import NodeShell from "./NodeShell";
 import type { ComponentStatus } from "@/utils/colors";
 import { useQueryResults } from "@/hooks/useQueryResults";
-import { useApi } from "@/hooks/useApi";
+import { startComponent, stopComponent } from "@/api/definition";
+import { shortKind } from "@/utils/kindIcons";
 
 interface QueryNodeData {
   id: string;
   status: string;
   resultCount?: number;
   query?: string;
-  queryLanguage?: string;
-  inputIds?: string[];
+  kind?: string;
   expanded?: boolean;
   locked?: boolean;
   error?: string;
@@ -36,11 +36,7 @@ export default memo(function QueryNode({ data, id: nodeId }: NodeProps) {
   const d = data as unknown as QueryNodeData;
   const expanded = !!d.expanded;
   
-  // Format query language label
-  const languageLabel = d.queryLanguage?.toLowerCase() === "gql" 
-    ? "GQL Query" 
-    : "Cypher Query";
-  const { startQuery, stopQuery } = useApi(d.instanceId);
+  const languageLabel = shortKind(String(d.kind ?? "query"));
 
   // Only fetch/stream results when expanded and query is running
   const shouldFetchResults = expanded && d.status === "Running";
@@ -59,10 +55,11 @@ export default memo(function QueryNode({ data, id: nodeId }: NodeProps) {
   );
 
   const handleStartStop = () => {
+    if (!d.instanceId) return;
     if (d.status === "Running") {
-      stopQuery(d.id);
+      void stopComponent(d.instanceId, "queries", d.id).catch(() => undefined);
     } else if (d.status === "Stopped" || d.status === "Error") {
-      startQuery(d.id);
+      void startComponent(d.instanceId, "queries", d.id).catch(() => undefined);
     }
   };
 

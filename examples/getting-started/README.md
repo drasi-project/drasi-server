@@ -52,11 +52,10 @@ Before you begin, ensure you have:
   - macOS: `brew install postgresql`
   - Ubuntu: `sudo apt-get install postgresql-client`
 
-Build the matching Server, generator and native libraries using
-[`../postgres/README.md`](../postgres/README.md). These configurations use
-canonical `computation.definition`, generated from real factory metadata,
-because PostgreSQL settings are secret configuration references. The editable
-application recipes are in `../postgres/recipes/`; they are not runtime configs.
+Build the matching Server and plugin libraries using
+[`../postgres/README.md`](../postgres/README.md). `server-config.yaml` describes
+the instance as a graph definition; its PostgreSQL settings are environment
+references (`${env:...}`), never literal credentials.
 
 ## Run the entire demo end-to-end (automated)
 
@@ -122,12 +121,13 @@ export POSTGRES_PASSWORD='drasi_password' # Default for a newly provisioned demo
 ./start-server.sh
 ```
 
-The wrapper uses the already built matching local Server/generator/plugins.
-It resolves native PostgreSQL settings into the
-`DRASI_PG_POSTGRES_MESSAGES_*` environment variables, starts the generated configuration,
-and connects one shared native source to all three real query owners.
-`POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DATABASE` and `POSTGRES_USER`
-can override the recipe's defaults; existing credentials are never reset.
+The wrapper uses the already built matching local Server and plugins. It sets
+the `DRASI_PG_POSTGRES_MESSAGES_*` environment variables that
+`server-config.yaml` references and starts the Server; one PostgreSQL source
+feeds all three queries. `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DATABASE`
+and `POSTGRES_USER` override the defaults (`localhost`, `5432`,
+`getting_started`, `drasi_user`), and any `DRASI_PG_POSTGRES_MESSAGES_*`
+variable you export wins; existing credentials are never reset.
 
 You'll see log output showing:
 - Source connecting to PostgreSQL
@@ -145,12 +145,12 @@ cd scripts
 ./open-viewer.sh
 ```
 
-This starts a local HTTP server and opens the viewer in your browser. The viewer connects to the SSE stream and displays:
+This starts a local HTTP server on port 5173 and opens the viewer in your browser. The viewer reads each query's current rows from the SSE reaction (`/snapshot/{query}`), then applies the changes its stream sends, and displays:
 - `hello-world-from`: Messages containing "Hello World"
 - `message-count`: Message frequency counts
 - Change log showing all changes
 
-> **Note**: The viewer must be served via HTTP (not opened as a file) because browsers block cross-origin SSE requests from `file://` URLs.
+> **Note**: The viewer must be served via HTTP (not opened as a file): the SSE reaction allows only the origins in its `corsAllowedOrigins` (`http://localhost:5173`), and browsers block cross-origin SSE requests from `file://` URLs.
 
 **Option B: Terminal**
 
@@ -225,20 +225,31 @@ The automated proof cleans only its own fresh resources.
 
 ### PostgreSQL Source
 
-`drasi.postgres/shared-changes` reads the existing configured slot using logical
-replication. Its `consumerProgress` resource names all three query progress
-owners. The source's visible `postgres-messages-bootstrap` provider node
-(`drasi.postgres/shared-row-bootstrap`) is connected to its `bootstrap` input,
-and each query has a bootstrap edge from the source's `snapshot` output. The
-source relays each query's session to the provider, which uses a
-temporary exported snapshot and publishes its real boundary only after complete
-initialization. Feedback respects every required consumer; there is no aggregate
-checkpoint or separate source per query.
+`postgres-messages` (`drasi.postgres/changes`) reads the configured replication
+slot using logical replication and feeds all three queries. Its bootstrap
+provider `postgres-messages-bootstrap`
+(`drasi.postgres/coordinated-changes-bootstrap`, named by the source's
+`bootstrap.provider`) loads the existing rows from a snapshot coordinated with
+the slot (`coordinatedSnapshot: true`), so each query starts from the table's
+current contents and continues from the same position in the WAL.
 
-Edit `../postgres/recipes/getting-started-server.yaml` and rerun
-`examples/native-postgres.rs` to regenerate `server-config.yaml`. The generator
-copies actual factory schemas and ports and preserves secret references; do not
-hand-edit the expanded metadata.
+```yaml
+sources:
+  postgres-messages:
+    kind: drasi.postgres/changes
+    bootstrap:
+      provider: postgres-messages-bootstrap
+    config:
+      host: ${env:DRASI_PG_POSTGRES_MESSAGES_HOST}
+      tables: [message]
+      tableKeys:
+      - {table: message, keyColumns: [messageid]}
+      coordinatedSnapshot: true
+      # ... connection, slot and publication settings
+bootstrapProviders:
+  postgres-messages-bootstrap:
+    kind: drasi.postgres/coordinated-changes-bootstrap
+```
 
 Key features:
 - **WAL Replication**: Zero-polling change detection
@@ -247,7 +258,19 @@ Key features:
 
 ### Continuous Queries
 
-Queries run continuously and automatically update when source data changes.
+Queries are `drasi.query/indexed` transformers that read the source (`inputs`)
+and update continuously when its data changes:
+
+```yaml
+transformers:
+  hello-world-from:
+    kind: drasi.query/indexed
+    inputs: [postgres-messages]
+    config:
+      query: |
+        MATCH (m:message {message: 'Hello World'})
+        RETURN m.messageid AS MessageId, m.from AS MessageFrom
+```
 
 #### Query 1: hello-world-from
 
@@ -294,19 +317,17 @@ Prints query results to the console with templates:
 
 ```yaml
 reactions:
-  - kind: log
-    id: log-all-queries
-    queries:
-      - hello-world-from
-      - message-count
-      - inactive-people
-    defaultTemplate:
-      added:
-        template: "[{{query_name}}] + {{after}}"
-      updated:
-        template: "[{{query_name}}] ~ {{before}} -> {{after}}"
-      deleted:
-        template: "[{{query_name}}] - {{before}}"
+  log-all-queries:
+    kind: drasi.standard/log
+    inputs: [hello-world-from, message-count, inactive-people]
+    config:
+      defaultTemplate:
+        added:
+          template: '[{{query_name}}] + {{after}}'
+        updated:
+          template: '[{{query_name}}] ~ {{before}} -> {{after}}'
+        deleted:
+          template: '[{{query_name}}] - {{before}}'
 ```
 
 #### SSE Reaction
@@ -314,16 +335,25 @@ reactions:
 Streams results to browser via Server-Sent Events:
 
 ```yaml
-  - kind: sse
-    id: sse-stream
-    queries:
-      - hello-world-from
-      - message-count
-      - inactive-people
-    host: 0.0.0.0
-    port: 8081
-    ssePath: /events
+  sse-stream:
+    kind: drasi.network/sse-reaction
+    inputs: [hello-world-from, message-count, inactive-people]
+    config:
+      host: ${env:SSE_HOST:-127.0.0.1}
+      port: ${env:SSE_PORT:-8081}
+      ssePath: /events
+      heartbeatIntervalMs: 30000
+      corsAllowedOrigins: [http://localhost:5173]
 ```
+
+The SSE plugin refuses an unauthenticated listener on any address but
+loopback; to listen on another address, also set `authToken` or
+`allowUnauthenticated: true`. Each event is a frame
+`{output: {alias, component, port}, sequence, publishedAt, changes}`: `alias`
+is the query's name and each change is an `ADD`, `REPLACE`, `PATCH` or
+`DELETE` of one row, identified by its canonical `identity`.
+`GET http://localhost:8081/snapshot/{query}` returns a query's current rows as
+`ADD` changes.
 
 ## API Reference
 
@@ -338,35 +368,46 @@ The server exposes a REST API on port 8080:
 | `GET /api/v1/docs/` | Interactive API documentation (Swagger UI) |
 | `GET /api/v1/openapi.json` | OpenAPI specification |
 
+### The instance
+
+| Endpoint | Description |
+|----------|-------------|
+| `GET /api/v1/instances/getting-started-server/definition` | The instance's graph definition |
+| `PUT /api/v1/instances/getting-started-server/definition?mode=merge` | Add or change entries (`POST .../definition/preview` shows the plan first) |
+| `GET /api/v1/instances/getting-started-server/runtime` | Every component's status and the definition's revision |
+| `GET /api/v1/instances/getting-started-server/changes` | The definition's change history |
+
 ### Sources
 
 | Endpoint | Description |
 |----------|-------------|
-| `GET /api/v1/instances/getting-started-server/sources` | List all sources |
-| `GET /api/v1/instances/getting-started-server/sources/{id}` | Get source status |
-| `POST /api/v1/instances/getting-started-server/sources/{id}/start` | Start a source |
-| `POST /api/v1/instances/getting-started-server/sources/{id}/stop` | Stop a source |
+| `GET /api/v1/instances/getting-started-server/sources` | List the source entries |
+| `GET /api/v1/instances/getting-started-server/sources/{name}` | Get a source's definition entry |
+| `GET /api/v1/instances/getting-started-server/sources/{name}/status` | Get a source's status |
+| `POST /api/v1/instances/getting-started-server/sources/{name}/start` | Start a source |
+| `POST /api/v1/instances/getting-started-server/sources/{name}/stop` | Stop a source |
 
 ### Queries
 
 | Endpoint | Description |
 |----------|-------------|
-| `GET /api/v1/instances/getting-started-server/queries` | List all queries |
-| `GET /api/v1/instances/getting-started-server/queries/{id}` | Get query status |
-| `GET /api/v1/instances/getting-started-server/queries/{id}/results` | Get current query results |
-| `POST /api/v1/instances/getting-started-server/queries/{id}/start` | Start a query |
-| `POST /api/v1/instances/getting-started-server/queries/{id}/stop` | Stop a query |
+| `GET /api/v1/instances/getting-started-server/queries` | List the query entries |
+| `POST /api/v1/instances/getting-started-server/queries` | Add a query (`{name, kind, inputs, config}`) |
+| `GET /api/v1/instances/getting-started-server/queries/{name}` | Get a query's definition entry |
+| `GET /api/v1/instances/getting-started-server/queries/{name}/status` | Get a query's status |
+| `GET /api/v1/instances/getting-started-server/queries/{name}/results` | Get current query results |
+| `POST /api/v1/instances/getting-started-server/queries/{name}/start` | Start a query |
+| `POST /api/v1/instances/getting-started-server/queries/{name}/stop` | Stop a query |
 
 ### Reactions
 
 | Endpoint | Description |
 |----------|-------------|
-| `GET /api/v1/instances/getting-started-server/reactions` | List all reactions |
-| `GET /api/v1/instances/getting-started-server/reactions/{id}` | Get reaction status |
-| `POST /api/v1/instances/getting-started-server/reactions/{id}/start` | Start a reaction |
-| `POST /api/v1/instances/getting-started-server/reactions/{id}/stop` | Stop a reaction |
-
-See `requests.http` for examples using VSCode REST Client.
+| `GET /api/v1/instances/getting-started-server/reactions` | List the reaction entries |
+| `GET /api/v1/instances/getting-started-server/reactions/{name}` | Get a reaction's definition entry |
+| `GET /api/v1/instances/getting-started-server/reactions/{name}/status` | Get a reaction's status |
+| `POST /api/v1/instances/getting-started-server/reactions/{name}/start` | Start a reaction |
+| `POST /api/v1/instances/getting-started-server/reactions/{name}/stop` | Stop a reaction |
 
 ## Troubleshooting
 
@@ -398,7 +439,7 @@ to distinguish an installation problem from the native implementation.
 1. Verify Drasi Server is running
 2. Check SSE reaction is started:
    ```bash
-   curl http://localhost:8080/api/v1/instances/getting-started-server/reactions/sse-stream
+   curl http://localhost:8080/api/v1/instances/getting-started-server/reactions/sse-stream/status
    ```
 3. Check browser console for CORS errors
 4. Try the terminal stream: `./scripts/stream-events.sh`
@@ -410,12 +451,12 @@ to distinguish an installation problem from the native implementation.
 **Solution**:
 1. Check if source is connected:
    ```bash
-   curl http://localhost:8080/api/v1/instances/getting-started-server/sources/postgres-messages
+   curl http://localhost:8080/api/v1/instances/getting-started-server/sources/postgres-messages/status
    ```
 2. Verify bootstrap completed in server logs
 3. Check query status:
    ```bash
-   curl http://localhost:8080/api/v1/instances/getting-started-server/queries/hello-world-from
+   curl http://localhost:8080/api/v1/instances/getting-started-server/queries/hello-world-from/status
    ```
 
 ### Port Already in Use
@@ -449,14 +490,12 @@ After completing this tutorial, explore:
    - Use complex WHERE clauses
    - Add more aggregations
 
-2. **Different Reactions**: Add reactions like:
-   - `http` for webhooks to external services
-   - `grpc` for gRPC streaming
+2. **Different Reactions**: Add reactions of other kinds, such as an HTTP
+   webhook reaction. `GET /api/v1/plugins/kinds` lists the kinds this Server
+   has, and `GET /api/v1/instances/{id}/definition/schema` each kind's settings.
 
-3. **Multiple Sources**: Add sources like:
-   - `http` for REST API polling
-   - `grpc` for gRPC streaming
-   - `platform` for Redis Streams integration
+3. **Multiple Sources**: Add sources of other kinds, such as
+   `drasi.network/http-source`, which receives changes pushed to it.
 
 4. **Other Examples**:
    - [Trading Demo](../trading/) - Multi-source with React UI

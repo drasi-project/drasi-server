@@ -1,4 +1,4 @@
-import { Plus, Copy, Package, Layers, ArrowRight } from "lucide-react";
+import { Plus, Copy, Layers, ArrowRight } from "lucide-react";
 import type { InstanceInfo } from "@/api/types";
 
 interface InstancesPanelProps {
@@ -6,9 +6,7 @@ interface InstancesPanelProps {
   selectedId?: string;
   onSelect: (id: string) => void;
   onCreateNew: () => void;
-  onCreateFromTemplate?: () => void;
   onClone?: () => void;
-  onCreateTemplate?: () => void;
 }
 
 export default function InstancesPanel({
@@ -16,9 +14,7 @@ export default function InstancesPanel({
   selectedId,
   onSelect,
   onCreateNew,
-  onCreateFromTemplate,
   onClone,
-  onCreateTemplate,
 }: InstancesPanelProps) {
   return (
     <div className="flex flex-col h-full">
@@ -31,15 +27,6 @@ export default function InstancesPanel({
           <Plus size={14} />
           Create New Instance
         </button>
-        {onCreateFromTemplate && (
-          <button
-            onClick={onCreateFromTemplate}
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-[var(--drasi-text-secondary)] hover:bg-[var(--drasi-card)] hover:text-[var(--drasi-text-primary)] transition-colors border border-[var(--drasi-border)]"
-          >
-            <Package size={14} />
-            Create from Template
-          </button>
-        )}
       </div>
 
       {/* Instance list */}
@@ -100,16 +87,7 @@ export default function InstancesPanel({
                         className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-[var(--drasi-text-secondary)] hover:text-[var(--drasi-text-primary)] hover:bg-[var(--drasi-card)] transition-colors"
                       >
                         <Copy size={10} />
-                        Clone
-                      </button>
-                    )}
-                    {isActive && onCreateTemplate && (
-                      <button
-                        onClick={onCreateTemplate}
-                        className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-[var(--drasi-text-secondary)] hover:text-[var(--drasi-text-primary)] hover:bg-[var(--drasi-card)] transition-colors"
-                      >
-                        <Package size={10} />
-                        Template
+                        Copy into…
                       </button>
                     )}
                   </div>

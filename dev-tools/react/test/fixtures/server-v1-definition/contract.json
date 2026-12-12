@@ -1,0 +1,102 @@
+{
+ "provenance": {
+  "capturedAt": "2026-12-08T18:26:30.717155Z",
+  "serverRevision": "b73b45932f7fdec358e49e8f2e84872bbdf9b859",
+  "coreRevision": "e0edf0978ddc2c7119064c737bc54cf9dd520038",
+  "note": "Responses of a local Server whose instance `demo` has a mock source `sensors`, the query `readings` and the SSE reaction `sse-stream` reading it, with plugins built from the same drasi-core revision."
+ },
+ "query": {
+  "path": "/api/v1/instances/demo/queries/readings",
+  "body": {
+   "success": true,
+   "data": {
+    "config": {
+     "query": "MATCH (s:SensorReading) RETURN s.sensor_id AS id, s.temperature AS temperature"
+    },
+    "inputs": [
+     "sensors"
+    ],
+    "kind": "drasi.query/indexed",
+    "name": "readings",
+    "version": "1"
+   },
+   "error": null
+  }
+ },
+ "queryStatus": {
+  "path": "/api/v1/instances/demo/queries/readings/status",
+  "body": {
+   "success": true,
+   "data": {
+    "name": "readings",
+    "id": "4aa15225-51ee-443a-9372-c94d167f4688",
+    "role": "query",
+    "status": "Running"
+   },
+   "error": null
+  }
+ },
+ "reaction": {
+  "path": "/api/v1/instances/demo/reactions/sse-stream",
+  "body": {
+   "success": true,
+   "data": {
+    "config": {
+     "host": "127.0.0.1",
+     "port": 18090,
+     "ssePath": "/events"
+    },
+    "inputs": [
+     "high-temp",
+     "readings"
+    ],
+    "kind": "drasi.network/sse-reaction",
+    "name": "sse-stream",
+    "version": "1"
+   },
+   "error": null
+  }
+ },
+ "reactionStatus": {
+  "path": "/api/v1/instances/demo/reactions/sse-stream/status",
+  "body": {
+   "success": true,
+   "data": {
+    "name": "sse-stream",
+    "id": "4429c96e-c673-4218-9b6e-5a333c266ba4",
+    "role": "reaction",
+    "status": "Running"
+   },
+   "error": null
+  }
+ },
+ "snapshot": {
+  "path": "/api/v1/instances/demo/queries/readings/results",
+  "body": {
+   "success": true,
+   "data": [
+    {
+     "id": "sensor_4",
+     "temperature": 27.860134737645133
+    },
+    {
+     "id": "sensor_0",
+     "temperature": 29.957953708787556
+    },
+    {
+     "id": "sensor_2",
+     "temperature": 26.96597846705499
+    },
+    {
+     "id": "sensor_1",
+     "temperature": 24.107669169933057
+    },
+    {
+     "id": "sensor_3",
+     "temperature": 26.348278674632432
+    }
+   ],
+   "error": null
+  }
+ }
+}

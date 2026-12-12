@@ -18,11 +18,11 @@ import { Trash2, Pin, Lock, LockOpen, LayoutGrid } from "lucide-react";
 import SourceNode from "./SourceNode";
 import QueryNode from "./QueryNode";
 import ReactionNode from "./ReactionNode";
-import ComputationNode from "./ComputationNode";
+import ComponentNode from "./ComponentNode";
 import AnimatedEdge from "./AnimatedEdge";
 import { CanvasLockedContext } from "./CanvasLockedContext";
-import { buildFlowGraph, layoutFlowNodes, type PipelineData, type CanvasComponentType } from "@/utils/graph";
-import { computationColor } from "@/utils/computation";
+import { buildFlowGraph, componentColor, layoutFlowNodes, placeNewNodes, type PipelineData, type CanvasComponentType } from "@/utils/graph";
+import type { Section } from "@/api/definition";
 import { useAutoLayout } from "@/hooks/useAutoLayout";
 import { useCanvasPersistence, loadPersistedState } from "@/hooks/useCanvasPersistence";
 
@@ -30,7 +30,7 @@ const nodeTypes = {
   sourceNode: SourceNode,
   queryNode: QueryNode,
   reactionNode: ReactionNode,
-  computationNode: ComputationNode,
+  componentNode: ComponentNode,
 };
 
 const edgeTypes = {
@@ -40,10 +40,10 @@ const edgeTypes = {
 interface FlowCanvasProps {
   data: PipelineData;
   instanceId?: string;
-  showInternal: boolean;
-  onNodeClick?: (nodeId: string, type: CanvasComponentType) => void;
+  onNodeClick?: (name: string, type: CanvasComponentType) => void;
   onPaneClick?: () => void;
-  onDeleteNodes?: (nodeIds: Array<{ id: string; type: string }>) => void;
+  /** Removes the named components; each is given with its section. */
+  onDeleteNodes?: (components: Array<{ name: string; section: Section }>) => void;
 }
 
 interface CollisionApi {
@@ -75,24 +75,22 @@ function AutoLayout({
   return null;
 }
 
-export default function FlowCanvas({ data, instanceId, showInternal, onNodeClick, onPaneClick, onDeleteNodes }: FlowCanvasProps) {
+export default function FlowCanvas({ data, instanceId, onNodeClick, onPaneClick, onDeleteNodes }: FlowCanvasProps) {
   // Build initial nodes and pre-apply any persisted state (positions, expanded,
   // locked) so that nodes mount at their correct size and position. This avoids
   // a visible shrink/grow animation when Framer Motion transitions from the
   // default collapsed width to the persisted expanded width.
   const { nodes: initialNodes, edges: initialEdges } = useMemo(() => {
-    const graph = buildFlowGraph(data, showInternal);
+    const graph = buildFlowGraph(data);
     if (!instanceId) return graph;
     const persisted = loadPersistedState(instanceId);
     if (!persisted) return graph;
     return {
       edges: graph.edges,
       nodes: graph.nodes.map((n) => {
-        const component = data.computation?.components.find((c) => c.id === n.data.componentId);
-        const oldId = `${component?.role.toLowerCase()}-${n.data.id}`;
-        const pos = persisted.positions[n.id] ?? persisted.positions[oldId];
-        const exp = persisted.expanded[n.id] ?? persisted.expanded[oldId];
-        const lock = persisted.locked?.[n.id] ?? persisted.locked?.[oldId];
+        const pos = persisted.positions[n.id];
+        const exp = persisted.expanded[n.id];
+        const lock = persisted.locked?.[n.id];
         return {
           ...n,
           position: pos ?? n.position,
@@ -105,7 +103,7 @@ export default function FlowCanvas({ data, instanceId, showInternal, onNodeClick
         };
       }),
     };
-  }, [data, instanceId, showInternal]);
+  }, [data, instanceId]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
@@ -143,10 +141,9 @@ export default function FlowCanvas({ data, instanceId, showInternal, onNodeClick
 
   // Sync when pipeline data changes
   useEffect(() => {
-    const { nodes: newNodes, edges: newEdges } = buildFlowGraph(data, showInternal);
+    const { nodes: newNodes, edges: newEdges } = buildFlowGraph(data);
     setNodes((prev) => {
       const previous = new Map(prev.map((node) => [node.id, node]));
-      const visibilityChanged = newNodes.some((node) => previous.has(node.id) && previous.get(node.id)?.hidden !== node.hidden);
       const merged = newNodes.map((n) => {
         const existing = previous.get(n.id);
         if (existing) {
@@ -164,12 +161,10 @@ export default function FlowCanvas({ data, instanceId, showInternal, onNodeClick
         }
         return n;
       });
-      if (!visibilityChanged || canvasLocked) return merged;
-      return layoutFlowNodes(merged, newEdges).map((node) =>
-        node.data.locked ? { ...node, position: previous.get(node.id)?.position ?? node.position } : node);
+      return placeNewNodes(merged, new Set(prev.map((node) => node.id)));
     });
     setEdges(newEdges);
-  }, [data, showInternal, canvasLocked, setNodes, setEdges]);
+  }, [data, canvasLocked, setNodes, setEdges]);
 
   // Update draggable state when canvas lock changes (without mutating node data)
   useEffect(() => {
@@ -187,7 +182,7 @@ export default function FlowCanvas({ data, instanceId, showInternal, onNodeClick
       if (event.shiftKey) return;
       const type = node.data.componentType;
       if (typeof node.data.id === "string"
-        && (type === "source" || type === "query" || type === "reaction" || type === "computation")) {
+        && (type === "source" || type === "query" || type === "reaction" || type === "component")) {
         onNodeClick?.(node.data.id, type);
       }
     },
@@ -198,7 +193,7 @@ export default function FlowCanvas({ data, instanceId, showInternal, onNodeClick
   const deleteSelectedNodes = useCallback(() => {
     if (canvasLocked || !onDeleteNodes) return;
     const selected = nodes.filter(
-      (n) => n.selected && !n.hidden && !n.data?.locked && n.data.componentType !== "computation",
+      (n) => n.selected && !n.hidden && !n.data?.locked,
     );
     if (selected.length === 0) return;
     setPendingDelete(selected);
@@ -239,7 +234,7 @@ export default function FlowCanvas({ data, instanceId, showInternal, onNodeClick
     if (onDeleteNodes) {
       onDeleteNodes(
         pendingDelete.map((n) => {
-          return { id: String(n.data.id), type: String(n.data.componentType) };
+          return { name: String(n.data.id), section: n.data.section as Section };
         }),
       );
     }
@@ -340,10 +335,10 @@ export default function FlowCanvas({ data, instanceId, showInternal, onNodeClick
         )}
 
         <MiniMap
-          nodeColor={(node) => {
-            const component = data.computation?.components.find((c) => c.id === node.data.componentId);
-            return computationColor(component?.role ?? "");
-          }}
+          nodeColor={(node) => componentColor({
+            section: node.data.section as Section,
+            query: node.data.componentType === "query",
+          })}
           maskColor="var(--drasi-minimap-mask)"
           className="!bg-drasi-surface !border-drasi-border !rounded-lg"
         />
@@ -357,7 +352,7 @@ export default function FlowCanvas({ data, instanceId, showInternal, onNodeClick
               Delete {pendingDelete.length} component{pendingDelete.length > 1 ? "s" : ""}?
             </h3>
             <p className="text-xs text-drasi-text-secondary">
-              This will remove the selected component{pendingDelete.length > 1 ? "s" : ""} from the server. This action cannot be undone.
+              This removes the selected component{pendingDelete.length > 1 ? "s" : ""} from the instance's definition. The change is recorded in its history.
             </p>
             <div className="flex gap-2 justify-end">
               <button

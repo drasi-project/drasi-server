@@ -1,6 +1,6 @@
 import { Sun, Moon } from "lucide-react";
 import DrasiLogo from "@/components/DrasiLogo";
-import type { ConnectionState } from "@/hooks/useApi";
+import type { ConnectionState } from "@/hooks/componentEvents";
 
 interface AppLayoutProps {
   children: React.ReactNode;

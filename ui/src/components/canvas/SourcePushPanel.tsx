@@ -6,9 +6,6 @@ import { instancePath } from "@/api/paths";
 interface SourcePushPanelProps {
   sourceId: string;
   instanceId?: string;
-  host: string;
-  port: number;
-  endpoint?: string;
 }
 
 type Operation = "insert" | "update" | "delete";
@@ -45,12 +42,10 @@ const OP_STYLES: Record<Operation, string> = {
   delete: "bg-drasi-error/20 text-drasi-error border-drasi-error/40",
 };
 
+/** Sends one `drasi.network/http-source` event through the Server's push route. */
 export default function SourcePushPanel({
   sourceId,
   instanceId,
-  host,
-  port,
-  endpoint,
 }: SourcePushPanelProps) {
   const [operation, setOperation] = useState<Operation>("insert");
   const [payload, setPayload] = useState(TEMPLATE.insert);
@@ -62,12 +57,6 @@ export default function SourcePushPanel({
     ? `/api/v1${instancePath(instanceId, "sources", sourceId, "push")}`
     : undefined;
 
-  const effectiveHost =
-    host === "0.0.0.0" ? "localhost" : host;
-  const basePath = endpoint
-    ? `/${endpoint.replace(/^\//, "")}`
-    : "";
-  const directUrl = `http://${effectiveHost}:${port}${basePath}/sources/${sourceId}/events`;
 
   const handleOperationChange = (op: Operation) => {
     setOperation(op);
@@ -91,8 +80,9 @@ export default function SourcePushPanel({
         setStatus("success");
         setTimeout(() => setStatus("idle"), 2000);
       } else {
+        const body = await res.json().catch(() => null) as { message?: string } | null;
         setStatus("error");
-        setErrorMsg(`HTTP ${res.status}`);
+        setErrorMsg(body?.message ?? `HTTP ${res.status}`);
       }
     } catch (err) {
       setStatus("error");
@@ -178,9 +168,9 @@ export default function SourcePushPanel({
       {/* URL indicator */}
       <div
         className="text-[9px] font-mono text-drasi-text-secondary/50 truncate"
-        title={directUrl}
+        title={proxyUrl}
       >
-        → {directUrl}
+        → {proxyUrl}
       </div>
     </div>
   );

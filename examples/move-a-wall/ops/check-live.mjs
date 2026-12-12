@@ -97,22 +97,23 @@ const consume = (async () => {
   } catch (error) { if (!stop.signal.aborted) streamFailure = error; }
 })();
 try {
-  const graph = await get('/computation');
-  // Components have UUIDs; relationships refer to them by ID, people by name.
-  const id = Object.fromEntries(graph.components.map(c => [c.name, c.id]));
-  const edge = (from,to) => graph.relationships.some(r => r.from.component === id[from] && r.to.component === id[to]);
-  assert.ok(graph.components.some(c => c.name === 'geometry' && c.role === 'Transformer' &&
-    c.implementation?.name === 'drasi.standard/geometry'),'actual topology must contain the standard geometry transformer');
-  assert.ok(graph.components.some(c => c.name === 'wall-ui' && c.role === 'Sink' &&
-    c.implementation?.name === 'drasi.network/sse-sink'),'UI delivery must be the native SSE sink');
+  const definition = await get('/definition');
+  const runtime = await get('/runtime');
+  const entries = {...definition.sources,...definition.transformers,...definition.reactions};
+  // An input names its producer: `name`, `name.port` or `{from: ...}`.
+  const producers = name => (entries[name]?.inputs ?? []).map(input => (typeof input === 'string' ? input : input.from).split('.')[0]);
+  const edge = (from,to) => producers(to).includes(from);
+  assert.equal(definition.transformers?.geometry?.kind,'drasi.standard/geometry','the definition must contain the standard geometry transformer');
+  assert.equal(definition.reactions?.['wall-ui']?.kind,'drasi.network/sse-reaction','UI delivery must be the SSE reaction');
   for (const [from,to] of [['scene','journey-footprints'],['scene','obstacle-footprints'],['journey-footprints','geometry'],
     ['obstacle-footprints','geometry'],['geometry','obstructions'],['geometry','affected-journeys'],['scene','affected-journeys'],['scene','scene-status']]) {
-    assert.ok(edge(from,to),`missing actual graph edge ${from} -> ${to}`);
+    assert.ok(edge(from,to),`missing input ${from} -> ${to}`);
   }
   for (const query of ['scene-inputs','journey-footprints','obstacle-footprints','affected-journeys','obstructions','scene-status']) {
-    assert.ok(edge(query,'wall-ui'),
-      `missing direct native SSE edge ${query} -> wall-ui`);
+    assert.ok(edge(query,'wall-ui'),`missing SSE reaction input ${query} -> wall-ui`);
   }
+  assert.ok(runtime.running && runtime.components.every(c => c.status === 'Running'),
+    `every component must run: ${JSON.stringify(runtime.components)}`);
   await command({action:'reset'});
   await until(async () => (await rows('affected-journeys')).length === 0,'clear fixture');
   await assertNativeSnapshot('affected-journeys');

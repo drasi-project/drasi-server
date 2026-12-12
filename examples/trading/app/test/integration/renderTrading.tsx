@@ -8,7 +8,7 @@ import { type EventSourceLike } from '@drasi/react';
 import { vi } from 'vitest';
 import App from '../../src/App';
 import { TradingProvider } from '../../src/drasi/TradingProvider';
-import { SyntheticTrading } from '../fixtures/synthetic/trading';
+import { SyntheticTrading, nativeFrame } from '../fixtures/synthetic/trading';
 
 class SyntheticEventSource extends EventTarget implements EventSourceLike {
   onopen: EventSourceLike['onopen'] = null;
@@ -34,6 +34,7 @@ export async function renderTrading(
     init?.signal?.throwIfAborted();
     const result = backend.handle({
       path: url.pathname,
+      search: url.search || undefined,
       method: init?.method ?? 'GET',
       body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
     });
@@ -43,9 +44,11 @@ export async function renderTrading(
     });
   };
   vi.stubGlobal('fetch', fetcher);
+  let sequence = 0;
   backend.onBatch = batch => {
+    const frame = JSON.stringify(nativeFrame(batch, ++sequence));
     for (const source of sources) {
-      if (!source.closed) source.onmessage?.(new MessageEvent('message', { data: JSON.stringify(batch) }));
+      if (!source.closed) source.onmessage?.(new MessageEvent('message', { data: frame }));
     }
   };
   const rendered = render(

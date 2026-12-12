@@ -21,7 +21,7 @@ implementation or a headless dependency shortcut.
 | --- | --- |
 | `/client` runtime | `DrasiClient`, `DrasiSSEClient`, `DrasiError`, `sse034ResultAdapter`, `createLegacyResultAdapter`, `accumulateResult` |
 | `/client` connection and transport types | `DrasiClientOptions`, `DrasiInitializeOptions`, `DrasiSSEClientOptions`, `ReactionReference`, `ReconnectOptions`, `ResultReconciliationOptions`, `ConnectionStatus`, `DrasiRequestContext`, `DrasiHeaders`, `DrasiHeadersProvider`, `EventSourceOptions`, `EventSourceFactory`, `EventSourceLike` |
-| `/client` read and error types | `Component`, `ComponentLinks`, `ComponentStatus`, `QueryLanguage`, `QueryConfig`, `QueryInput`, `QueryInputObject`, `QueryResultOptions`, `QueryJoin`, `QueryJoinKey`, `QueryMiddleware`, `ReactionConfig`, `SseReactionConfig`, `JsonValue`, `DrasiErrorCode`, `DrasiErrorDetails`, `DrasiResourceKind` |
+| `/client` read and error types | `Component`, `ComponentStatus`, `ComponentEntry`, `QueryEntry`, `ReactionEntry`, `InputEntry`, `InputSettings`, `JsonValue`, `DrasiErrorCode`, `DrasiErrorDetails`, `DrasiResourceKind` |
 | `/client` result and subscription types | `ResultRow`, `RowKey`, `ResultChange`, `OutputSnapshot`, `OutputDelta`, `OutputResult`, `ResultAdapter`, `ResultAdapterContext`, `LegacyResultAdapterOptions`, `RouteUnidentified`, `QueryStatus`, `QueryErrorScope`, `OutputSubscription`, `OutputSubscriptionState` |
 | `/react` runtime | `DrasiProvider`, `DrasiClientProvider`, `useDrasiClient`, `useDrasiQuery`, `useDrasiConnectionStatus`, `useDrasiQueryDefinition`, `useDrasiServerUiUrl`, `useRowAnimation`, `useTableSort`, `useReducedMotion` |
 | `/react` types | `DrasiProviderProps`, `DrasiContextValue`, `UseDrasiQueryOptions`, `UseDrasiQueryResult`, `UseDrasiQueryDefinitionResult`, `AnimationDirection`, `UseRowAnimationOptions`, `UseRowAnimationResult`, `SortConfig`, `UseTableSortOptions`, `UseTableSortResult` |
@@ -304,7 +304,7 @@ remove a changed key. Composite keys need every component. Deletes bypass
 | `useDrasiClient()` | `DrasiContextValue`: `{ client, initialized, error, retry }`. |
 | `useDrasiQuery<T extends object = ResultRow>(queryId, options)` | `UseDrasiQueryResult<T>`: `{ data: T[] \| null, status, stale, loading, error, errorScope, lastUpdate: Date \| null, retry }`. **Options are required.** |
 | `useDrasiConnectionStatus()` | `ConnectionStatus`: `connected`, optional `reconnecting`, `DrasiError`, `lastConnected`. A socket opening does not prove query synchronization. |
-| `useDrasiQueryDefinition(queryId)` | `UseDrasiQueryDefinitionResult`: `{ config: QueryConfig \| null, loading, error }`. |
+| `useDrasiQueryDefinition(queryId)` | `UseDrasiQueryDefinitionResult`: `{ entry: QueryEntry \| null, loading, error }`. |
 | `useDrasiServerUiUrl()` | Instance-scoped UI URL when initialized, otherwise `null`. |
 | `useRowAnimation(options)` | `UseRowAnimationResult`; exported `AnimationDirection` and `UseRowAnimationOptions`. |
 | `useTableSort(options?)` | `UseTableSortResult`: `{ sort, setSort, toggleSort }`; provider-free, with `UseTableSortOptions` and `SortConfig`. See [sorting](#sorting). |
@@ -475,7 +475,7 @@ time. Query-local `retry: () => void` returns immediately; watch the state for
 its result, not a returned promise.
 
 `useDrasiQueryDefinition` is a cancellable, optional read, not a result
-subscription. Its `config: QueryConfig | null`, `loading: boolean` and
+subscription. Its `entry: QueryEntry | null`, `loading: boolean` and
 `error: DrasiError | null` describe that read; it exposes **no retry field**.
 Mount only when inspection is needed and unmount to cancel. Rekey/remount the
 reader for a local retry; use the shared retry if the provider itself failed.
@@ -1394,9 +1394,9 @@ configuration without opening a stream. The public instance surface is:
 | `readonly instanceId: string` | The configured instance ID, not a discovered/default instance. |
 | `initialize(options?: DrasiInitializeOptions)` | `Promise<void>`; validates references and resolves after the stream opens. Shares in-flight initialization using the first call's options and reuses an already initialized, connected client. `maxInitialReconnectAttempts` bounds only pending opening retries; later calls select fresh options and post-open reconnect policy is unchanged. It does not await each subscriber's snapshot. There is no signal parameter; `disconnect()` cancels pending initialization. |
 | `validateResources(signal?: AbortSignal)` | `Promise<void>`; bounded concurrent query reads, followed by the configured reaction read. Requires usable running resources, SSE kind and membership of all configured query IDs. Does not open a stream or set initialized state. |
-| `getQuery(queryId: string, signal?: AbortSignal)` | `Promise<Component<QueryConfig>>`; full-view DTO including lifecycle status. An inspection read need not be a subscribed/configured query and does not require it to be running. |
-| `getReaction(signal?: AbortSignal)` | `Promise<Component<ReactionConfig>>`; the **configured** reaction's full-view DTO. No reaction ID argument; the read alone does not enforce running status/SSE membership. |
-| `getQueryConfig(queryId: string, signal?: AbortSignal)` | `Promise<QueryConfig>`; optional definition inspection, extracting `config` from the full query read. Missing/failed reads throw, never return `null`. |
+| `getQuery(queryId: string, signal?: AbortSignal)` | `Promise<Component<QueryEntry>>`; the query's entry and its status. An inspection read need not be a subscribed/configured query and does not require it to be running. |
+| `getReaction(signal?: AbortSignal)` | `Promise<Component<ReactionEntry>>`; the **configured** reaction's entry and status. No reaction ID argument; the read alone does not enforce running status, the SSE kind or its inputs. |
+| `getQueryEntry(queryId: string, signal?: AbortSignal)` | `Promise<QueryEntry>`; optional definition inspection: the query's entry, without its status. Missing/failed reads throw, never return `null`. |
 | `getQueryResults(queryId: string, signal?: AbortSignal)` | `Promise<ResultRow[]>`; validates the query and requires running status before reading its snapshot. This direct read returns **rows**, not a `QuerySnapshot` wrapper, and does not coordinate overlap with an SSE subscription. |
 | `subscribe(outputId, onResult, onError?, onStateChange?)` | `OutputSubscription`; attaches to the shared stream before starting its own baseline. `outputId: string` must belong to `outputIds`. Callback shapes and handle methods are below. |
 | `getConnectionStatus()` | `ConnectionStatus`; a shallow status copy, not a live mutable object or per-query readiness result. |
@@ -1592,13 +1592,13 @@ a transformer or a query. `useDrasiQuery` is the continuous-query facade over th
 same machinery with query-scoped error details; it must not be used to present a
 source as a query.
 
-A native SSE sink publishes truthful graph changes, not query rows:
+An SSE reaction publishes truthful graph changes, not query rows:
 `{output: {alias, component, port}, sequence, publishedAt, changes: [...]}`, each
 change with `operation` (`ADD`, `REPLACE`, `PATCH`, `DELETE`), canonical
 `identity` `{namespace, id}` and only the `before`, `after` and
 `removedProperties` the record carries. Pass `nativeGraphResultAdapter` as the
 `resultAdapter`, key rows with `graphRowKey`, and set
-`graphSnapshots: {url: outputId => ...}` to the sink's `/snapshot/:alias` route,
+`graphSnapshots: {url: outputId => ...}` to the reaction's `/snapshot/:alias` route,
 which returns canonical `ADD` changes. Rows are keyed by canonical identity: a
 `PATCH` sets and removes properties (an explicit `null` stays a value), an
 identity-only `DELETE` removes the row, and a `PATCH` with no base row raises the

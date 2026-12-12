@@ -196,3 +196,26 @@ use crate::config::{DrasiLibInstanceConfig, DrasiServerConfig};
     )
 )]
 pub struct ApiDocV1;
+
+#[cfg(test)]
+mod tests {
+    use utoipa::OpenApi;
+
+    /// An editor builds its schema of the Server configuration file from
+    /// this document, so the instance settings must refer to schemas it has.
+    #[test]
+    fn the_instance_configuration_refers_to_schemas_the_document_has() {
+        let document = serde_json::to_value(super::ApiDocV1::openapi()).unwrap();
+        let schemas = &document["components"]["schemas"];
+        let instance = schemas["DrasiLibInstanceConfig"].to_string();
+        let references: Vec<&str> = instance
+            .split("#/components/schemas/")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        assert!(references.contains(&"ConfigurationStoreConfig"));
+        for reference in references {
+            assert!(schemas[reference].is_object(), "{reference}");
+        }
+    }
+}

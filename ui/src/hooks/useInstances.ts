@@ -1,11 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import * as api from "@/api/client";
-import type { InstanceInfo, CreateInstanceRequest } from "@/api/types";
-
-/** Extended create request that includes optional solution template */
-export interface CreateInstanceWithTemplateRequest extends CreateInstanceRequest {
-  solutionTemplateId?: string;
-}
+import type { InstanceInfo } from "@/api/types";
 
 const INSTANCE_KEY = "drasi-selected-instance";
 
@@ -103,22 +98,13 @@ export function useInstances() {
     refresh();
   }, [refresh]);
 
+  /** Creates an instance from its graph definition and selects it. */
   const create = useCallback(
-    async (req: CreateInstanceWithTemplateRequest) => {
-      const { solutionTemplateId, ...instanceReq } = req;
-      
-      // Create the instance first
-      await api.createInstance(instanceReq);
+    async (definition: Record<string, unknown>) => {
+      await api.createInstance({ definition });
       await refresh();
-      setSelectedId(req.id);
-      
-      // If a solution template was selected, deploy it
-      if (solutionTemplateId) {
-        await api.deploySolution(req.id, {
-          templateId: solutionTemplateId,
-          variables: {},
-        });
-      }
+      const id = (definition.instance as { id?: unknown } | undefined)?.id;
+      if (typeof id === "string") setSelectedId(id);
     },
     [refresh, setSelectedId],
   );

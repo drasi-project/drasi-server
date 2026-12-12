@@ -1,7 +1,8 @@
 import {
   Info,
   LayoutGrid,
-  FileStack,
+  FileCode,
+  History,
   Package,
   Layers,
   ScrollText,
@@ -12,7 +13,8 @@ import PanelHeader from "./PanelHeader";
 const TAB_META: Record<SidebarTab, { title: string; icon: React.ReactNode }> = {
   component: { title: "Component", icon: <Info size={14} className="text-[var(--drasi-text-secondary)]" /> },
   catalog: { title: "Components", icon: <LayoutGrid size={14} className="text-[var(--drasi-text-secondary)]" /> },
-  solutions: { title: "Solutions", icon: <FileStack size={14} className="text-[var(--drasi-text-secondary)]" /> },
+  definition: { title: "Definition", icon: <FileCode size={14} className="text-[var(--drasi-text-secondary)]" /> },
+  history: { title: "History", icon: <History size={14} className="text-[var(--drasi-text-secondary)]" /> },
   plugins: { title: "Plugins", icon: <Package size={14} className="text-[var(--drasi-text-secondary)]" /> },
   instances: { title: "Instances", icon: <Layers size={14} className="text-[var(--drasi-text-secondary)]" /> },
   logs: { title: "Logs", icon: <ScrollText size={14} className="text-[var(--drasi-text-secondary)]" /> },

@@ -14,12 +14,15 @@
 
 import { DrasiSSEClient, type EventSourceFactory } from './DrasiSSEClient';
 import type {
-  Component, ConnectionStatus, DrasiHeaders, QueryConfig, OutputResult, OutputSubscription,
-  OutputSubscriptionState, ReactionConfig, ReactionReference, ReconnectOptions, ResultAdapter,
+  Component, ConnectionStatus, DrasiHeaders, QueryEntry, OutputResult, OutputSubscription,
+  OutputSubscriptionState, ReactionEntry, ReactionReference, ReconnectOptions, ResultAdapter,
   ResultReconciliationOptions, ResultRow,
 } from './types';
 import { DrasiError, asDrasiError, type DrasiErrorDetails } from './errors';
-import { instancePath, isIdentifier, normalizeServerUrl, readQuery, readReaction, readResponse, readRows, requireRunning, validateHttpUrl } from './resources';
+import {
+  SSE_REACTION_KIND, instancePath, isIdentifier, normalizeServerUrl, readComponent, readEntry, readQueryEntry,
+  readResponse, readRows, readsFrom, requireRunning, validateHttpUrl,
+} from './resources';
 import { abortable, requestHeaders, resolveHeaders, validateCredentials } from './transport';
 import { readGraphSnapshot, readGraphSnapshotResponse } from './graph';
 import { subscribeToOutput } from './subscription';
@@ -46,7 +49,7 @@ export interface DrasiClientOptions {
   /** SSE and snapshot retries are bounded by the same policy. */
   reconnect?: ReconnectOptions;
   /**
-   * Read each subscription's snapshot from a native sink's generic output
+   * Read each subscription's snapshot from an SSE reaction's output
    * endpoint (`/snapshot/:producer`) instead of the Server's query-results API.
    * The snapshot is an array of `ADD` graph changes, so every row keeps its
    * canonical identity and later graph changes (including patches and identity
@@ -137,12 +140,12 @@ export class DrasiClient {
   private async read(
     kind: 'queries' | 'reactions',
     id: string,
-    suffix: 'config' | 'results',
+    suffix: 'entry' | 'status' | 'results',
     signal?: AbortSignal,
   ): Promise<unknown> {
-    const url = suffix === 'config'
-      ? `${instancePath(this.baseUrl, this.instanceId, kind, id)}?view=full`
-      : instancePath(this.baseUrl, this.instanceId, kind, id, 'results');
+    const url = suffix === 'entry'
+      ? instancePath(this.baseUrl, this.instanceId, kind, id)
+      : instancePath(this.baseUrl, this.instanceId, kind, id, suffix);
     return this.getJson(
       url, this.details(kind === 'queries' ? 'query' : 'reaction', id), readResponse, signal,
     );
@@ -198,17 +201,18 @@ export class DrasiClient {
     return readGraphSnapshot(await this.getJson(url, details, readGraphSnapshotResponse, signal), details);
   }
 
-  /** Read the server's full-view query DTO, including lifecycle status. */
-  async getQuery(queryId: string, signal?: AbortSignal): Promise<Component<QueryConfig>> {
-    return readQuery(await this.read('queries', queryId, 'config', signal), this.details('query', queryId));
+  /** Read a query's definition entry and its running state. */
+  async getQuery(queryId: string, signal?: AbortSignal): Promise<Component<QueryEntry>> {
+    const details = this.details('query', queryId);
+    const entry = readQueryEntry(await this.read('queries', queryId, 'entry', signal), details);
+    return readComponent(entry, await this.read('queries', queryId, 'status', signal), details);
   }
 
-  /** Read the configured reaction's full-view DTO; properties are not nested. */
-  async getReaction(signal?: AbortSignal): Promise<Component<ReactionConfig>> {
-    return readReaction(
-      await this.read('reactions', this.reaction.id, 'config', signal),
-      this.details('reaction', this.reaction.id),
-    );
+  /** Read the configured reaction's definition entry and its running state. */
+  async getReaction(signal?: AbortSignal): Promise<Component<ReactionEntry>> {
+    const details = this.details('reaction', this.reaction.id);
+    const entry = readEntry(await this.read('reactions', this.reaction.id, 'entry', signal), details);
+    return readComponent(entry, await this.read('reactions', this.reaction.id, 'status', signal), details);
   }
 
   /** Validate references/usability, not desired query text or deployment settings. */
@@ -216,7 +220,7 @@ export class DrasiClient {
     const queries = await Promise.allSettled([...this.outputIds].map(async queryId => {
       const query = await this.getQuery(queryId, signal);
       requireRunning(query, this.details('query', queryId));
-      return [queryId, query.id] as const;
+      return query.name;
     }));
     // Drain a validation batch before handing an error to an app that may
     // immediately retry. Explicit cancellation still aborts every request.
@@ -225,10 +229,8 @@ export class DrasiClient {
     }
     const reaction = await this.getReaction(signal);
     const details = this.details('reaction', this.reaction.id);
-    // A reaction may reference each query by its name or by its UUID.
-    const subscribed = new Set(reaction.config.queries);
-    if (reaction.config.kind !== 'sse' || queries.some(query => query.status === 'fulfilled' &&
-        !query.value.some(id => subscribed.has(id)))) {
+    if (reaction.entry.kind !== SSE_REACTION_KIND || queries.some(query => query.status === 'fulfilled' &&
+        !readsFrom(reaction.entry, query.value))) {
       throw new DrasiError('INCOMPATIBLE_RESOURCE', details);
     }
     requireRunning(reaction, details);
@@ -259,8 +261,9 @@ export class DrasiClient {
   }
 
   /** Optional definition read for tooling/code viewers; never a null-on-error fallback. */
-  async getQueryConfig(queryId: string, signal?: AbortSignal): Promise<QueryConfig> {
-    return (await this.getQuery(queryId, signal)).config;
+  async getQueryEntry(queryId: string, signal?: AbortSignal): Promise<QueryEntry> {
+    const details = this.details('query', queryId);
+    return readQueryEntry(await this.read('queries', queryId, 'entry', signal), details);
   }
 
   async getQueryResults(queryId: string, signal?: AbortSignal): Promise<ResultRow[]> {

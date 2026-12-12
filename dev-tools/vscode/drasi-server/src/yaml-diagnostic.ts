@@ -1,13 +1,17 @@
 import * as vscode from 'vscode';
 import * as yaml from 'yaml';
-import Ajv from 'ajv';
-import { parseDrasiApiVersion } from './drasi-yaml';
+import Ajv, { ErrorObject, ValidateFunction } from 'ajv';
+import { isDrasiYaml } from './drasi-yaml';
+import { REFERENCE } from './drasi-schema';
 
+/**
+ * Validates Drasi YAML files (Server configuration files and graph
+ * definition files) against the schema of the connected Server.
+ */
 export class DrasiYamlDiagnosticProvider {
   private diagnosticCollection: vscode.DiagnosticCollection;
   private ajv: Ajv;
-  private validator: ((data: any) => boolean) | undefined;
-  private configValidator: ((data: any) => boolean) | undefined;
+  private validator: ValidateFunction | undefined;
 
   constructor() {
     this.diagnosticCollection = vscode.languages.createDiagnosticCollection('drasi-yaml');
@@ -28,172 +32,60 @@ export class DrasiYamlDiagnosticProvider {
 
   updateSchema(schema: any) {
     this.validator = this.ajv.compile(schema);
-    const configSchema = findConfigSchema(schema);
-    this.configValidator = configSchema ? this.ajv.compile(configSchema) : undefined;
     vscode.workspace.textDocuments.forEach((doc) => this.validateDocument(doc));
   }
 
   private validateDocument(document: vscode.TextDocument) {
-    if (document.languageId !== 'yaml') {
+    if (document.languageId !== 'yaml' || !this.validator || !isDrasiYaml(document.getText())) {
       return;
     }
-
-    if (!this.isDrasiFile(document)) {
-      return;
-    }
-
-    if (!this.validator) {
-      return;
-    }
-
     const diagnostics: vscode.Diagnostic[] = [];
-    const content = document.getText();
-
     try {
-      this.diagnosticCollection.delete(document.uri);
-      const docs = yaml.parseAllDocuments(content);
-      let currentLine = 0;
-
-      for (const doc of docs) {
-        const obj = doc.toJS();
-        if (!obj || typeof obj !== 'object') {
-          currentLine += doc.toString().split('\n').length;
+      for (const doc of yaml.parseAllDocuments(document.getText())) {
+        const value = doc.toJS();
+        if (!value || typeof value !== 'object' || this.validator(value)) {
           continue;
         }
-
-        const validatedItems = extractDrasiItems(obj);
-        for (const item of validatedItems) {
-          const activeValidator = item.kindLabel === 'config' && this.configValidator
-            ? this.configValidator
-            : this.validator;
-          if (!activeValidator) {
+        for (const error of this.validator.errors ?? []) {
+          // A failed branch is reported by its own errors, and a value that is
+          // not a reference by the error of the field's own schema.
+          if (error.keyword === 'if' || error.keyword === 'anyOf' ||
+              (error.keyword === 'pattern' && (error.params as { pattern?: string }).pattern === REFERENCE.pattern)) {
             continue;
           }
-          const valid = activeValidator(item.payload);
-          if (!valid && activeValidator.errors) {
-            for (const error of activeValidator.errors) {
-              if (error.keyword === 'additionalProperties' && item.kindLabel !== 'config') {
-                continue;
-              }
-              if (item.kindLabel === 'config' && error.keyword === 'oneOf') {
-                continue;
-              }
-              // Skip "must be string" errors when the value is a number (YAML coercion)
-              if (error.keyword === 'type' && error.params?.type === 'string') {
-                continue;
-              }
-              const diagnostic = this.createDiagnostic(document, doc, error, currentLine, item.kindLabel);
-              if (diagnostic) {
-                diagnostics.push(diagnostic);
-              }
-            }
-          }
+          diagnostics.push(diagnostic(document, doc, error));
         }
-
-        currentLine += doc.toString().split('\n').length;
       }
     } catch (_error) {
-      // ignore parse errors - YAML extension handles them
+      // parse errors are the YAML extension's
     }
-
     this.diagnosticCollection.set(document.uri, diagnostics);
   }
+}
 
-  private isDrasiFile(document: vscode.TextDocument): boolean {
-    if (document.languageId !== 'yaml') {
-      return false;
-    }
-    return parseDrasiApiVersion(document.getText()) !== undefined;
-  }
-
-  private createDiagnostic(
-    document: vscode.TextDocument,
-    doc: yaml.Document,
-    error: any,
-    baseLineOffset: number,
-    kindLabel: string
-  ): vscode.Diagnostic | null {
-    try {
-      const errorPath = error.instancePath.split('/').filter((p: string) => p);
-      let range = new vscode.Range(baseLineOffset, 0, baseLineOffset, 0);
-
-      if (errorPath.length > 0) {
-        const docText = doc.toString();
-        const lines = docText.split('\n');
-
-        for (let i = 0; i < lines.length; i++) {
-          const line = lines[i];
-          const key = errorPath[errorPath.length - 1];
-          if (line.includes(`${key}:`)) {
-            range = new vscode.Range(
-              baseLineOffset + i, 0,
-              baseLineOffset + i, line.length
-            );
-            break;
-          }
-        }
-      }
-
-      let message = error.message;
-      if (error.params) {
-        if (error.params.allowedValues) {
-          message += ` (allowed: ${error.params.allowedValues.join(', ')})`;
-        }
-        if (error.params.missingProperty) {
-          message = `Missing required property: ${error.params.missingProperty}`;
-        }
-        if (error.params.additionalProperty) {
-          message = `Unknown configuration property: ${error.params.additionalProperty}`;
-        }
-      }
-
-      if (kindLabel) {
-        message = `${kindLabel}: ${message}`;
-      }
-
-      return new vscode.Diagnostic(
-        range,
-        message,
-        vscode.DiagnosticSeverity.Error
-      );
-    } catch (_error) {
-      return null;
+function diagnostic(document: vscode.TextDocument, doc: yaml.Document, error: ErrorObject): vscode.Diagnostic {
+  const path = error.instancePath.split('/').filter(Boolean)
+    .map((segment) => segment.replace(/~1/g, '/').replace(/~0/g, '~'))
+    .map((segment) => (/^\d+$/.test(segment) ? Number(segment) : segment));
+  let range = new vscode.Range(0, 0, 0, 0);
+  for (let length = path.length; length >= 0; length--) {
+    const node = length === 0 ? doc.contents : doc.getIn(path.slice(0, length), true);
+    if (yaml.isNode(node) && node.range) {
+      range = new vscode.Range(document.positionAt(node.range[0]), document.positionAt(node.range[1]));
+      break;
     }
   }
-}
-
-function extractDrasiItems(document: any) {
-  if (document && isConfigDocument(document)) {
-    return [{ payload: document, kindLabel: 'config' }];
+  let message = error.message ?? 'invalid';
+  const params = error.params as Record<string, any>;
+  if (params?.allowedValues) {
+    message += ` (allowed: ${params.allowedValues.join(', ')})`;
   }
-  return [{ payload: document, kindLabel: '' }];
-}
-
-function isConfigDocument(document: any) {
-  if (document.kind || document.query) {
-    return false;
+  if (params?.missingProperty) {
+    message = `Missing required property: ${params.missingProperty}`;
   }
-  const keys = [
-    'apiVersion',
-    'instances',
-    'host',
-    'port',
-    'logLevel',
-    'persistConfig',
-  ];
-  return keys.some((key) => Object.prototype.hasOwnProperty.call(document, key));
-}
-
-function findConfigSchema(schema: any) {
-  if (!schema) {
-    return undefined;
+  if (params?.additionalProperty) {
+    message = `Unknown property: ${params.additionalProperty}`;
   }
-  if (schema.definitions?.DrasiServerConfig) {
-    return {
-      $schema: schema.$schema,
-      definitions: schema.definitions,
-      $ref: '#/definitions/DrasiServerConfig',
-    };
-  }
-  return undefined;
+  const where = error.instancePath ? `${error.instancePath.slice(1).replace(/\//g, '.')}: ` : '';
+  return new vscode.Diagnostic(range, `${where}${message}`, vscode.DiagnosticSeverity.Error);
 }

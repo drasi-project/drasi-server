@@ -4,7 +4,7 @@
 // You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 
 import type { DrasiError } from '../client/errors';
-import type { QueryConfig, QueryErrorScope, QueryStatus, ResultRow, RowKey } from '../client/types';
+import type { QueryEntry, QueryErrorScope, QueryStatus, ResultRow, RowKey } from '../client/types';
 
 /** Identity precedes projection. A generic alone never validates a wire row. */
 export interface UseDrasiOutputOptions<T extends object = ResultRow> {
@@ -44,7 +44,7 @@ export interface UseDrasiQueryOptions<T extends object = ResultRow> extends UseD
 export interface UseDrasiQueryResult<T extends object = ResultRow> extends UseDrasiOutputResult<T> {}
 
 export interface UseDrasiQueryDefinitionResult {
-  config: QueryConfig | null;
+  entry: QueryEntry | null;
   loading: boolean;
   error: DrasiError | null;
 }

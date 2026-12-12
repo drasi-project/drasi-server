@@ -163,7 +163,7 @@ export function App() {
       </aside>
     </div>
     <footer>
-      <a href="/api/v1/instances/move-a-wall/computation" target="_blank" rel="noreferrer">Actual graph API ↗</a>
+      <a href="/api/v1/instances/move-a-wall/definition" target="_blank" rel="noreferrer">Graph definition API ↗</a>
       <a href="http://127.0.0.1:8421/ui/" target="_blank" rel="noreferrer">Drasi Server Web UI ↗</a>
     </footer>
   </main>{infoOpen && <ArchitectureOverlay onClose={() => setInfoOpen(false)}/>}</>;

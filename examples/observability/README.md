@@ -119,25 +119,31 @@ persistConfig: false
 enableUi: false
 
 instances:
-  - id: "<run-id>"
-    sources:
-      - kind: http              # input arrives here
-        name: observations
-        host: "127.0.0.1"
-        port: 18090
-    queries:
-      - name: observed-values
-        query: "MATCH (n:Reading) RETURN n.value AS value"
-        queryLanguage: Cypher
-        inputs: [observations]
-      - name: high-readings     # only readings above 30
-        query: "MATCH (n:Reading) WHERE n.value > 30 RETURN n.value AS value"
-        queryLanguage: Cypher
-        inputs: [observations]
-    reactions:
-      - kind: log               # prints every query result change
-        name: observed-log
-        queries: [observed-values, high-readings]
+  - definition:
+      version: 1
+      instance:
+        id: "<run-id>"
+      sources:
+        observations:           # input arrives here
+          kind: drasi.network/http-source
+          config:
+            host: "127.0.0.1"
+            port: 18090
+      transformers:
+        observed-values:
+          kind: drasi.query/indexed
+          inputs: [observations]
+          config:
+            query: "MATCH (n:Reading) RETURN n.value AS value"
+        high-readings:          # only readings above 30
+          kind: drasi.query/indexed
+          inputs: [observations]
+          config:
+            query: "MATCH (n:Reading) WHERE n.value > 30 RETURN n.value AS value"
+      reactions:
+        observed-log:           # prints every query result change
+          kind: drasi.standard/log
+          inputs: [observed-values, high-readings]
 
 telemetry:
   profile: debug                # adds query phases (query.evaluate, query.commit, …) to traces

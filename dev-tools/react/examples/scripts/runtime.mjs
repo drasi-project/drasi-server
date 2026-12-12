@@ -47,11 +47,11 @@ export async function waitForQueries(rest, directory, checkServer) {
     try {
       let allRunning = true;
       for (const query of ['north-room', 'south-room']) {
-        const body = await get(`${rest}/api/v1/instances/cold-chain/queries/${query}?view=full`);
+        const body = await get(`${rest}/api/v1/instances/cold-chain/queries/${query}/status`);
         assert(body?.success === true && body.data !== null &&
           typeof body.data === 'object' && !Array.isArray(body.data),
-        `Invalid full-view response for ${query}; see ${directory}/server.log`);
-        if (['Added', 'Starting', 'Reconfiguring'].includes(body.data.status)) {
+        `Invalid status response for ${query}; see ${directory}/server.log`);
+        if (body.data.status === undefined || ['Added', 'Starting', 'Reconfiguring'].includes(body.data.status)) {
           allRunning = false;
           continue;
         }

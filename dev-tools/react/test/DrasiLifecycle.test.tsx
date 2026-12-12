@@ -13,7 +13,7 @@ import {
   useDrasiQuery, useDrasiQueryDefinition, type DrasiContextValue,
 } from '../src/react/DrasiContext';
 import { fakeEventSourceFactory } from './FakeEventSource';
-import { component, deferred, failure, json, queryConfig, refs } from './server';
+import { componentStatus, deferred, failure, json, queryEntry, refs } from './server';
 
 afterEach(() => vi.useRealTimers());
 
@@ -24,11 +24,12 @@ function fixture() {
     const url = new URL(String(input)), segments = url.pathname.split('/');
     const instance = decodeURIComponent(segments[4]), kind = segments[5], id = decodeURIComponent(segments[6]);
     if (url.pathname.endsWith('/results')) return json([{ device: instance, query: id, value: 1 }]);
-    if (kind === 'queries') return json(component('queries', id, queryConfig(id), 'Running', instance));
-    return json(component('reactions', id, {
-      id, kind: 'sse', queries: ['stocks', 'other'], host: '0.0.0.0', port: 9999,
-      ssePath: '/events', heartbeatIntervalMs: 15000,
-    }, 'Running', instance));
+    if (segments[7] === 'status') return json(componentStatus(id));
+    if (kind === 'queries') return json(queryEntry(id, { description: instance }));
+    return json({
+      name: id, kind: 'drasi.network/sse-reaction', inputs: ['stocks', 'other'],
+      config: { host: '127.0.0.1', port: 9999, ssePath: '/events' },
+    });
   });
   return { factory, fetcher };
 }
@@ -43,7 +44,7 @@ function Probe({ observe, queryId = 'stocks' }: {
   observe?.(context);
   return <div>
     <output data-testid="data">{JSON.stringify(query.data)}</output>
-    <output data-testid="definition">{definition.config?.id ?? ''}</output>
+    <output data-testid="definition">{definition.entry?.name ?? ''}</output>
     <output data-testid="status">{status.connected ? 'connected' : 'disconnected'}</output>
     <output data-testid="error">{query.error?.code ?? context.error?.code ?? ''}</output>
     <button onClick={context.retry}>retry</button>
@@ -221,7 +222,7 @@ describe('real provider configuration and ownership', () => {
 
   it('surfaces a definition-only authorization failure without converting it to a connection failure', async () => {
     const { factory, fetcher } = fixture(), read = fetcher.getMockImplementation()!;
-    fetcher.mockImplementation((input, init) => String(input).endsWith('/inspection?view=full')
+    fetcher.mockImplementation((input, init) => String(input).endsWith('/inspection')
       ? Promise.resolve(failure(403)) : read(input, init));
     function Inspection() {
       const result = useDrasiQueryDefinition('inspection'), status = useDrasiConnectionStatus();

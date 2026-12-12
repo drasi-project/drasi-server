@@ -131,9 +131,11 @@ function data(body: string): unknown {
   return value.data;
 }
 async function full(request: APIRequestContext, evidence: Evidence, path: string) {
-  const value = data((await successful(request, evidence, `${path}?view=full`)).body);
-  assert(object(value) && object(value.config), 'Expected a full component read');
-  return value;
+  const entry = data((await successful(request, evidence, path)).body);
+  assert(object(entry) && typeof entry.name === 'string', 'Expected a component entry');
+  const state = data((await successful(request, evidence, `${path}/status`)).body);
+  assert(object(state) && state.name === entry.name, 'Expected the component status');
+  return { entry, status: state.status };
 }
 async function transport(request: APIRequestContext, evidence: Evidence, state: 'offline' | 'online') {
   const response = await observe(request, evidence, endpoints.control, `/${state}`, 'POST');
@@ -272,11 +274,11 @@ for (const entry of entries) {
     for (const queryId of queryIds) {
       const component = await full(request, evidence, `${instance}/queries/${queryId}`);
       expect(component.status).toBe('Running');
-      assert(object(component.config));
-      expect(component.config.queryLanguage).toBe('Cypher');
-      expect(component.config.inputs).toEqual(['probe-feed']);
-      expect(component.config.query).toContain(`p.room = '${queryId === 'north-room' ? 'North' : 'South'}'`);
-      expect(component.config.query).toContain('RETURN p.probeId AS probeId, p.room AS room, p.temperatureC AS temperatureC');
+      expect(component.entry.kind).toBe('drasi.query/indexed');
+      expect(component.entry.inputs).toEqual(['probe-feed']);
+      assert(object(component.entry.config) && typeof component.entry.config.query === 'string');
+      expect(component.entry.config.query).toContain(`p.room = '${queryId === 'north-room' ? 'North' : 'South'}'`);
+      expect(component.entry.config.query).toContain('RETURN p.probeId AS probeId, p.room AS room, p.temperatureC AS temperatureC');
     }
     evidence.phase = 'initial';
     await page.goto(entry);
@@ -344,37 +346,22 @@ for (const entry of entries) {
 
   test(`${entry} exposes actual stopped and missing resources until test-owned repair and shared retry`, async ({ page, request, evidence }, info) => {
     const queryPath = `${instance}/queries/north-room`;
-    const original = await full(request, evidence, queryPath);
-    assert(object(original.config));
-    const fields = [
-      'id', 'autoStart', 'query', 'queryLanguage', 'middleware', 'inputs', 'enableBootstrap',
-      'joins', 'priorityQueueCapacity', 'dispatchBufferCapacity',
-      'dispatchMode', 'storageBackend', 'outboxCapacity', 'bootstrapTimeoutSecs',
-    ];
-    const config = original.config;
-    expect(config.id).toBe('north-room');
-    expect(config.queryLanguage).toBe('Cypher');
-    expect(config.autoStart).toBe(true);
-    const creation = Object.fromEntries(fields.filter(field => Object.hasOwn(config, field)).map(field => [field, config[field]]));
-    const originalReaction = await full(request, evidence, reaction);
-    assert(object(originalReaction.config));
-    const reactionConfig = originalReaction.config;
-    expect(reactionConfig.id).toBe('cold-chain-events');
-    expect(reactionConfig.kind).toBe('sse');
-    const reactionFields = ['id', 'kind', 'queries', 'host', 'port', 'ssePath', 'heartbeatIntervalMs'];
-    const reactionCreation = {
-      ...Object.fromEntries(reactionFields.map(field => [field, reactionConfig[field]])),
-      autoStart: true,
-    };
+    // A component's entry is also the body that creates it again.
+    const creation = (await full(request, evidence, queryPath)).entry;
+    expect(creation.name).toBe('north-room');
+    expect(creation.kind).toBe('drasi.query/indexed');
+    const reactionCreation = (await full(request, evidence, reaction)).entry;
+    expect(reactionCreation.name).toBe('cold-chain-events');
+    expect(reactionCreation.kind).toBe('drasi.network/sse-reaction');
     async function restore() {
-      const current = await observe(request, evidence, endpoints.rest, `${queryPath}?view=full`);
+      const current = await observe(request, evidence, endpoints.rest, queryPath);
       if (current.status === 404) {
         const missing: unknown = JSON.parse(current.body);
         assert(object(missing) && missing.code === 'QUERY_NOT_FOUND', 'Repair only the owned, REST-confirmed missing query');
         await successful(request, evidence, `${instance}/queries`, 'POST', creation);
       } else expect(current.status, current.body).toBe(200);
       await expect.poll(async () => (await full(request, evidence, queryPath)).status).toBe('Running');
-      const currentReaction = await observe(request, evidence, endpoints.rest, `${reaction}?view=full`);
+      const currentReaction = await observe(request, evidence, endpoints.rest, reaction);
       if (currentReaction.status === 404) {
         const missing: unknown = JSON.parse(currentReaction.body);
         assert(object(missing) && missing.code === 'REACTION_NOT_FOUND', 'Repair only the owned missing reaction');
@@ -406,7 +393,7 @@ for (const entry of entries) {
 
       evidence.phase = 'test-owned-query-removal';
       await successful(request, evidence, queryPath, 'DELETE');
-      const missing = await observe(request, evidence, endpoints.rest, `${queryPath}?view=full`);
+      const missing = await observe(request, evidence, endpoints.rest, queryPath);
       expect(missing.status).toBe(404);
       const failure: unknown = JSON.parse(missing.body);
       assert(object(failure));
@@ -420,14 +407,14 @@ for (const entry of entries) {
       }
       evidence.states.push({ phase: evidence.phase, visible: await page.getByRole('status').allTextContents() });
       expect(streams(evidence)).toHaveLength(0);
-      expect((await observe(request, evidence, endpoints.rest, `${queryPath}?view=full`)).status).toBe(404);
+      expect((await observe(request, evidence, endpoints.rest, queryPath)).status).toBe(404);
       readOnly(evidence);
 
       evidence.phase = 'test-owned-repair';
       await restore();
       await seed(request, evidence);
-      expect((await full(request, evidence, queryPath)).config).toEqual(config);
-      expect((await full(request, evidence, reaction)).config).toEqual(reactionConfig);
+      expect((await full(request, evidence, queryPath)).entry).toEqual(creation);
+      expect((await full(request, evidence, reaction)).entry).toEqual(reactionCreation);
       evidence.phase = 'explicit-shared-retry';
       await connection(page).getByRole('button', { name: 'Retry connection', exact: true }).focus();
       await page.keyboard.press('Enter');

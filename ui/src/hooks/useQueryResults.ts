@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { instancePath } from "@/api/paths";
 import { subscribeQueryResults, type StreamPayload } from "@/api/query-results-stream";
 import type { QueryResultRow } from "@/api/types";
+import { getQueryResults } from "@/api/client";
 
 /**
  * Stable key for comparing rows (sorted JSON).
@@ -136,27 +137,65 @@ export function useQueryResults(
     setError(null);
     setStreaming(false);
 
-    const path = `/api/v1${instancePath(instanceId, "queries", queryId, "attach")}`;
-    return subscribeQueryResults(path, {
-      onSnapshot(data) {
-        const seen = new Map<string, number>();
-        const deduped: QueryResultRow[] = [];
-        for (const row of data) {
-          const key = stableKey(row);
-          if (!seen.has(key)) {
-            seen.set(key, deduped.length);
-            deduped.push(row);
-          }
+    const setSnapshot = (data: QueryResultRow[]) => {
+      const seen = new Map<string, number>();
+      const deduped: QueryResultRow[] = [];
+      for (const row of data) {
+        const key = stableKey(row);
+        if (!seen.has(key)) {
+          seen.set(key, deduped.length);
+          deduped.push(row);
         }
-        setResultState({ rows: deduped, index: seen });
+      }
+      setResultState({ rows: deduped, index: seen });
+    };
+
+    // When the query cannot be attached to, its current results are read
+    // every few seconds instead.
+    let streamed = false;
+    let polling: ReturnType<typeof setInterval> | null = null;
+    const poll = () => {
+      getQueryResults(queryId, instanceId).then(
+        (rows) => {
+          if (streamed) return;
+          setSnapshot(rows);
+          setLoading(false);
+          setError(null);
+        },
+        (failure) => {
+          if (streamed) return;
+          setLoading(false);
+          setError(failure instanceof Error ? failure.message : String(failure));
+        },
+      );
+    };
+
+    const path = `/api/v1${instancePath(instanceId, "queries", queryId, "attach")}`;
+    const unsubscribe = subscribeQueryResults(path, {
+      onSnapshot(data) {
+        streamed = true;
+        if (polling) clearInterval(polling);
+        polling = null;
+        setSnapshot(data);
       },
       onChange: applyStreamUpdate,
       onStatus(status) {
+        if (!streamed && status.error) {
+          if (!polling) {
+            poll();
+            polling = setInterval(poll, 2000);
+          }
+          return;
+        }
         setLoading(status.loading);
         setStreaming(status.streaming);
         setError(status.error);
       },
     });
+    return () => {
+      unsubscribe();
+      if (polling) clearInterval(polling);
+    };
   }, [queryId, instanceId, applyStreamUpdate]);
 
   return { results, loading, error, streaming };

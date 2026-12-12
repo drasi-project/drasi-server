@@ -34,81 +34,94 @@ GET {{baseUrl}}/api/versions
 GET {{baseUrl}}/api/v1/openapi.json
 
 ### ==========================================================================
+### The instance
+### ==========================================================================
+
+### The instance's graph definition
+GET {{baseUrl}}/api/v1/instances/getting-started-server/definition
+
+### Every component's status and the definition's revision
+GET {{baseUrl}}/api/v1/instances/getting-started-server/runtime
+
+### The definition's change history
+GET {{baseUrl}}/api/v1/instances/getting-started-server/changes
+
+### ==========================================================================
 ### Sources
 ### ==========================================================================
 
-### List all sources
-GET {{baseUrl}}/api/v1/sources
+### List the source entries
+GET {{baseUrl}}/api/v1/instances/getting-started-server/sources
 
-### Get my-postgres source status
-GET {{baseUrl}}/api/v1/sources/my-postgres
+### Get the postgres-messages source status
+GET {{baseUrl}}/api/v1/instances/getting-started-server/sources/postgres-messages/status
 
-### Stop the my-postgres source
-POST {{baseUrl}}/api/v1/sources/my-postgres/stop
+### Stop the postgres-messages source
+POST {{baseUrl}}/api/v1/instances/getting-started-server/sources/postgres-messages/stop
 
-### Start the my-postgres source
-POST {{baseUrl}}/api/v1/sources/my-postgres/start
+### Start the postgres-messages source
+POST {{baseUrl}}/api/v1/instances/getting-started-server/sources/postgres-messages/start
 
 ### ==========================================================================
 ### Continuous Queries
 ### ==========================================================================
 
-### List all queries
-GET {{baseUrl}}/api/v1/queries
+### List the query entries
+GET {{baseUrl}}/api/v1/instances/getting-started-server/queries
 
-### Get the all-messages query results
-GET {{baseUrl}}/api/v1/queries/all-messages/results
+### Get the hello-world-from query results
+GET {{baseUrl}}/api/v1/instances/getting-started-server/queries/hello-world-from/results
 
-### Create the hello-world-senders query
-POST {{baseUrl}}/api/v1/queries
+### Add the hello-world-senders query
+POST {{baseUrl}}/api/v1/instances/getting-started-server/queries
 Content-Type: application/json
 
 {
-    "id": "hello-world-senders",
-    "autoStart": true,
-    "inputs": ["my-postgres"],
-    "query": "MATCH (m:Message) WHERE m.Message = 'Hello World' RETURN m.MessageId AS Id, m.From AS Sender",
-    "queryLanguage": "Cypher"
+    "name": "hello-world-senders",
+    "kind": "drasi.query/indexed",
+    "inputs": ["postgres-messages"],
+    "config": {
+        "query": "MATCH (m:message) WHERE m.message = 'Hello World' RETURN m.messageid AS Id, m.from AS Sender"
+    }
 }
 
 ### Get the hello-world-senders query results
-GET {{baseUrl}}/api/v1/queries/hello-world-senders/results
+GET {{baseUrl}}/api/v1/instances/getting-started-server/queries/hello-world-senders/results
 
-### Get the message-counts query results
-GET {{baseUrl}}/api/v1/queries/message-counts/results
+### Get the message-count query results
+GET {{baseUrl}}/api/v1/instances/getting-started-server/queries/message-count/results
 
-### Get the inactive-senders query results
-GET {{baseUrl}}/api/v1/queries/inactive-senders/results
+### Get the inactive-people query status
+GET {{baseUrl}}/api/v1/instances/getting-started-server/queries/inactive-people/status
 
-### Get the messages-with-location query status
-GET {{baseUrl}}/api/v1/queries/messages-with-location
-
-### Get the messages-with-location query results
-GET {{baseUrl}}/api/v1/queries/messages-with-location/results
+### Get the inactive-people query results
+GET {{baseUrl}}/api/v1/instances/getting-started-server/queries/inactive-people/results
 
 ### ==========================================================================
 ### Reactions
 ### ==========================================================================
 
-### List all reactions
-GET {{baseUrl}}/api/v1/reactions
+### List the reaction entries
+GET {{baseUrl}}/api/v1/instances/getting-started-server/reactions
 
-### Get the log-reaction reaction status
-GET {{baseUrl}}/api/v1/reactions/log-reaction
+### Get the log-all-queries reaction status
+GET {{baseUrl}}/api/v1/instances/getting-started-server/reactions/log-all-queries/status
 
-### Delete the log-reaction reaction
-DELETE {{baseUrl}}/api/v1/reactions/log-reaction
-
-### Create the log-reaction reaction with multiple queries
-POST {{baseUrl}}/api/v1/reactions
-Content-Type: application/json  
+### Add a log reaction for the new query
+POST {{baseUrl}}/api/v1/instances/getting-started-server/reactions
+Content-Type: application/json
 
 {
-    "kind": "log",
-    "id": "log-reaction",
-    "queries": ["all-messages", "hello-world-senders"],
-    "autoStart": true
+    "name": "log-senders",
+    "kind": "drasi.standard/log",
+    "inputs": ["hello-world-senders"]
 }
 
-### Get the browser-stream reaction status
-GET {{baseUrl}}/api/v1/reactions/browser-stream
+### Remove the log-senders reaction
+DELETE {{baseUrl}}/api/v1/instances/getting-started-server/reactions/log-senders
+
+### Get the sse-stream reaction status
+GET {{baseUrl}}/api/v1/instances/getting-started-server/reactions/sse-stream/status
+
+### The current rows of one query, from the SSE reaction
+GET http://localhost:8081/snapshot/hello-world-from

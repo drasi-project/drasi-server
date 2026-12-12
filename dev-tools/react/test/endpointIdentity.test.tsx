@@ -79,7 +79,7 @@ describe('explicit endpoint identity', () => {
     for (const serverUrl of [first, second]) {
       const client = new DrasiClient({ ...options, serverUrl, fetch: fetcher, eventSourceFactory: factory.create });
       clients.push(client);
-      expect((await client.getQueryConfig('stocks')).id).toBe('stocks');
+      expect((await client.getQueryEntry('stocks')).name).toBe('stocks');
       expect(client.getServerUiUrl()).toBe(`${first}/ui?instance=${encodeURIComponent(refs.instanceId)}`);
     }
   });

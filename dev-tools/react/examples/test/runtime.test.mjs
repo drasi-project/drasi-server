@@ -69,18 +69,18 @@ async function webServer(t, dist, options = {}) {
 }
 
 const queryPath = query => `/api/v1/instances/cold-chain/queries/${query}`;
-const fullView = status => ({ success: true, data: { status } });
+const statusView = status => ({ success: true, data: { status } });
 const resultView = data => ({ success: true, data });
 
-test('readiness checks both full views before results, polling only startup states and incomplete snapshots', bounded, async t => {
+test('readiness checks both statuses before results, polling only startup states and incomplete snapshots', bounded, async t => {
   const requests = [];
   let round = -1;
-  const states = ['Added', 'Starting', 'Reconfiguring', 'Running', 'Running'];
+  const states = [undefined, 'Starting', 'Reconfiguring', 'Running', 'Running'];
   const upstream = await localServer(t, (request, response) => {
     requests.push(request.url);
-    if (request.url === `${queryPath('north-room')}?view=full`) round += 1;
-    const data = request.url.endsWith('?view=full')
-      ? fullView(request.url.includes('north-room') ? 'Running' : states[round])
+    if (request.url === `${queryPath('north-room')}/status`) round += 1;
+    const data = request.url.endsWith('/status')
+      ? statusView(request.url.includes('north-room') ? 'Running' : states[round])
       : resultView(round === 3 ? [] : [{ probeId: request.url.includes('north-room') ? 'north' : 'south' }]);
     response.setHeader('Content-Type', 'application/json');
     response.end(JSON.stringify(data));
@@ -90,7 +90,7 @@ test('readiness checks both full views before results, polling only startup stat
     assert(++checks <= 5, 'Readiness retried an unexpected response');
   });
   assert.deepEqual(requests, states.flatMap((_, index) => [
-    `${queryPath('north-room')}?view=full`, `${queryPath('south-room')}?view=full`,
+    `${queryPath('north-room')}/status`, `${queryPath('south-room')}/status`,
     ...(index < 3 ? [] : [`${queryPath('north-room')}/results`, `${queryPath('south-room')}/results`]),
   ]));
   assert.deepEqual(snapshots, {
@@ -100,8 +100,7 @@ test('readiness checks both full views before results, polling only startup stat
 });
 
 for (const [label, body] of [
-  ...['Stopped', 'Stopping', 'Error', 'Failed', 'Unknown', '', null].map(status => [String(status), fullView(status)]),
-  ['missing status', { success: true, data: {} }],
+  ...['Stopped', 'Stopping', 'Error', 'Failed', 'Unknown', '', null].map(status => [String(status), statusView(status)]),
   ['failed envelope', { success: false, data: { status: 'Running' } }],
   ['missing success', { data: { status: 'Running' } }],
   ['null envelope', null], ['null data', { success: true, data: null }],
@@ -111,13 +110,13 @@ for (const [label, body] of [
     const requests = [];
     const upstream = await localServer(t, (request, response) => {
       requests.push(request.url);
-      response.end(JSON.stringify(request.url.includes('north-room') ? fullView('Starting') : body));
+      response.end(JSON.stringify(request.url.includes('north-room') ? statusView('Starting') : body));
     });
     let checks = 0;
     await assert.rejects(waitForQueries(upstream.url, '/owned', () => {
       assert.equal(++checks, 1, 'Must not retry terminal or malformed responses');
     }), /south-room.*server\.log/);
-    assert.deepEqual(requests, [`${queryPath('north-room')}?view=full`, `${queryPath('south-room')}?view=full`]);
+    assert.deepEqual(requests, [`${queryPath('north-room')}/status`, `${queryPath('south-room')}/status`]);
   });
 }
 
@@ -138,7 +137,7 @@ test('readiness rejects malformed JSON and malformed result envelopes without re
   for (const raw of ['not json', 'null', '{"success":false,"data":[]}', '{"success":true,"data":{"length":1}}']) {
     let checks = 0;
     const upstream = await localServer(t, (request, response) => {
-      response.end(request.url.endsWith('?view=full') ? JSON.stringify(fullView('Running')) : raw);
+      response.end(request.url.endsWith('/status') ? JSON.stringify(statusView('Running')) : raw);
     });
     await assert.rejects(waitForQueries(upstream.url, '/owned', () => {
       assert.equal(++checks, 1, 'Must not retry malformed results');
@@ -158,13 +157,13 @@ for (const failure of [
       requests.push(url);
       assert(options.signal instanceof AbortSignal);
       if (requests.length === 2) throw failure;
-      return Response.json(url.endsWith('?view=full') ? fullView('Running') : resultView([{}]));
+      return Response.json(url.endsWith('/status') ? statusView('Running') : resultView([{}]));
     });
     await waitForQueries('http://127.0.0.1:12345', '/owned', () => { checks += 1; });
     assert.equal(checks, 2);
     assert.deepEqual(requests.map(url => new URL(url).pathname + new URL(url).search), [
       ...Array.from({ length: 2 }, () => [
-        `${queryPath('north-room')}?view=full`, `${queryPath('south-room')}?view=full`,
+        `${queryPath('north-room')}/status`, `${queryPath('south-room')}/status`,
       ]).flat(),
       `${queryPath('north-room')}/results`, `${queryPath('south-room')}/results`,
     ]);
@@ -190,7 +189,7 @@ test('readiness propagates other network errors, cancellation and owned-server e
 test('readiness retains its 60-second bound for perpetually starting resources', bounded, async t => {
   let now = 0;
   t.mock.method(Date, 'now', () => now);
-  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(fullView('Starting')));
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(statusView('Starting')));
   await assert.rejects(waitForQueries('http://127.0.0.1:12345', '/owned', () => { now += 30_000; }),
     /did not become ready in 60 seconds.*\/owned\/server\.log/);
   assert.equal(fetch.mock.callCount(), 4);
@@ -258,7 +257,7 @@ test('read proxy preserves actual upstream bytes, status, query strings and Acce
     response.writeHead(404, { 'Content-Type': 'application/json' }).end(body);
   });
   const web = await webServer(t, dist, { rest: upstream.url });
-  const path = '/api/v1/instances/cold-chain/queries/north-room?view=full';
+  const path = '/api/v1/instances/cold-chain/queries/north-room?exact=true';
   const response = await get(web.url + path, { headers: { Accept: 'application/json' } });
   assert.equal(response.status, 404);
   assert.equal(await response.text(), body);

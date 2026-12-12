@@ -5,7 +5,7 @@
 
 import { vi } from 'vitest';
 import type { DrasiClientOptions } from '../src/client/DrasiClient';
-import type { Component, ComponentStatus, QueryConfig } from '../src/client/types';
+import type { Component, ComponentEntry, ComponentStatus, QueryEntry } from '../src/client/types';
 
 export const refs: DrasiClientOptions = {
   serverUrl: 'https://drasi.invalid',
@@ -19,21 +19,23 @@ export const json = (data: unknown) => new Response(JSON.stringify({ success: tr
 export const failure = (status: number, code = 'INTERNAL_ERROR') =>
   new Response(JSON.stringify({ code, message: 'Sensitive server detail must not escape' }), { status });
 
-export function queryConfig(id: string, overrides: Partial<QueryConfig> = {}): QueryConfig {
+export function queryEntry(name: string, overrides: Partial<QueryEntry> = {}): QueryEntry {
   return {
-    id, query: 'MATCH (n) RETURN n', queryLanguage: 'Cypher', inputs: [],
-    autoStart: true, middleware: [], enableBootstrap: true,
-    outboxCapacity: 1000, bootstrapTimeoutSecs: 300,
+    name, kind: 'drasi.query/indexed', version: '1', inputs: [],
+    config: { query: 'MATCH (n) RETURN n' },
     ...overrides,
   };
 }
 
-export function component<T>(
-  kind: 'queries' | 'reactions', id: string, config: T,
-  status: ComponentStatus = 'Running', instanceId = refs.instanceId,
+export function componentStatus(name: string, ...state: [ComponentStatus?]) {
+  const status = state.length ? state[0] : 'Running';
+  return { name, id: `${name}-uuid`, ...(status === undefined ? {} : { status }) };
+}
+
+export function component<T extends ComponentEntry>(
+  entry: T, status: ComponentStatus = 'Running',
 ): Component<T> {
-  const self = `/api/v1/instances/${encodeURIComponent(instanceId)}/${kind}/${encodeURIComponent(id)}`;
-  return { id, status, config, links: { self, full: `${self}?view=full` } };
+  return { name: entry.name, id: `${entry.name}-uuid`, status, entry };
 }
 
 export function deferred<T>() {
@@ -43,12 +45,12 @@ export function deferred<T>() {
 }
 
 export class ReadServer {
-  queryStatus: ComponentStatus = 'Running';
+  queryStatus: ComponentStatus | undefined = 'Running';
   reactionStatus: ComponentStatus = 'Running';
   missing: 'query' | 'reaction' | 'instance' | null = null;
-  reaction = {
-    id: 'stream', kind: 'sse', queries: ['stocks'], host: '0.0.0.0',
-    port: 9999, ssePath: '/internal', heartbeatIntervalMs: 15000,
+  reaction: { name: string; kind: string; version?: string; inputs?: unknown[]; config?: Record<string, unknown> } = {
+    name: 'stream', kind: 'drasi.network/sse-reaction', version: '1', inputs: ['stocks'],
+    config: { host: '127.0.0.1', port: 9999, ssePath: '/internal' },
   };
   snapshot = () => Promise.resolve(json([{ id: 'A', value: '10', price: 10 }]));
   fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -57,15 +59,15 @@ export class ReadServer {
     const prefix = `/api/v1/instances/${encodeURIComponent(refs.instanceId)}/`;
     if (!url.pathname.startsWith(prefix)) throw new Error(`Unscoped request: ${url}`);
     if (this.missing === 'instance') return failure(404, 'INSTANCE_NOT_FOUND');
-    if (url.pathname.includes('/queries/')) {
+    const [collection, name, suffix] = url.pathname.slice(prefix.length).split('/').map(decodeURIComponent);
+    if (collection === 'queries') {
       if (this.missing === 'query') return failure(404, 'QUERY_NOT_FOUND');
-      if (url.pathname.endsWith('/results')) return this.snapshot();
-      const id = decodeURIComponent(url.pathname.split('/').pop()!);
-      return json(component('queries', id, queryConfig(id), this.queryStatus));
+      if (suffix === 'results') return this.snapshot();
+      return json(suffix === 'status' ? componentStatus(name, this.queryStatus) : queryEntry(name));
     }
-    if (url.pathname.endsWith('/reactions/stream')) {
-      return this.missing === 'reaction' ? failure(404, 'REACTION_NOT_FOUND')
-        : json(component('reactions', 'stream', this.reaction, this.reactionStatus));
+    if (collection === 'reactions' && name === 'stream') {
+      if (this.missing === 'reaction') return failure(404, 'REACTION_NOT_FOUND');
+      return json(suffix === 'status' ? componentStatus(name, this.reactionStatus) : this.reaction);
     }
     throw new Error(`Unexpected request: ${url}`);
   });

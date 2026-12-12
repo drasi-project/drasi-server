@@ -68,7 +68,7 @@ it('exposes the full query state to loading, empty and retained-data slots throu
 
 it('keeps errors typed and query-local retry isolated from another real table subscription', async () => {
   const server = new ReadServer();
-  server.reaction.queries = ['stocks', 'other'];
+  server.reaction.inputs = ['stocks', 'other'];
   server.snapshot = async () => json([{ id: 'a', value: 42 }]);
   const stream = fakeEventSourceFactory();
   const errorSlot = vi.fn<NonNullable<QueryTableProps<Reading>['renderError']>>(

@@ -31,7 +31,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
   const schemaProvider = new SchemaProvider(registry, diagnosticProvider);
   await schemaProvider.activate(context);
-  const yamlGenerator = new ComponentYamlGenerator(schemaProvider);
+  const yamlGenerator = new ComponentYamlGenerator(schemaProvider, registry);
 
   context.subscriptions.push(
     vscode.commands.registerCommand('drasi.schema.refresh', async () => {
@@ -59,7 +59,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('drasi.yaml.createSource', () => yamlGenerator.createSourceYaml()),
-    vscode.commands.registerCommand('drasi.yaml.createQuery', () => yamlGenerator.createQueryYaml()),
+    vscode.commands.registerCommand('drasi.yaml.createTransformer', () => yamlGenerator.createTransformerYaml()),
     vscode.commands.registerCommand('drasi.yaml.createReaction', () => yamlGenerator.createReactionYaml())
   );
 

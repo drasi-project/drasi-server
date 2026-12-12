@@ -59,7 +59,11 @@ cd scripts
 This builds and starts Drasi Server with the webhook configuration. The server will:
 - Listen for API requests on port **8080**
 - Listen for GitHub webhooks on port **9000** at `/github/events`
-- Stream SSE events on port **8081** at `/events`
+- Stream SSE events on port **8081** at `/events`, on `127.0.0.1` (the SSE
+  plugin refuses an unauthenticated listener on any other address; set
+  `authToken` or `allowUnauthenticated: true` to change `SSE_HOST`). Each event
+  is a frame `{output: {alias, component, port}, sequence, publishedAt, changes}`
+  whose `alias` names the query
 
 ### 2. Simulate GitHub Events
 
@@ -298,20 +302,26 @@ Example mapping for star events:
 Forward processed events to another service (e.g., Slack, Discord):
 
 ```yaml
-reactions:
-  - kind: http
-    id: slack-notifications
-    queries:
-      - open-pull-requests
-    autoStart: true
-    baseUrl: "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
-    routes:
-      open-pull-requests:
-        added:
-          url: ""
-          method: POST
-          body: '{"text": "New PR #{{after.PRNumber}}: {{after.Title}} by {{after.Author}}"}'
+      reactions:
+        slack-notifications:
+          kind: drasi.network/http-reaction
+          inputs: [open-pull-requests]
+          config:
+            baseUrl: ${env:SLACK_WEBHOOK_URL}
+            outputTemplates:
+              routes:
+                open-pull-requests:
+                  added:
+                    method: POST
+                    url: ""
+                    headers:
+                      Content-Type: application/json
+                    template: '{"text": "New PR #{{after.PRNumber}}: {{after.Title}} by {{after.Author}}"}'
 ```
+
+Add it to the instance's `definition` in `server-config.yaml`, or to the running
+instance with `POST /api/v1/instances/{instanceId}/reactions` and the same entry
+as JSON plus its `name`. The webhook URL is a secret: keep it in the environment.
 
 ## Troubleshooting
 

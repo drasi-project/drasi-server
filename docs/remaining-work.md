@@ -37,59 +37,58 @@ DrasiLib's definition checks.
 
 <a id="sw-42"></a>
 
-### Clients and tests still on the previous component API (SW-42)
+### Clients and tests after the move to definitions (SW-42)
 
-**Issue.** The component endpoints now take and return one format, a
-component's definition entry with its `name`, under one collection per
-component type (`sources`, `queries`, `transformers`, `reactions`,
-`bootstrap-providers`, `services`); status moved to `{name}/status` and
-`GET /instances/{id}/runtime`. The clients below still use the previous
-bodies (`id`, short kinds such as `log`, configuration flattened beside
-`kind`, `?view=full` with `status`, `config` and `links`) and routes this
-Server no longer has. None of them is a mechanical update: each maps legacy
-kinds and settings onto plugin kinds and `config` schemas, which only a
-person or the plugins' schemas can do.
+**Issue.** The component endpoints take and return one format, a component's
+definition entry with its `name`, under one collection per component type;
+status is at `{name}/status` and `GET /instances/{id}/runtime`. The clients
+now use it: the Web UI (`ui/`), the VS Code extension
+(`dev-tools/vscode/drasi-server`), the React client (`dev-tools/react`), the
+SSE examples (`examples/native-sse-client`, `examples/sse-cli`), the Trading
+and Playground apps, the Getting Started and GitHub webhooks viewers and the
+example READMEs. `GET /plugins/kinds` reports each kind's `role`. What is left:
 
-- **Web UI (`ui/`).** `src/api/client.ts` lists with `?view=full` per
-  component and creates with `CreateSourceRequest`/`CreateQueryRequest`/
-  `CreateReactionRequest`; `src/api/types.ts` normalizes those shapes. Needs:
-  read `GET /{collection}` entries and status from `/runtime`; send
-  `{name, kind, config, inputs, ...}` to `POST`/`PUT`/`PATCH`; build forms
-  from `GET /plugins/kinds/{kind}/schema` (`usePluginSchema.ts` still calls
-  `kinds/{category}/{kind}/schema`); drop the computation inspection
-  (`/computation`) and the solutions catalog (`/catalog/solutions`,
-  `/solutions`). `SourcePushPanel.tsx` works with the restored `push` route
-  once its body is a `drasi.network/http-source` event.
-- **VS Code extension (`dev-tools/vscode/drasi-server`).**
-  `drasi-client.ts` reads `?view=full` `config` and applies resource files
-  with `id` through `PUT /sources/{id}`, `POST /queries` and
-  `PUT /reactions/{id}`. Needs: read and write entries by `name` (`PUT
-  /{collection}/{name}`), read status from `/{name}/status`, and build the
-  YAML schema (`schema-provider.ts`) from
-  `GET /instances/{id}/definition/schema` instead of the OpenAPI
-  `SourceConfig`/`QueryConfig`/`ReactionConfig` DTOs, which no longer exist.
-  Its observability, results and attach routes are unchanged.
-- **React client (`dev-tools/react`).** `DrasiClient.ts` reads
-  `queries/{id}?view=full` and `reactions/{id}?view=full`, and
-  `resources.ts` (`readComponent`, `isQueryConfig`) validates the legacy
-  query and SSE reaction configuration and `links.full`. Needs: read the
-  entries (`config.query`, `inputs`; the `drasi.network/sse-reaction`
-  entry's `config` for its endpoint) and `{name}/status`. `results` and
-  `attach` are unchanged; the `/snapshot/:producer` mode reads an SSE
-  reaction's own endpoint and is unaffected.
-- **SSE client example (`examples/native-sse-client`).** Reads
-  `/instances/{id}/computation`, which is removed. Needs: read the SSE
-  reaction's entry from `GET /reactions/{name}`.
-- **Trading app (`examples/trading/app`).** `ensureTradingResources.ts`
-  posts `public/native-computation.json` to `/computation` and creates the
-  SSE reaction through the previous reaction body. Needs: create its queries
-  with `POST /queries` (or one `PUT /definition?mode=merge` of the corpus
-  seed's transformers) and its reaction with `POST /reactions`, regenerate
-  the query bundle as definition entries, and read status from `/runtime`.
-- **Playground app (`examples/playground/app`).** `DrasiClient.ts` uses the
-  previous bodies and `?view=full` for sources, queries and reactions, and
-  the restored `push` route. Needs the same body and status changes as the
-  Web UI.
+- **Query results stream.** `GET /queries/{name}/attach` answers 500 `no
+  configured result outlet` for a query transformer. The Web UI polls
+  `GET /queries/{name}/results` instead; clients that need a stream use an
+  SSE reaction and its `/snapshot/{alias}` route.
+- **Configuration references in the definition schema.** A kind's `config`
+  schema in `GET /definition/schema` does not admit `${...}` references
+  where specification 3.10 allows them. The VS Code extension and the Web UI
+  relax it locally.
+- **OpenAPI.** The document still names schemas it does not define
+  (`ConfigValue`, `PluginDependency`, `TrustedIdentity`,
+  `crate.api.v1.handlers.ComponentRuntimeStatus`,
+  `crate.telemetry.MetricsConfig`, `super.telemetry.TelemetryConfig`).
+- **SSE reactions in example configurations.** The SSE plugin refuses an
+  unauthenticated listener on any address but loopback.
+  `examples/configs/03-reactions/sse-browser-streaming.yaml`,
+  `05-advanced-features/read-only-deployment.yaml` and
+  `06-real-world-scenarios/{absence-of-change,real-time-dashboard,iot-sensor-alerts}.yaml`
+  set `host: 0.0.0.0` without `authToken` or `allowUnauthenticated`, so their
+  reactions fail to start.
+- **Scripts on the removed configuration generator.**
+  `examples/postgres/qualify.py`, `examples/getting-started/scripts/run-end-to-end.sh`,
+  `examples/mysql` and `examples/postgres/README.md`'s generation section
+  still call `native-postgres` (see [SW-41](#sw-41)).
+  `examples/postgres/qualify-trading.py` no longer does.
+- **GPU cluster lab.** `examples/gpu-cluster-lab` embeds Server with its own
+  native graph (sinks, `/computation` inspection); its graph needs to become
+  a definition before its checks can move.
+- **Trading live test.** See [SW-40](#sw-40).
+- **Tests.** Restored over definitions: persisted instances
+  (`src/server/persistence_tests.rs`: a store seeds once and wins on restart,
+  a store without its key fails closed, no write-back without
+  `persistConfig`, written-back definitions keep `${env:...}` references)
+  and Prometheus serving (`tests/observability_prometheus_test.rs`: shared
+  custom path, scrape-only listener). Not restored: the solution suites (the
+  feature is gone), the logging-ownership, OTLP export and tracing suites
+  (`tests/observability_{compatibility,runtime,tracing}.rs`,
+  `observability_metrics.rs`' OTLP and build-rollback cases,
+  `src/server/metrics_tests.rs`), which built their instances from native
+  components and need fixtures rebuilt over definitions, and the
+  `persist_index`/state-store suites, whose settings are now each
+  component's `storage`.
 
 Removing a component whose recovery state is kept in a durable store
 (`storage` naming a durable store) is refused by DrasiLib while the instance
@@ -112,12 +111,11 @@ previous bodies (their configuration files are definitions).
 ## Persisted instances
 
 An instance with a `configurationStore` block is persisted. On first start it
-seeds the store from the YAML `sources`, `queries` and `reactions`. After that
-the store is authoritative, REST changes are desired-state writes, and YAML is
-written back after each durable change. The implementation is in
-`src/managed_configuration.rs`, `src/ordinary_resolver.rs`,
-`src/api/shared/managed_components.rs` and `src/persistence.rs`. Tests are in
-`tests/persisted_instance_test.rs`.
+seeds the store from the instance's definition. After that the store is
+authoritative, REST changes are journaled definition changes, and with
+`persistConfig` the definition is written back after each durable change. The implementation is in
+`src/managed_configuration.rs` and `src/persistence.rs`. Tests are in
+`src/server/persistence_tests.rs`.
 
 <a id="sw-01"></a>
 
@@ -858,9 +856,9 @@ component-ID changes, and cannot pass against the current Server:
   `/sources/price-feed/events`. The native HTTP source's route takes the
   source's UUID and answers 400.
 - `trading.live.spec.ts:135-140` expects 11 `POST …/queries` requests. The app
-  installs its components in one `POST …/computation/components`
-  (`app/src/drasi/ensureTradingResources.ts:242`) and never creates queries
-  that way (`:267`).
+  adds its queries and SSE reaction in one
+  `PUT …/definition?mode=merge&expectedRevision=N`
+  (`app/src/drasi/ensureTradingResources.ts`).
 - `run.ts:58` requires the `docker` CLI, and `run.ts:65-71` runs
   `test/live/source_provenance.py`, which rejects path dependencies
   (`:29-34`). `test/live/runtime-pins.json` pins Server 0.2.1 and SDK 0.10.0.
@@ -870,9 +868,10 @@ component-ID changes, and cannot pass against the current Server:
 The spec's name-based REST reads still work, because Server resolves names in
 REST paths.
 
-**Work:** rebuild `run.ts` on the native path that
-`examples/postgres/qualify-trading.py` uses: an empty instance, local native
-plugins, `native-postgres settings` and the app's setup step. Look up the price
-source's UUID by name before posting, and replace the query-request assertion
-with the computation-components request. Keep the provisioning, CRUD, live and
+**Work:** rebuild `run.ts` on the path that
+`examples/postgres/qualify-trading.py` uses: the instance from
+`server/trading-sources-only.yaml`, local plugins and the app's setup step.
+Push prices through `POST …/sources/price-feed/push` (or look up the source's
+UUID from `…/sources/price-feed/status`), and replace the query-request
+assertion with the definition merge. Keep the provisioning, CRUD, live and
 reconnect coverage that [SW-23](#sw-23) preserves.

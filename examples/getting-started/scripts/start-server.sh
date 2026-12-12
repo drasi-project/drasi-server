@@ -14,7 +14,7 @@
 # limitations under the License.
 
 # Start Server Script
-# Starts the matched local native Server/plugin build without resetting data.
+# Starts the matched local Server/plugin build without resetting data.
 
 set -euo pipefail
 
@@ -26,7 +26,6 @@ CONFIG_FILE="$EXAMPLE_DIR/server-config.yaml"
 TARGET_DIR="${CARGO_TARGET_DIR:-$SERVER_ROOT/target}"
 PROFILE="${PROFILE:-debug}"
 SERVER_BIN="${SERVER_BIN:-$TARGET_DIR/$PROFILE/drasi-server}"
-GENERATOR_BIN="${GENERATOR_BIN:-$TARGET_DIR/$PROFILE/examples/native-postgres}"
 LOCAL_PLUGINS_DIR="${LOCAL_PLUGINS_DIR:-$TARGET_DIR/$PROFILE}"
 
 echo "=== Drasi Server Getting Started ==="
@@ -38,23 +37,28 @@ if [ ! -f "$CONFIG_FILE" ]; then
     exit 1
 fi
 
-for binary in "$SERVER_BIN" "$GENERATOR_BIN"; do
-    if [ ! -x "$binary" ]; then
-        echo "Build the matching Server, native-postgres example and native libraries first; see examples/postgres/README.md." >&2
-        exit 1
-    fi
-done
+if [ ! -x "$SERVER_BIN" ]; then
+    echo "Build the matching Server and plugin libraries first; see examples/postgres/README.md." >&2
+    exit 1
+fi
 : "${POSTGRES_PASSWORD:?Export the configured drasi_user password before starting}"
-POSTGRES_ENVIRONMENT="$("$GENERATOR_BIN" settings \
-    "$SERVER_ROOT/examples/postgres/recipes/getting-started-server.yaml" postgres-messages)"
-eval "$POSTGRES_ENVIRONMENT"
+# The source's connection settings (server-config.yaml), from the example's
+# PostgreSQL settings and the defaults of ../postgres/recipes/getting-started-server.yaml.
+export DRASI_PG_POSTGRES_MESSAGES_HOST="${DRASI_PG_POSTGRES_MESSAGES_HOST:-${POSTGRES_HOST:-localhost}}"
+export DRASI_PG_POSTGRES_MESSAGES_PORT="${DRASI_PG_POSTGRES_MESSAGES_PORT:-${POSTGRES_PORT:-5432}}"
+export DRASI_PG_POSTGRES_MESSAGES_DATABASE="${DRASI_PG_POSTGRES_MESSAGES_DATABASE:-${POSTGRES_DATABASE:-getting_started}}"
+export DRASI_PG_POSTGRES_MESSAGES_USER="${DRASI_PG_POSTGRES_MESSAGES_USER:-${POSTGRES_USER:-drasi_user}}"
+export DRASI_PG_POSTGRES_MESSAGES_PASSWORD="${DRASI_PG_POSTGRES_MESSAGES_PASSWORD:-$POSTGRES_PASSWORD}"
+export DRASI_PG_POSTGRES_MESSAGES_SSL_MODE="${DRASI_PG_POSTGRES_MESSAGES_SSL_MODE:-prefer}"
+export DRASI_PG_POSTGRES_MESSAGES_PUBLICATION="${DRASI_PG_POSTGRES_MESSAGES_PUBLICATION:-drasi_getting_started_pub}"
+export DRASI_PG_POSTGRES_MESSAGES_SLOT_NAME="${DRASI_PG_POSTGRES_MESSAGES_SLOT_NAME:-drasi_getting_started_slot}"
 
 echo
 echo "Starting Drasi Server..."
 echo "  Config: $CONFIG_FILE"
 echo "  API: http://localhost:8080"
 echo "  SSE: http://localhost:8081/events"
-echo "  Swagger UI: http://localhost:8080/swagger-ui/"
+echo "  Swagger UI: http://localhost:8080/api/v1/docs/"
 echo
 echo "Press Ctrl+C to stop the server"
 echo "=============================================="

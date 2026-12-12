@@ -14,16 +14,28 @@
 
 // Drasi Server Resource Types
 
-export type SourceStatus = 'Stopped' | 'Starting' | 'Running' | 'Stopping' | 'Failed';
-export type QueryStatus = 'Stopped' | 'Starting' | 'Running' | 'Stopping' | 'Failed';
-export type ReactionStatus = 'Stopped' | 'Starting' | 'Running' | 'Stopping' | 'Failed';
+export type ComponentStatus =
+  | 'Starting' | 'Running' | 'Stopping' | 'Stopped'
+  | 'Error' | 'Reconfiguring' | 'Added' | 'Removed';
 
+/** A source as the playground shows it: its definition entry and its status. */
 export interface Source {
   id: string;
-  source_type: 'http' | 'mock' | 'application' | 'postgres' | 'grpc';
-  auto_start: boolean;
-  status?: SourceStatus;
-  [key: string]: any; // Allow additional source-specific properties
+  kind: string;
+  /** The entry's `autoStart`; absent means the instance's default. */
+  auto_start?: boolean;
+  config: Record<string, any>;
+  /** Absent while the instance has not built the source yet. */
+  status?: ComponentStatus;
+  error_message?: string;
+}
+
+/** The settings of a new source entry. */
+export interface NewSource {
+  id: string;
+  kind: string;
+  autoStart?: boolean;
+  config: Record<string, any>;
 }
 
 export interface Join {
@@ -34,44 +46,52 @@ export interface Join {
   }>;
 }
 
+/** A query (a `drasi.query/indexed` transformer) as the playground shows it. */
 export interface Query {
   id: string;
   query: string;
   inputs: string[];
   joins?: Join[];
-  auto_start: boolean;
-  status?: QueryStatus;
+  auto_start?: boolean;
+  status?: ComponentStatus;
+  error_message?: string;
 }
 
 export interface Reaction {
   id: string;
-  reaction_type: 'sse' | 'http' | 'grpc' | 'log' | 'application';
-  queries: string[];
-  auto_start: boolean;
-  status?: ReactionStatus;
-  [key: string]: any; // Allow additional reaction-specific properties
+  kind: string;
+  inputs: string[];
+  auto_start?: boolean;
+  config: Record<string, any>;
+  status?: ComponentStatus;
+  error_message?: string;
 }
 
+/**
+ * One change to a query's rows. `key` is the row's canonical element identity;
+ * an `UPDATE` with `removed` is a patch: `after` holds only the changed
+ * properties and `removed` the properties it deletes.
+ */
+export interface ResultChange {
+  type: 'ADD' | 'UPDATE' | 'DELETE';
+  key: string;
+  data?: Record<string, any>;
+  before?: Record<string, any>;
+  after?: Record<string, any>;
+  removed?: string[];
+}
+
+/** A frame of changes to one query's rows, or (`snapshot`) all its current rows. */
 export interface QueryResult {
   query_id: string;
   sequence?: number;
-  timestamp?: string;
-  results: Array<{
-    type: 'ADD' | 'UPDATE' | 'DELETE';
-    data?: Record<string, any>;      // For ADD and DELETE
-    before?: Record<string, any>;    // For UPDATE
-    after?: Record<string, any>;     // For UPDATE
-  }>;
+  /** The reaction's publication time, in milliseconds. */
+  timestamp?: number;
+  snapshot?: boolean;
+  results: ResultChange[];
 }
 
 // UI Form Types
-
-export interface CreateSourceForm {
-  id: string;
-  source_type: 'http' | 'mock' | 'application';
-  auto_start: boolean;
-  properties?: Record<string, any>;
-}
 
 export interface CreateQueryForm {
   id: string;
@@ -83,22 +103,6 @@ export interface CreateQueryForm {
 
 export interface EditDataForm {
   [key: string]: any;
-}
-
-// SSE Event Types
-
-export interface QueryResultEvent {
-  query_id: string;
-  sequence: number;
-  timestamp: string;
-  results: Array<{
-    data: Record<string, any>;
-  }>;
-}
-
-export interface ChangeEvent {
-  type: 'insert' | 'update' | 'delete';
-  data: Record<string, any>;
 }
 
 // Data Injection Types

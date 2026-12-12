@@ -139,8 +139,9 @@ The playground uses the same proven architecture as the trading example:
 - **Code Editor**: Monaco Editor for Cypher queries
 - **Data Tables**: TanStack React Table
 - **Backend**: Drasi Server REST API (port 8380)
-- **Real-time Updates**: SSE reaction (port 8381)
-- **Dynamic Resources**: All queries and reactions created via API
+- **Real-time Updates**: one SSE reaction per query (`sse-<query>`, ports from 8381)
+- **Dynamic Resources**: All sources, queries and reactions are entries the app
+  adds to the instance's graph definition through the API
 
 ### Data Flow
 
@@ -153,7 +154,7 @@ Drasi Server Core
     ↓
 Continuous Queries (Cypher)
     ↓
-SSE Reaction (port 8381)
+SSE Reaction per query (ports from 8381)
     ↓
 Web UI Updates (Real-time)
 ```
@@ -163,17 +164,30 @@ Web UI Updates (Real-time)
 The playground interacts with Drasi Server through these endpoints:
 
 - `GET /health` - Health check
-- `GET /api/versions` - List available API versions
-- `GET /api/v1/instances/playground-server/sources` - List all sources
-- `POST /api/v1/instances/playground-server/sources` - Create a new source
-- `DELETE /api/v1/instances/playground-server/sources/{id}` - Delete a source
-- `POST /sources/{id}/events` - Inject data into source (direct to HTTP source port)
-- `GET /api/v1/instances/playground-server/queries` - List all queries
-- `POST /api/v1/instances/playground-server/queries` - Create a new query
-- `DELETE /api/v1/instances/playground-server/queries/{id}` - Delete a query
-- `GET /api/v1/instances/playground-server/queries/{id}/results` - Get query results
-- `GET /api/v1/instances/playground-server/reactions` - List all reactions
-- `POST /api/v1/instances/playground-server/reactions` - Create a new reaction
+- `GET /api/v1/instances/playground-server/runtime` - Every component's status
+- `GET /api/v1/instances/playground-server/sources` - List the source entries
+- `POST /api/v1/instances/playground-server/sources` - Add a source entry
+  (`{name, kind: "drasi.network/http-source", config: {...}}`)
+- `DELETE /api/v1/instances/playground-server/sources/{name}` - Remove a source
+- `POST /api/v1/instances/playground-server/sources/{name}/push` - Inject data
+  (Server forwards it to the HTTP source)
+- `GET /api/v1/instances/playground-server/queries` - List the query entries
+- `POST /api/v1/instances/playground-server/queries` - Add a query
+  (`{name, kind: "drasi.query/indexed", inputs: [...], config: {query}}`)
+- `DELETE /api/v1/instances/playground-server/queries/{name}` - Remove a query
+- `POST /api/v1/instances/playground-server/reactions` - Add a query's SSE reaction
+  (`{name: "sse-<query>", kind: "drasi.network/sse-reaction", inputs: [query],
+  config: {host: "127.0.0.1", port, ssePath: "/events", heartbeatIntervalMs, corsAllowedOrigins}}`)
+- `DELETE /api/v1/instances/playground-server/reactions/{name}` - Remove a reaction
+  (the app removes a query's reaction before the query, because the reaction reads it)
+
+Each SSE reaction listens on `127.0.0.1` (the SSE plugin refuses an
+unauthenticated listener on any other address) and allows the page's origin.
+Its stream sends standard graph changes naming the query
+(`{output: {alias, component, port}, sequence, publishedAt, changes}`), and
+`GET /snapshot/{query}` on the same port returns the query's current rows as
+`ADD` changes. The app keeps rows by each change's canonical identity and
+re-reads the snapshot after a stream reconnects.
 
 ## Troubleshooting
 

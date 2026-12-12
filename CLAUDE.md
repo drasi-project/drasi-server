@@ -109,8 +109,9 @@ ComputationGraph owns dataflow and readiness. Existing source/reaction plugin
 interfaces remain adapters, including their channel and subscription contracts.
 The server must use DrasiLib's public graph-backed APIs, not construct a shadow
 runtime graph or call removed managers.
-Use the runtime and computation inspection APIs for graph observability. A graph
-does not synthesize a `__component_graph__` entry in the ordinary source catalog.
+Use the instance's `/runtime`, `/definition`, `/changes` and per-component
+`/status` APIs for graph observability. A graph does not synthesize a
+`__component_graph__` entry in the ordinary source catalog.
 
 ## Configuration
 

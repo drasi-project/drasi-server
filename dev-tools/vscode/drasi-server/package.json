@@ -143,7 +143,25 @@
       },
       {
         "command": "drasi.resource.viewConfig",
-        "title": "View Config (YAML)"
+        "title": "View Definition Entry (YAML)"
+      },
+      {
+        "command": "drasi.definition.preview",
+        "title": "Preview Definition Change"
+      },
+      {
+        "command": "drasi.definition.apply",
+        "title": "Apply Definition"
+      },
+      {
+        "command": "drasi.definition.export",
+        "category": "Drasi Server",
+        "title": "Export Instance Definition (YAML)"
+      },
+      {
+        "command": "drasi.changes.view",
+        "category": "Drasi Server",
+        "title": "Show Configuration Changes"
       },
         {
           "command": "drasi.schema.refresh",
@@ -161,9 +179,9 @@
           "title": "Create Source YAML"
         },
         {
-          "command": "drasi.yaml.createQuery",
+          "command": "drasi.yaml.createTransformer",
           "category": "Drasi Server",
-          "title": "Create Query YAML"
+          "title": "Create Transformer YAML"
         },
         {
           "command": "drasi.yaml.createReaction",
@@ -208,7 +226,7 @@
       "view/item/context": [
         {
           "command": "workspace.resource.apply",
-          "when": "view == workspace && (viewItem == workspace.queryNode || viewItem == workspace.sourceNode || viewItem == workspace.reactionNode)",
+          "when": "view == workspace && viewItem == workspace.componentNode",
           "group": "inline"
         },
         {
@@ -300,6 +318,16 @@
           "command": "drasi.instance.use",
           "when": "view == drasi && viewItem == drasi.instanceNode",
           "group": "inline"
+        },
+        {
+          "command": "drasi.definition.export",
+          "when": "view == drasi && viewItem == drasi.instanceNode",
+          "group": "navigation"
+        },
+        {
+          "command": "drasi.changes.view",
+          "when": "view == drasi && viewItem == drasi.instanceNode",
+          "group": "navigation"
         }
       ],
       "editor/context": [
@@ -309,7 +337,7 @@
           "group": "navigation@2"
         },
         {
-          "command": "drasi.yaml.createQuery",
+          "command": "drasi.yaml.createTransformer",
           "when": "resourceLangId == yaml",
           "group": "navigation@2"
         },
@@ -326,7 +354,7 @@
           "group": "navigation"
         },
         {
-          "command": "drasi.yaml.createQuery",
+          "command": "drasi.yaml.createTransformer",
           "when": "resourceLangId == yaml",
           "group": "navigation"
         },
@@ -354,7 +382,7 @@
           "when": "resourceLangId == yaml"
         },
         {
-          "command": "drasi.yaml.createQuery",
+          "command": "drasi.yaml.createTransformer",
           "when": "resourceLangId == yaml"
         },
         {
@@ -364,6 +392,18 @@
         {
           "command": "drasi.server.configureBinary",
           "when": "true"
+        },
+        {
+          "command": "drasi.definition.preview",
+          "when": "false"
+        },
+        {
+          "command": "drasi.definition.apply",
+          "when": "false"
+        },
+        {
+          "command": "editor.resource.apply",
+          "when": "false"
         }
       ]
     },

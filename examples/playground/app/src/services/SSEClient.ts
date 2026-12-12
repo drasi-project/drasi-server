@@ -12,196 +12,148 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { QueryResult, ConnectionStatus } from '@/types';
+import { QueryResult, ConnectionStatus, ResultChange } from '@/types';
+
+/** Unambiguous key for a canonical element identity. */
+export function identityKey(identity: { namespace: string; id: string }): string {
+  return `${identity.namespace.length}:${identity.namespace}${identity.id}`;
+}
+
+/** One graph change of an SSE reaction frame or snapshot, as a playground row change. */
+export function toResultChange(change: any): ResultChange {
+  const identity = change?.identity;
+  if (!identity || typeof identity.namespace !== 'string' || typeof identity.id !== 'string') {
+    throw new Error('Graph change without a canonical identity');
+  }
+  const key = identityKey(identity);
+  switch (change.operation) {
+    case 'ADD':
+      return { type: 'ADD', key, data: change.after };
+    case 'REPLACE':
+      return { type: 'UPDATE', key, before: change.before, after: change.after };
+    case 'PATCH':
+      return { type: 'UPDATE', key, before: change.before, after: change.after, removed: change.removedProperties ?? [] };
+    case 'DELETE':
+      return { type: 'DELETE', key, before: change.before };
+    default:
+      throw new Error(`Unknown graph change operation ${change.operation}`);
+  }
+}
+
+interface Stream {
+  endpoint: string;
+  source: EventSource | null;
+  connected: boolean;
+  attempts: number;
+  timer?: ReturnType<typeof setTimeout>;
+}
 
 /**
- * SSE Client for consuming Drasi Server's SSE reaction stream
+ * Consumes the playground's SSE reactions: one stream per query. Each frame is
+ * `{output: {alias, component, port}, sequence, publishedAt, changes}`, where
+ * `alias` is the query's name. After a stream reconnects, the query's rows are
+ * re-read from its reaction's snapshot, because the stream does not replay.
  */
 export class DrasiSSEClient {
-  private eventSource: EventSource | null = null;
+  private streams: Map<string, Stream> = new Map();
   private subscribers: Map<string, Set<(result: QueryResult) => void>> = new Map();
   private connectionStatus: ConnectionStatus = { connected: false };
   private statusListeners: Set<(status: ConnectionStatus) => void> = new Set();
-  private reconnectAttempts = 0;
   private maxReconnectAttempts = 10;
-  private reconnectDelay = 1000; // Start with 1 second
-  private sseEndpoint: string | null = null;
-  private queryCache: Map<string, QueryResult> = new Map();
+  private reconnectDelay = 1000;
 
-  /**
-   * Connect to the SSE stream
-   */
-  async connect(queryIds: string[], sseEndpoint: string, initialResults?: Record<string, any[]>): Promise<void> {
-    return new Promise((resolve, reject) => {
+  private readonly snapshot: (queryId: string) => Promise<QueryResult>;
+
+  constructor(snapshot: (queryId: string) => Promise<QueryResult>) {
+    this.snapshot = snapshot;
+  }
+
+  /** Open the stream of one query's reaction. */
+  connect(queryId: string, endpoint: string): Promise<void> {
+    this.close(queryId);
+    const stream: Stream = { endpoint, source: null, connected: false, attempts: 0 };
+    this.streams.set(queryId, stream);
+    return new Promise((resolve, reject) => this.open(queryId, stream, resolve, reject));
+  }
+
+  private open(queryId: string, stream: Stream, resolve?: () => void, reject?: (error: Error) => void) {
+    const source = new EventSource(stream.endpoint);
+    stream.source = source;
+    source.onopen = () => {
+      const reconnected = stream.attempts > 0;
+      stream.attempts = 0;
+      stream.connected = true;
+      this.refreshStatus();
+      if (reconnected) void this.resync(queryId);
+      resolve?.();
+      resolve = undefined;
+    };
+    source.onmessage = (event) => {
       try {
-        this.sseEndpoint = sseEndpoint;
-        console.log(`Connecting to SSE endpoint: ${this.sseEndpoint}`);
-
-        // Close existing connection if any
-        if (this.eventSource) {
-          this.eventSource.close();
-        }
-
-        // Create new EventSource connection
-        this.eventSource = new EventSource(this.sseEndpoint);
-
-        // Handle connection open
-        this.eventSource.onopen = () => {
-          console.log('SSE connection established');
-          this.reconnectAttempts = 0;
-          this.reconnectDelay = 1000;
-          this.updateConnectionStatus({ connected: true });
-
-          // Seed initial results if provided
-          if (initialResults) {
-            Object.entries(initialResults).forEach(([queryId, results]) => {
-              const qr: QueryResult = {
-                query_id: queryId,
-                results: results.map(data => ({ type: 'ADD', data })),
-              };
-              this.handleQueryResult(qr);
-            });
-          }
-
-          resolve();
-        };
-
-        // Handle incoming messages
-        this.eventSource.onmessage = (event) => {
-          console.log('SSE Message received:', event.data);
-
-          try {
-            const data = JSON.parse(event.data);
-            this.handleSSEMessage(data);
-          } catch (error) {
-            console.error('Failed to parse SSE message:', error, event.data);
-          }
-        };
-
-        // Handle errors
-        this.eventSource.onerror = (error) => {
-          console.error('SSE connection error:', error);
-          this.updateConnectionStatus({
-            connected: false,
-            error: 'SSE connection lost',
-          });
-
-          // Attempt reconnection with exponential backoff
-          if (this.reconnectAttempts < this.maxReconnectAttempts) {
-            this.reconnectAttempts++;
-            const delay = Math.min(
-              this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1),
-              30000
-            );
-            console.log(
-              `Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})`
-            );
-
-            this.updateConnectionStatus({
-              connected: false,
-              reconnecting: true,
-            });
-
-            setTimeout(() => {
-              if (this.sseEndpoint) {
-                this.connect(queryIds, this.sseEndpoint);
-              }
-            }, delay);
-          } else {
-            reject(new Error('Max reconnection attempts reached'));
-          }
-        };
-
-        // Handle heartbeat events
-        this.eventSource.addEventListener('heartbeat', (event: MessageEvent) => {
-          console.log('Heartbeat received');
-        });
+        this.handleFrame(JSON.parse(event.data));
       } catch (error) {
-        console.error('Failed to create SSE connection:', error);
-        reject(error);
+        console.error('Failed to read SSE frame:', error);
+      }
+    };
+    source.onerror = () => {
+      source.close();
+      stream.connected = false;
+      if (this.streams.get(queryId) !== stream) return;
+      if (stream.attempts >= this.maxReconnectAttempts) {
+        this.updateConnectionStatus({ connected: false, error: `SSE stream for ${queryId} lost` });
+        reject?.(new Error('Max reconnection attempts reached'));
+        return;
+      }
+      stream.attempts += 1;
+      const delay = Math.min(this.reconnectDelay * Math.pow(2, stream.attempts - 1), 30000);
+      this.updateConnectionStatus({ connected: false, reconnecting: true });
+      stream.timer = setTimeout(() => this.open(queryId, stream, resolve, reject), delay);
+    };
+  }
+
+  private async resync(queryId: string) {
+    try {
+      this.deliver(await this.snapshot(queryId));
+    } catch (error) {
+      console.error(`Failed to re-read ${queryId} after reconnecting:`, error);
+    }
+  }
+
+  private handleFrame(frame: any) {
+    if (frame?.type === 'heartbeat') return;
+    const queryId = frame?.output?.alias;
+    if (typeof queryId !== 'string' || !Array.isArray(frame.changes)) {
+      console.warn('Unrecognized SSE frame');
+      return;
+    }
+    this.deliver({
+      query_id: queryId,
+      sequence: frame.sequence,
+      timestamp: frame.publishedAt,
+      results: frame.changes.map(toResultChange),
+    });
+  }
+
+  private deliver(result: QueryResult) {
+    this.subscribers.get(result.query_id)?.forEach((callback) => {
+      try {
+        callback(result);
+      } catch (error) {
+        console.error(`Error in subscriber callback for ${result.query_id}:`, error);
       }
     });
   }
 
-  /**
-   * Handle incoming SSE messages
-   */
-  private handleSSEMessage(data: any) {
-    // Handle heartbeat messages
-    if (data.type === 'heartbeat') {
-      return;
-    }
-
-    // Drasi Server SSE reaction format:
-    // { queryId: string, timestamp: number, results: [{type: "ADD"|"UPDATE"|"DELETE", data: {...}}] }
-    // OR legacy format: { query_id: string, sequence: number, timestamp: string, results: [...] }
-    if (data.queryId || data.query_id) {
-      // Normalize to query_id for internal handling
-      const normalized = {
-        ...data,
-        query_id: data.queryId || data.query_id
-      };
-      this.handleQueryResult(normalized);
-    } else {
-      console.warn('Unrecognized SSE message format:', data);
-    }
-  }
-
-  /**
-   * Handle a query result
-   */
-  private handleQueryResult(result: QueryResult) {
-    console.log(`Received result for query: ${result.query_id}`);
-
-    // Cache the result
-    this.queryCache.set(result.query_id, result);
-
-    const subscribers = this.subscribers.get(result.query_id);
-
-    if (subscribers && subscribers.size > 0) {
-      console.log(`Delivering to ${subscribers.size} subscribers for ${result.query_id}`);
-      subscribers.forEach((callback) => {
-        try {
-          callback(result);
-        } catch (error) {
-          console.error(`Error in subscriber callback for ${result.query_id}:`, error);
-        }
-      });
-    } else {
-      console.log(`No subscribers for query ${result.query_id}, caching for later`);
-    }
-  }
-
-  /**
-   * Subscribe to query results
-   */
+  /** Subscribe to one query's changes. */
   subscribe(queryId: string, callback: (result: QueryResult) => void): () => void {
     if (!this.subscribers.has(queryId)) {
       this.subscribers.set(queryId, new Set());
     }
-
     this.subscribers.get(queryId)!.add(callback);
-    console.log(`Subscribed to query ${queryId} (${this.subscribers.get(queryId)!.size} subscribers)`);
-
-    // If we have cached data for this query, deliver it immediately
-    const cachedResult = this.queryCache.get(queryId);
-    if (cachedResult) {
-      console.log(`Delivering cached result for ${queryId}`);
-      setTimeout(() => {
-        try {
-          callback(cachedResult);
-        } catch (error) {
-          console.error(`Error delivering cached result for ${queryId}:`, error);
-        }
-      }, 0);
-    }
-
-    // Return unsubscribe function
     return () => {
       const callbacks = this.subscribers.get(queryId);
       if (callbacks) {
         callbacks.delete(callback);
-        console.log(`Unsubscribed from query ${queryId} (${callbacks.size} subscribers remaining)`);
         if (callbacks.size === 0) {
           this.subscribers.delete(queryId);
         }
@@ -209,29 +161,35 @@ export class DrasiSSEClient {
     };
   }
 
-  /**
-   * Get current connection status
-   */
+  /** Close one query's stream. */
+  close(queryId: string): void {
+    const stream = this.streams.get(queryId);
+    if (!stream) return;
+    clearTimeout(stream.timer);
+    stream.source?.close();
+    this.streams.delete(queryId);
+    this.refreshStatus();
+  }
+
   getConnectionStatus(): ConnectionStatus {
     return { ...this.connectionStatus };
   }
 
-  /**
-   * Subscribe to connection status changes
-   */
   onConnectionStatusChange(callback: (status: ConnectionStatus) => void): () => void {
     this.statusListeners.add(callback);
-    // Immediately call with current status
     callback(this.connectionStatus);
-
     return () => {
       this.statusListeners.delete(callback);
     };
   }
 
-  /**
-   * Update connection status and notify listeners
-   */
+  private refreshStatus() {
+    const streams = [...this.streams.values()];
+    this.updateConnectionStatus(streams.every(stream => stream.connected)
+      ? { connected: true }
+      : { connected: false, reconnecting: true });
+  }
+
   private updateConnectionStatus(status: ConnectionStatus) {
     this.connectionStatus = status;
     this.statusListeners.forEach((listener) => {
@@ -243,31 +201,18 @@ export class DrasiSSEClient {
     });
   }
 
-  /**
-   * Mark as connected without an SSE stream (e.g., when no queries exist yet)
-   */
+  /** Mark as connected without an SSE stream (e.g., when no queries exist yet). */
   setConnected(): void {
     this.updateConnectionStatus({ connected: true });
   }
 
-  /**
-   * Disconnect from SSE stream
-   */
   async disconnect(): Promise<void> {
-    if (this.eventSource) {
-      this.eventSource.close();
-      this.eventSource = null;
-    }
-
+    for (const queryId of [...this.streams.keys()]) this.close(queryId);
     this.updateConnectionStatus({ connected: false });
     this.subscribers.clear();
     this.statusListeners.clear();
-    console.log('SSE client disconnected');
   }
 
-  /**
-   * Check if connected
-   */
   isConnected(): boolean {
     return this.connectionStatus.connected;
   }

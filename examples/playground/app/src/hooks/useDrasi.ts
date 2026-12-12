@@ -14,7 +14,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { DrasiClient } from '@/services/DrasiClient';
-import { Source, Query, QueryResult, ConnectionStatus } from '@/types';
+import { Source, NewSource, Query, QueryResult, ConnectionStatus } from '@/types';
 
 // Singleton client instance
 let drasiClientInstance: DrasiClient | null = null;
@@ -71,99 +71,61 @@ export function useQuery<T = any>(queryId: string | null) {
       return;
     }
 
-    let unsubscribe: (() => void) | null = null;
+    // Raw rows by canonical identity; the table shows them transformed.
+    const rows = new Map<string, Record<string, any>>();
+    let snapshotRead = false;
+    const pending: QueryResult[] = [];
+    const publish = () => {
+      setData(transformResults<T>([...rows.values()]));
+      setLastUpdate(Date.now());
+    };
+    const apply = (result: QueryResult) => {
+      if (result.snapshot) rows.clear();
+      for (const change of result.results) {
+        if (change.type === 'DELETE') {
+          rows.delete(change.key);
+        } else if (change.type === 'ADD') {
+          if (change.data) rows.set(change.key, change.data);
+        } else if (change.removed) {
+          // A patch: its changed properties over the row it needs.
+          const base = rows.get(change.key);
+          if (!base) continue;
+          const next = { ...base, ...change.after };
+          for (const name of change.removed) delete next[name];
+          rows.set(change.key, next);
+        } else if (change.after) {
+          rows.set(change.key, change.after);
+        }
+      }
+    };
 
-    // Fetch initial results
+    // Changes that arrive while the snapshot is read apply after it.
+    const unsubscribe = client.subscribe(queryId, (result: QueryResult) => {
+      if (!snapshotRead && !result.snapshot) {
+        pending.push(result);
+        return;
+      }
+      apply(result);
+      setLastSSEEvent(result);
+      publish();
+      setError(null);
+    });
+
     client
       .getQueryResults(queryId)
-      .then((results) => {
-        if (results && Array.isArray(results)) {
-          const transformedData = transformResults<T>(results);
-          setData(transformedData);
-        } else {
-          // No results yet, that's okay
-          setData([]);
-        }
+      .then((snapshot) => {
+        apply(snapshot);
+        snapshotRead = true;
+        for (const result of pending.splice(0)) apply(result);
+        publish();
         setLoading(false);
-        setLastUpdate(Date.now());
       })
       .catch((err) => {
-        // For new queries, there might not be results yet, which is fine
-        console.log(`No initial results for ${queryId} (this is normal for new queries)`);
-        setData([]);
-        setError(null); // Don't show an error for empty results
+        setError(err.message);
         setLoading(false);
       });
 
-    // Subscribe to real-time updates
-    unsubscribe = client.subscribe(queryId, (result: QueryResult) => {
-      // Store the raw SSE event
-      setLastSSEEvent(result);
-
-      // SSE events contain change operations (ADD/UPDATE/DELETE)
-      // We need to apply these to maintain an accumulated dataset
-      if (result && Array.isArray(result.results)) {
-        setData((currentData) => {
-          let newData = [...currentData];
-
-          for (const changeEvent of result.results) {
-            const { type, data: itemData, before, after } = changeEvent;
-
-            if (type === 'ADD') {
-              // Add new item to dataset
-              if (itemData) {
-                const transformedItem = transformResults<T>([itemData])[0];
-                newData.push(transformedItem);
-              }
-            } else if (type === 'UPDATE') {
-              // Update existing item - match on "before" value, replace with "after"
-              if (before && after) {
-                const transformedBefore = transformResults<T>([before])[0];
-                const transformedAfter = transformResults<T>([after])[0];
-
-                // Find the item matching the "before" state
-                const index = newData.findIndex((existing: any) => {
-                  return JSON.stringify(existing) === JSON.stringify(transformedBefore);
-                });
-
-                if (index !== -1) {
-                  // Replace with the "after" state
-                  newData[index] = transformedAfter;
-                } else {
-                  // If not found, treat as ADD
-                  console.warn('UPDATE event but item not found, treating as ADD:', transformedBefore);
-                  newData.push(transformedAfter);
-                }
-              }
-            } else if (type === 'DELETE') {
-              // Remove item from dataset - match on "before" value
-              if (before) {
-                const transformedBefore = transformResults<T>([before])[0];
-                newData = newData.filter((existing: any) => {
-                  return JSON.stringify(existing) !== JSON.stringify(transformedBefore);
-                });
-              } else if (itemData) {
-                // Fallback to data field if before is not present
-                const transformedItem = transformResults<T>([itemData])[0];
-                newData = newData.filter((existing: any) => {
-                  return JSON.stringify(existing) !== JSON.stringify(transformedItem);
-                });
-              }
-            }
-          }
-
-          return newData;
-        });
-        setLastUpdate(Date.now());
-        setError(null); // Clear any previous errors
-      }
-    });
-
-    return () => {
-      if (unsubscribe) {
-        unsubscribe();
-      }
-    };
+    return unsubscribe;
   }, [client, initialized, queryId]);
 
   return { data, loading, error, lastUpdate, lastSSEEvent };
@@ -221,7 +183,7 @@ export function useSources() {
     }
   }, [client, initialized]);
 
-  const createSource = async (source: Partial<Source>) => {
+  const createSource = async (source: NewSource) => {
     if (!client) throw new Error('Client not initialized');
     const newSource = await client.createSource(source);
     await fetchSources();

@@ -179,7 +179,11 @@ instances:
           kind: drasi.network/sse-reaction
           inputs: [recent-pushes, open-pull-requests, issues-opened]
           config:
-            host: ${env:SSE_HOST:-0.0.0.0}
+            # The SSE plugin refuses an unauthenticated listener on any
+            # address but loopback.
+            host: ${env:SSE_HOST:-127.0.0.1}
             port: ${env:SSE_PORT:-8081}
             ssePath: /events
             heartbeatIntervalMs: 30000
+            # viewer/index.html, opened as a file, reads the stream cross-origin.
+            corsAllowedOrigins: ['*']

@@ -31,7 +31,7 @@ import { accumulateResult } from '../client/accumulation';
 import { configurationKey } from './configuration';
 import type {
   ConnectionStatus,
-  QueryConfig,
+  QueryEntry,
   OutputResult,
   OutputSubscription,
   OutputSubscriptionState,
@@ -363,14 +363,14 @@ export function useDrasiServerUiUrl(): string | null {
   return client.getServerUiUrl();
 }
 
-/** Fetch a query's full configuration from the Drasi Server. */
+/** Fetch a query's definition entry from the Drasi Server. */
 export function useDrasiQueryDefinition(queryId: string): UseDrasiQueryDefinitionResult {
   const {
     client,
     initialized,
     error: providerError,
   } = useDrasiClient();
-  const [config, setConfig] = useState<QueryConfig | null>(null);
+  const [entry, setEntry] = useState<QueryEntry | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<DrasiError | null>(null);
   const scope = useMemo(() => ({ client, queryId }), [client, queryId]);
@@ -379,7 +379,7 @@ export function useDrasiQueryDefinition(queryId: string): UseDrasiQueryDefinitio
   useEffect(() => {
     if (owner !== scope) {
       setOwner(scope);
-      setConfig(null);
+      setEntry(null);
     }
     if (!initialized || !client) {
       if (providerError) {
@@ -397,10 +397,10 @@ export function useDrasiQueryDefinition(queryId: string): UseDrasiQueryDefinitio
     setLoading(true);
     setError(null);
     client
-      .getQueryConfig(queryId, controller.signal)
+      .getQueryEntry(queryId, controller.signal)
       .then((result) => {
         if (!cancelled) {
-          setConfig(result);
+          setEntry(result);
           setLoading(false);
         }
       })
@@ -419,6 +419,6 @@ export function useDrasiQueryDefinition(queryId: string): UseDrasiQueryDefinitio
     };
   }, [queryId, client, initialized, providerError, scope]);
 
-  return owner === scope ? { config, loading, error }
-    : { config: null, loading: !providerError, error: providerError };
+  return owner === scope ? { entry, loading, error }
+    : { entry: null, loading: !providerError, error: providerError };
 }

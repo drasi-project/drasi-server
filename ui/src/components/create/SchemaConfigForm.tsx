@@ -1,6 +1,6 @@
 import Form, { type IChangeEvent } from "@rjsf/core";
 import validator from "@rjsf/validator-ajv8";
-import type { RJSFSchema, UiSchema } from "@rjsf/utils";
+import type { ErrorSchema, RJSFSchema, UiSchema } from "@rjsf/utils";
 import drasiTheme from "./rjsf-theme";
 
 interface SchemaConfigFormProps {
@@ -8,6 +8,8 @@ interface SchemaConfigFormProps {
   uiSchema?: UiSchema;
   formData: Record<string, unknown>;
   onChange: (data: Record<string, unknown>) => void;
+  /** Problems the Server reported, at the fields they name. */
+  extraErrors?: ErrorSchema;
 }
 
 export default function SchemaConfigForm({
@@ -15,6 +17,7 @@ export default function SchemaConfigForm({
   uiSchema,
   formData,
   onChange,
+  extraErrors,
 }: SchemaConfigFormProps) {
   const mergedUiSchema: UiSchema = {
     ...uiSchema,
@@ -29,6 +32,7 @@ export default function SchemaConfigForm({
         formData={formData}
         formContext={formData}
         validator={validator}
+        extraErrors={extraErrors}
         widgets={drasiTheme.widgets}
         templates={drasiTheme.templates}
         onChange={(e: IChangeEvent) => {

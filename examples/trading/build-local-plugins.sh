@@ -107,19 +107,19 @@ case "$(uname -s)" in
 esac
 
 REQUIRED_PLUGIN_CRATES=(
-    drasi-computation-source-http
-    drasi-computation-source-postgres
-    drasi-computation-bootstrap-http
-    drasi-computation-bootstrap-postgres
-    drasi-computation-transformer-query
+    drasi-source-http
+    drasi-source-postgres
+    drasi-bootstrap-http
+    drasi-bootstrap-postgres
+    drasi-transformer-query
     drasi-reaction-sse
 )
 REQUIRED_PLUGIN_FILES=(
-    "${PLUGIN_PREFIX}drasi_computation_source_http.${PLUGIN_EXT}"
-    "${PLUGIN_PREFIX}drasi_computation_source_postgres.${PLUGIN_EXT}"
-    "${PLUGIN_PREFIX}drasi_computation_bootstrap_http.${PLUGIN_EXT}"
-    "${PLUGIN_PREFIX}drasi_computation_bootstrap_postgres.${PLUGIN_EXT}"
-    "${PLUGIN_PREFIX}drasi_computation_transformer_query.${PLUGIN_EXT}"
+    "${PLUGIN_PREFIX}drasi_source_http.${PLUGIN_EXT}"
+    "${PLUGIN_PREFIX}drasi_source_postgres.${PLUGIN_EXT}"
+    "${PLUGIN_PREFIX}drasi_bootstrap_http.${PLUGIN_EXT}"
+    "${PLUGIN_PREFIX}drasi_bootstrap_postgres.${PLUGIN_EXT}"
+    "${PLUGIN_PREFIX}drasi_transformer_query.${PLUGIN_EXT}"
     "${PLUGIN_PREFIX}drasi_reaction_sse.${PLUGIN_EXT}"
 )
 
@@ -140,12 +140,6 @@ for plugin_file in "${REQUIRED_PLUGIN_FILES[@]}"; do
     [ -f "$source_path" ] || fail "Built plugin not found: $source_path"
     cp "$source_path" "$STAGING_DIR/$plugin_file"
 done
-
-echo "Generating the canonical Trading bundle from actual native metadata..."
-(cd "$DRASI_SERVER_ROOT" && CARGO_TARGET_DIR="$SERVER_TARGET_DIR" \
-    cargo build --locked --release --example native-postgres)
-(cd "$SCRIPT_DIR/app" && node --import tsx scripts/export-native-recipe.ts \
-    "$SERVER_TARGET_DIR/release/examples/native-postgres" "$STAGING_DIR")
 
 echo "Validating local plugin ABI, target, and trading configuration..."
 if ! "$SERVER_BINARY" validate \
@@ -254,7 +248,7 @@ if not abi_match:
 rustc_output = subprocess.check_output(["rustc", "-vV"], text=True)
 target_match = re.search(r"^host:\s*(.+)$", rustc_output, re.MULTILINE)
 if not target_match:
-    raise SystemExit("Unable to determine the native Rust target")
+    raise SystemExit("Unable to determine the host Rust target")
 
 manifest = {
     "format_version": 1,

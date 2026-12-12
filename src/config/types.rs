@@ -22,6 +22,7 @@ use std::str::FromStr;
 
 use crate::api::mappings::DtoMapper;
 use crate::api::models::ConfigValue;
+use crate::managed_configuration::ConfigurationStoreConfig;
 use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
 
 /// Serde helper: returns `true` for use as `#[serde(default = "default_true")]`.
@@ -210,7 +211,7 @@ pub struct DrasiLibInstanceConfig {
     /// The durable store of the instance's configuration. Without one the
     /// configuration is kept in memory and the definition seeds every start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub configuration_store: Option<crate::managed_configuration::ConfigurationStoreConfig>,
+    pub configuration_store: Option<ConfigurationStoreConfig>,
 }
 
 /// Where an instance's definition comes from.

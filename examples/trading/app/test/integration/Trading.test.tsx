@@ -27,13 +27,16 @@ describe('Trading with the built @drasi/react dependency and synthetic transport
     expect([...first.backend.queries.keys()]).toEqual(QUERY_IDS);
     for (const query of ALL_QUERIES) {
       expect(first.backend.queries.get(query.id)).toEqual({
-        id: query.id, query: query.query, inputs: query.inputs, joins: query.joins,
-        queryLanguage: 'Cypher', autoStart: true,
+        kind: 'drasi.query/indexed', description: query.description, inputs: query.inputs,
+        config: { query: query.query, ...(query.joins.length ? { joins: query.joins } : {}), outboxCapacity: 1000 },
       });
     }
     expect(first.backend.reaction).toEqual({
-      id: 'sse-stream', kind: 'sse', queries: QUERY_IDS, autoStart: true,
-      host: '0.0.0.0', port: 8281, ssePath: '/events', heartbeatIntervalMs: 15000,
+      kind: 'drasi.network/sse-reaction', inputs: QUERY_IDS,
+      config: {
+        host: '127.0.0.1', port: 8281, ssePath: '/events', heartbeatIntervalMs: 15000,
+        corsAllowedOrigins: [location.origin],
+      },
     });
     first.unmount();
     expect(first.sources.every(source => source.closed)).toBe(true);
@@ -182,7 +185,7 @@ describe('Trading with the built @drasi/react dependency and synthetic transport
     await screen.findByText('Connected');
     await waitFor(() => expect(symbols('Watchlist')).toEqual(['AAPL']));
     expect(row('Watchlist', 'AAPL').textContent).toContain('$125.00');
-    expect(backend.requests.filter(request => request.path === '/api/v1/instances/trading-server/queries/watchlist-query/results')).toHaveLength(2);
+    expect(backend.requests.filter(request => request.path === '/snapshot/watchlist-query')).toHaveLength(2);
   });
 
   it('characterizes the known pre-extraction default-sort discrepancy, then honors explicit user sorting', async () => {

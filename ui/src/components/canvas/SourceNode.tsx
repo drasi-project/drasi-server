@@ -1,25 +1,13 @@
 import { memo } from "react";
-import { type NodeProps } from "@xyflow/react";import {
-  Database,
-  Globe,
-  Radio,
-  FlaskConical,
-  Server,
-} from "lucide-react";
+import { type NodeProps } from "@xyflow/react";
 import SourcePushPanel from "./SourcePushPanel";
 import NodeShell from "./NodeShell";
 import type { ComponentStatus } from "@/utils/colors";
-import { useApi } from "@/hooks/useApi";
+import { startComponent, stopComponent } from "@/api/definition";
+import { shortKind, sourceIcon } from "@/utils/kindIcons";
 
-const ICON_MAP: Record<string, React.ElementType> = {
-  postgres: Database,
-  http: Globe,
-  grpc: Radio,
-  mock: FlaskConical,
-  platform: Server,
-};
-
-const PUSHABLE_KINDS = new Set(["http", "grpc"]);
+/** The kind whose listener the Server's push route forwards to. */
+const PUSHABLE_KIND = "drasi.network/http-source";
 
 interface SourceNodeData {
   id: string;
@@ -36,16 +24,16 @@ interface SourceNodeData {
 
 export default memo(function SourceNode({ data, id: nodeId }: NodeProps) {
   const d = data as unknown as SourceNodeData;
-  const Icon = ICON_MAP[d.kind] || Database;
-  const canPush = PUSHABLE_KINDS.has(d.kind) && d.status === "Running";
+  const Icon = sourceIcon(d.kind);
+  const canPush = d.kind === PUSHABLE_KIND && d.status === "Running";
   const expanded = !!d.expanded;
-  const { startSource, stopSource } = useApi(d.instanceId);
 
   const handleStartStop = () => {
+    if (!d.instanceId) return;
     if (d.status === "Running") {
-      stopSource(d.id);
+      void stopComponent(d.instanceId, "sources", d.id).catch(() => undefined);
     } else if (d.status === "Stopped" || d.status === "Error") {
-      startSource(d.id);
+      void startComponent(d.instanceId, "sources", d.id).catch(() => undefined);
     }
   };
 
@@ -75,22 +63,14 @@ export default memo(function SourceNode({ data, id: nodeId }: NodeProps) {
             <div className="text-xs font-semibold text-drasi-text-primary truncate">
               {d.id}
             </div>
-            <div className="text-[10px] text-drasi-text-secondary uppercase tracking-wider">
-              {d.kind}
+            <div className="text-[10px] text-drasi-text-secondary uppercase tracking-wider truncate" title={d.kind}>
+              {shortKind(d.kind)}
             </div>
           </div>
         </>
       }
       expandContent={
-        d.properties ? (
-          <SourcePushPanel
-            sourceId={d.id}
-            instanceId={d.instanceId}
-            host={String(d.properties?.host ?? "localhost")}
-            port={Number(d.properties?.port ?? 8081)}
-            endpoint={d.properties?.endpoint as string | undefined}
-          />
-        ) : undefined
+        canPush ? <SourcePushPanel sourceId={d.id} instanceId={d.instanceId} /> : undefined
       }
     />
   );

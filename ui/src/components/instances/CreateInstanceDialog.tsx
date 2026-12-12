@@ -1,54 +1,54 @@
 import { useState } from "react";
+import yaml from "js-yaml";
 import FormField from "@/components/create/FormField";
 
 interface CreateInstanceDialogProps {
-  onSave: (data: {
-    id: string;
-    persistIndex?: boolean;
-    memoryBudgetMiB?: number;
-    defaultPriorityQueueCapacity?: number;
-    defaultDispatchBufferCapacity?: number;
-  }) => Promise<void>;
+  /** Creates the instance from its graph definition. */
+  onSave: (definition: Record<string, unknown>) => Promise<void>;
   onCancel: () => void;
   /** Pre-fill the instance ID field (e.g. from a URL param that wasn't found) */
   initialId?: string;
 }
 
+/**
+ * Creates an instance: an empty graph definition with its ID, or a
+ * definition file whose `instance.id` becomes the ID given here.
+ */
 export default function CreateInstanceDialog({
   onSave,
   onCancel,
   initialId,
 }: CreateInstanceDialogProps) {
   const [id, setId] = useState(initialId ?? "");
-  const [persistIndex, setPersistIndex] = useState(false);
-  const [memoryBudgetMiB, setMemoryBudgetMiB] = useState("");
+  const [definition, setDefinition] = useState<{ file: string; value: Record<string, unknown> } | null>(null);
   const [error, setError] = useState("");
-  const [memoryBudgetError, setMemoryBudgetError] = useState("");
+  const [fileError, setFileError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const readFile = async (file: File) => {
+    try {
+      const value = yaml.load(await file.text());
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("A definition is a map.");
+      setDefinition({ file: file.name, value: value as Record<string, unknown> });
+      setFileError("");
+    } catch (failure) {
+      setDefinition(null);
+      setFileError(failure instanceof Error ? failure.message : String(failure));
+    }
+  };
 
   const handleSave = async () => {
     if (!id.trim()) {
       setError("Required");
       return;
     }
-    const parsedMemoryBudget =
-      memoryBudgetMiB === "" ? undefined : Number(memoryBudgetMiB);
-    if (
-      parsedMemoryBudget !== undefined &&
-      (!Number.isSafeInteger(parsedMemoryBudget) || parsedMemoryBudget <= 0)
-    ) {
-      setMemoryBudgetError("Must be a positive whole number");
-      return;
-    }
+    const base = definition?.value ?? { version: 1 };
+    const instance = (base.instance ?? {}) as Record<string, unknown>;
     setSaving(true);
     try {
-      await onSave({
-        id: id.trim(),
-        persistIndex,
-        memoryBudgetMiB: persistIndex ? parsedMemoryBudget : undefined,
-      });
-    } catch {
-      setError("Failed to create instance");
+      await onSave({ ...base, instance: { ...instance, id: id.trim() } });
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Failed to create instance");
     } finally {
       setSaving(false);
     }
@@ -73,38 +73,30 @@ export default function CreateInstanceDialog({
             required
             placeholder="my-instance"
           />
-          <FormField
-            label="Persist Index (RocksDB)"
-            field="persistIndex"
-            value={persistIndex}
-            onChange={(_, v) => {
-              const enabled = Boolean(v);
-              setPersistIndex(enabled);
-              if (!enabled) {
-                setMemoryBudgetMiB("");
-                setMemoryBudgetError("");
-              }
-            }}
-            type="toggle"
-            helpText="Use RocksDB for persistent query indexes"
-          />
-          {persistIndex && (
-            <FormField
-              label="Memory Budget (MiB)"
-              field="memoryBudgetMiB"
-              value={memoryBudgetMiB}
-              onChange={(_, v) => {
-                setMemoryBudgetMiB(String(v));
-                setMemoryBudgetError("");
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-drasi-text-secondary uppercase tracking-wider" htmlFor="create-instance-definition">
+              Graph definition (optional)
+            </label>
+            <input
+              id="create-instance-definition"
+              type="file"
+              accept=".yaml,.yml,.json"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void readFile(file);
               }}
-              error={memoryBudgetError}
-              type="number"
-              min={1}
-              step={1}
-              placeholder="256"
-              helpText="Optional shared RocksDB memory budget for all queries in this instance"
+              className="block w-full text-xs text-drasi-text-secondary"
             />
-          )}
+            {fileError ? (
+              <p className="text-[10px] text-drasi-error">{fileError}</p>
+            ) : (
+              <p className="text-[10px] text-drasi-text-secondary">
+                {definition
+                  ? `The instance starts with the components of ${definition.file}.`
+                  : "Without a file the instance starts empty; add components or apply a definition later."}
+              </p>
+            )}
+          </div>
         </div>
 
         <div className="flex justify-end gap-2 mt-6">

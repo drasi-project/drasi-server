@@ -99,26 +99,26 @@ flowchart TB
 
 ## Quick Start
 
-This native configuration requires a matching local Server/Core/plugin build.
-Registry fallback is deliberately disabled until the matching native libraries
+This configuration requires a matching local Server/Core/plugin build.
+Registry fallback is deliberately disabled until the matching plugin libraries
 are published. It preserves the usual demo ports and existing database data.
 
 ### Option 1: Dev Container
 
 Open this repository in VS Code and select **"Reopen in Container"**, then
 **"Drasi Server - Trading Demo"**. The container still needs the matching local
-native build below; the older registry-based post-create recipe is not native
-Trading qualification. Do not mix its installed legacy PostgreSQL libraries
+build below; the older registry-based post-create recipe does not qualify the
+Trading definition. Do not mix its installed legacy PostgreSQL libraries
 with this configuration.
 
 ### Option 2: GitHub Codespaces
 
-Select the Trading dev container in Codespaces, prepare the matching local native
+Select the Trading dev container in Codespaces, prepare the matching local
 build below, then run `start-demo.sh --plugin-source local`. Open forwarded port
 **5273**. An old registry-only preparation is not a substitute for that build.
 
-Both routes must use the same Cargo-selected local Core checkout and the five
-matching libraries. Existing mismatched checkouts or stale binaries fail rather
+Both routes must use the same Cargo-selected local Core checkout and the six
+matching libraries listed below. Existing mismatched checkouts or stale binaries fail rather
 than being overwritten or silently replaced by registry artifacts.
 
 ### Option 3: Run Locally
@@ -140,16 +140,16 @@ than being overwritten or silently replaced by registry artifacts.
 
 This script:
 1. Starts PostgreSQL with sample data (50 stocks, 8 portfolio positions)
-2. Checks the matched native build and starts the Trading API, including initial prices
-3. Starts an empty Drasi instance; the app installs its complete native source/query group
+2. Checks the matched local build and starts the Trading API, including initial prices
+3. Starts the Drasi instance with its sources; the app merges its queries and SSE reaction
 4. Starts the React app and gated Python price generator
 
 **Open http://localhost:5273** to see the live trading dashboard.
 
 The current workspace already selects the sibling Core through path dependencies.
 The build script uses Cargo's actual dependency origins, not the mere presence of
-a directory. It builds the Server, native PG/HTTP source and bootstrap libraries,
-the existing SSE output adapter, and the canonical configuration generator.
+a directory. It builds the Server, the PostgreSQL/HTTP source and bootstrap
+libraries, the query transformer and the SSE reaction.
 
 ```bash
 ./examples/trading/build-local-plugins.sh
@@ -157,13 +157,13 @@ the existing SSE output adapter, and the canonical configuration generator.
 ```
 
 The build script uses `cargo metadata` to discover the selected checkout. It
-validates the native factory metadata and plugin ABI/target and installs into an isolated
+validates the Trading configuration and plugin ABI/target and installs into an isolated
 `examples/trading/plugins/local` directory. Local mode never falls back to
 GHCR. If the server, either checkout, or any plugin changes afterward, rerun the
 build script.
 
 `--plugin-source local` is the startup default. `--plugin-source registry` fails
-explicitly for this unpublished native configuration; it does not install old
+explicitly for this unpublished plugin set; it does not install old
 PostgreSQL/scriptfile plugins as a fallback.
 
 To stop everything:
@@ -191,19 +191,8 @@ This starts PostgreSQL with:
 
 ```bash
 # From the Server root; build matching libraries first.
-eval "$(
-  target/release/examples/native-postgres settings \
-    examples/trading/server/trading-native-recipe.json postgres-stocks
-)"
-eval "$(
-  target/release/examples/native-postgres settings \
-    examples/trading/server/trading-native-recipe.json postgres-broker
-)"
-eval "$(
-  target/release/examples/native-postgres settings \
-    examples/trading/server/trading-native-recipe.json price-feed
-)"
 export DRASI_HTTP_PRICE_FEED_HOST=0.0.0.0 DRASI_HTTP_PRICE_FEED_PORT=9100
+export POSTGRES_PASSWORD=drasi_password
 ./target/release/drasi-server \
     --config examples/trading/server/trading-sources-only.yaml \
     --plugins-dir examples/trading/plugins/local --skip-verification
@@ -211,37 +200,27 @@ export DRASI_HTTP_PRICE_FEED_HOST=0.0.0.0 DRASI_HTTP_PRICE_FEED_PORT=9100
 
 Start `python3 mock-generator/trading_api.py` before opening the React app.
 Its `/api/initial-prices` endpoint serves the existing bounded 50-price JSONL
-seed to native HTTP bootstrap. `TRADING_SNAPSHOT_URL` overrides that endpoint.
+seed to HTTP bootstrap. `TRADING_SNAPSHOT_URL` overrides that endpoint.
 PostgreSQL connection overrides are the existing `POSTGRES_HOST`, `POSTGRES_PORT`,
-`POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD`. The configured publications
-and slots must already exist; startup checks them without resetting anything.
+`POSTGRES_DB`, `POSTGRES_USER` and `POSTGRES_PASSWORD`; `TRADING_STOCKS_SLOT`,
+`TRADING_STOCKS_PUBLICATION`, `TRADING_BROKER_SLOT` and `TRADING_BROKER_PUBLICATION`
+name the replication slots and publications. They must already exist; startup
+checks them without resetting anything.
 
-The local directory contains `drasi-computation-source-postgres`,
-`drasi-computation-bootstrap-postgres`, `drasi-computation-source-http`,
-`drasi-computation-bootstrap-http` and `drasi-reaction-sse`. The Server starts with
-an empty instance, not unowned running PostgreSQL producers. The app installs:
+The local directory contains `drasi-source-postgres`, `drasi-bootstrap-postgres`,
+`drasi-source-http`, `drasi-bootstrap-http`, `drasi-transformer-query` and
+`drasi-reaction-sse`. `trading-sources-only.yaml` is the instance's graph
+definition with its sources and their bootstrap providers:
 
-- `postgres-stocks`: one shared source for the stock/portfolio/watchlist query owners
-- `postgres-broker`: one shared source for the real order-query owners
-- `price-feed`: one native HTTP source for live prices
+- `postgres-stocks`: one shared source for the stock/portfolio/watchlist queries
+- `postgres-broker`: one shared source for the order queries
+- `price-feed`: one HTTP source for live prices
 
-All three run in the same DrasiLib ComputationGraph. `consumerProgress` binds the
-actual PostgreSQL consumer owners; each query retains its own snapshot boundary.
-Each source has a visible bootstrap provider node connected to its `bootstrap`
-input; mixed queries have bootstrap edges from both their PG and HTTP sources, so
-they initialize from both without a fake source/query or omission of initial prices.
-
-The app's `public/native-computation.json` is generated from the actual loaded
-factory metadata and `src/services/queries.ts`. It uses canonical
-`computation.definition` because it binds secret configuration resources.
-Do not hand-copy ports/schemas, inline credentials or add a readable-graph
-reference syntax. Regenerate after changing query definitions or factories:
-
-```bash
-cd examples/trading/app
-node --import tsx scripts/export-native-recipe.ts \
-  ../../../target/release/examples/native-postgres ../plugins/local
-```
+Each source has a bootstrap provider (`drasi.postgres/snapshot` or
+`drasi.network/http-bootstrap`); queries that read both a PostgreSQL source and
+`price-feed` initialize from both. The definition is the sources part of the
+definition corpus seed `examples/trading/trading.yaml` in drasi-core
+(`components/host-sdk/tests/definition_corpus/documents/drasi-server/`).
 
 #### Step 3: Start the React Application
 
@@ -253,18 +232,32 @@ npm run dev
 
 At startup the app automatically:
 1. Resolves the demo's single instance and attempts a read-only connection
-2. On a typed eligible error, preflights the known definitions, then installs the
-   complete native bundle with one canonical batch-create call and creates the SSE reaction
-3. Reuses existing running resources without redundant writes
+2. On a typed eligible error, reads every Trading entry (each query and the
+   `sse-stream` reaction) and, if any is missing, merges the Trading entries into
+   the instance's definition with one `PUT /definition?mode=merge` guarded by the
+   current revision (`expectedRevision`, read from `GET /runtime`)
+3. Starts any stopped entry and waits until every one is Running
+4. Reuses existing running resources without redundant writes
 
 No manual query/reaction setup is needed. `TradingProvider` owns this behavior;
 the reusable package is connect-only. On a multi-instance server configure
 `<TradingProvider instanceId="your-instance">` explicitly instead of guessing
 the first instance. The normal REST/SSE URLs remain 8280/8281.
-Partial or conflicting existing groups fail explicitly; the app never silently
-adds a late query at the current WAL head. Membership changes require an explicit
-group replacement. Setup reads the privileged canonical configuration endpoint
-to compare actual references and recipes, not just matching query names.
+An existing entry with the same name must have the same kind, inputs and every
+setting the app writes (settings the app does not write are the operator's);
+otherwise setup fails with `INCOMPATIBLE_RESOURCE` and writes nothing. A merge
+only adds the missing entries. If another tab or client changes the definition
+first, the revision conflict makes setup re-read and re-check before trying
+again (at most three merges).
+
+The queries are `drasi.query/indexed` transformers and the reaction is a
+`drasi.network/sse-reaction` that reads all of them. The reaction listens on
+`127.0.0.1` (the SSE plugin refuses an unauthenticated listener on any other
+address) and allows the page's origin (`corsAllowedOrigins`). It sends each
+change as a standard graph change naming its query
+(`{output: {alias, component, port}, sequence, publishedAt, changes}`) and
+serves each query's current rows at `/snapshot/{query}` beside `/events`; the
+app reads both with `nativeGraphResultAdapter` and `graphSnapshots`.
 
 #### Step 4: Start the Price Generator
 
@@ -274,8 +267,9 @@ pip install -r requirements.txt
 python3 simple_price_generator.py
 ```
 
-The generator waits for every actual query owner to be Running before sending
-prices. HTTP initialization has no atomic replay boundary: this ordering is not
+The generator reads `GET /runtime` and waits until the app's `sse-stream`
+reaction exists and every query is Running before sending prices; it takes the
+`price-feed` source's component UUID from the same response. HTTP initialization has no atomic replay boundary: this ordering is not
 a durable HTTP recovery protocol. `DRASI_SERVER_URL`, `DRASI_INSTANCE_ID` and
 `TRADING_PRICE_SOURCE_URL` override its endpoints.
 
@@ -290,9 +284,9 @@ tests, deterministic browser/visual fixtures, clean tarball consumption and
 real-server smoke prerequisites. These test-only ports and fixtures do not
 change the startup commands or URLs above.
 
-For the native path, use the fresh, loopback-only proof in
+For a real-server run, use the fresh, loopback-only proof in
 [`../postgres/README.md`](../postgres/README.md). It invokes the actual app setup,
-real Trading API and native factories, verifies joined snapshots, live price/PG
+real Trading API and plugins, verifies joined snapshots, live price/PG
 changes, aggregation and rollback behavior, observes real SSE, and removes only
 its own container/processes/state. The host-side mixed bootstrap proof additionally
 checks concurrent PG writes during held HTTP initialization, feedback fencing,
@@ -409,13 +403,11 @@ Create/start and setup-deadline failures retain the active instance/resource
 identity and any received HTTP status. Caller cancellation keeps its abort
 identity and stops work without displaying an unmount error.
 
-Before writing, Trading checks existing known definitions: exact query text
-(ignoring outer whitespace), explicit **Cypher**, ordered query inputs
-and joins, plus reaction kind/membership/host/port/path/heartbeat settings.
-Conflict, malformed data, auth, unknown instance and network failures stop setup;
-it never overwrites resources or installs plugins. It compares the generated
-native source/query/resource contracts and installs them only as a complete
-group. Query definitions omit the app-only `description` metadata.
+Before writing, Trading checks every existing Trading entry: its kind, its
+ordered inputs and each setting the app writes — query text (ignoring outer
+whitespace), joins and `outboxCapacity`; the reaction's host, port, path,
+heartbeat and allowed origins. Conflict, malformed data, auth, unknown instance
+and network failures stop setup; it never overwrites entries or installs plugins.
 All writes use the resolved instance. Successful initial read-only connections
 do not run this desired-definition preflight or reconcile deployment settings.
 
@@ -626,16 +618,12 @@ same position identity there;
 the existing symbol-based edit/delete lookup and order identity limitations
 remain documented in [TESTING.md](TESTING.md#known-baseline-limitations-not-refactor-regressions).
 
-`config.ts` selects `tradingResultAdapter` once at module scope using
-`createLegacyResultAdapter({ routeUnidentified: routeTradingData })`.
-Official SSE envelopes carry `queryId`, `results` and `timestamp`, so they
-never depend on Trading's shape heuristics. The explicit legacy adapter also
-supports the named historical forms; envelope IDs always take precedence.
-Unidentified rows retain the existing financial routing and price fan-out,
-but every row must route synchronously using its original reference. Unknown
-rows fail safely with `UNROUTABLE_RESULT` and are not printed to the console.
-An unidentified legacy before/after update is represented as delete then
-upsert, not an identity-preserving update; prefer identified official envelopes.
+`config.ts` selects `tradingResultAdapter` (`nativeGraphResultAdapter`) and the
+reaction's `/snapshot/{query}` route once at module scope. Every SSE frame names
+the query it belongs to (its output `alias`), so the app needs no content-based
+routing. Rows are kept by each change's canonical element identity; a delete
+needs no projection fields. A frame without an output fails safely with
+`INVALID_PAYLOAD` and is not printed to the console.
 
 Hooks expose `status`, `stale`, `errorScope` and query-local `retry()` alongside
 data/loading/error/lastUpdate. Query retry refreshes only that subscription's
@@ -667,39 +655,58 @@ Full API documentation, usage, styling, and build instructions are in
 
 ## Code Examples
 
-### Installing the query group
+### Adding the queries
 
-Edit the real declarations in `app/src/services/queries.ts` and regenerate the
-canonical bundle as shown above. The app preflights the entire bundle and posts
-it to `/api/v1/instances/trading-server/computation/components`, then waits for
-its real owners to be Running. Do not add an individual PostgreSQL consumer via
-the ordinary query-create route: that cannot update the fixed source membership
-or supply its composed snapshot boundary.
-
-An already installed group's membership is not automatically replaced by app
-setup. Use an explicit, stopped/reconciled group replacement and preserve its
-required initialization and WAL coverage; never substitute one source per query.
-
-### Creating an SSE Reaction
+Edit the real declarations in `app/src/services/queries.ts`. `config.ts` turns
+each into a `drasi.query/indexed` transformer entry (`TRADING_DEFINITION`), and
+the app merges them, with the reaction, into the instance's definition:
 
 ```typescript
-const reactionConfig = {
-  kind: 'sse',
-  id: 'my-stream',
-  queries: ['portfolio-query'],
-  autoStart: true,
-  host: '0.0.0.0',
-  port: 8282,
-  ssePath: '/events',
-  heartbeatIntervalMs: 15000
-};
+const runtime = await (await fetch(`${server}/api/v1/instances/trading-server/runtime`)).json();
+await fetch(
+  `${server}/api/v1/instances/trading-server/definition?mode=merge&expectedRevision=${runtime.data.revision}`,
+  {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      version: 1,
+      transformers: {
+        'portfolio-query': {
+          kind: 'drasi.query/indexed',
+          inputs: ['postgres-stocks', 'price-feed'],
+          config: { query: '...', joins: [/* ... */], outboxCapacity: 1000 },
+        },
+      },
+    }),
+  },
+);
+```
 
-await fetch('http://localhost:8280/api/v1/instances/trading-server/reactions', {
-  method: 'POST',
+A merge adds and updates only the entries it names. Changing an existing query
+updates it in place; renaming one is a removal plus an addition. Use
+`POST /definition/preview` first to see the plan.
+
+### Adding an SSE reaction
+
+```typescript
+await fetch(`${server}/api/v1/instances/trading-server/definition?mode=merge&expectedRevision=${revision}`, {
+  method: 'PUT',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(reactionConfig)
+  body: JSON.stringify({
+    version: 1,
+    reactions: {
+      'my-stream': {
+        kind: 'drasi.network/sse-reaction',
+        inputs: ['portfolio-query'],
+        config: { host: '127.0.0.1', port: 8282, ssePath: '/events', heartbeatIntervalMs: 15000 },
+      },
+    },
+  }),
 });
 ```
+
+A reaction's inputs cannot change while it is built: to stream other queries,
+remove it and add it again under the new inputs.
 
 ### Listening to SSE Events
 
@@ -707,37 +714,32 @@ await fetch('http://localhost:8280/api/v1/instances/trading-server/reactions', {
 const eventSource = new EventSource('http://localhost:8281/events');
 
 eventSource.onmessage = (event) => {
-  const data = JSON.parse(event.data);
-  // data.queryId - UUID of the query whose result changed, not its name
-  //                (GET /api/v1/instances/trading-server/queries lists each id and name)
-  // data.results - array of changes [{type: 'ADD'|'UPDATE'|'DELETE', data: {...}}]
-  // data.timestamp - when the change occurred
-
-  for (const result of data.results) {
-    if (result.type === 'ADD') {
-      // New row entered the query result set
-    } else if (result.type === 'UPDATE') {
-      // Existing row's values changed
-    } else if (result.type === 'DELETE') {
-      // Row exited the query result set
-    }
+  const frame = JSON.parse(event.data);
+  if (frame.type === 'heartbeat') return;
+  // frame.output.alias - the query's name
+  // frame.sequence     - the reaction's frame number
+  // frame.changes      - [{operation: 'ADD'|'REPLACE'|'PATCH'|'DELETE',
+  //                        identity: {namespace, id}, before?, after?, removedProperties?}]
+  for (const change of frame.changes) {
+    // ADD/REPLACE carry the row's complete `after`; DELETE removes `identity`.
   }
 };
+
+// Current rows of one query, as ADD changes:
+const rows = await (await fetch('http://localhost:8281/snapshot/portfolio-query')).json();
 ```
 
 ### Sending Data to HTTP Source
 
 The HTTP source's `/sources/{id}/events` route takes the source's component
-UUID, not its name, and the generated UUIDs change whenever the bundle is
-regenerated. Look the UUID up by name from Server's sources API:
+UUID, not its name. Look the UUID up by name from the source's status:
 
 ```python
 import requests
 
-sources = requests.get(
-    'http://localhost:8280/api/v1/instances/trading-server/sources', timeout=10,
-).json()['data']
-price_feed = next(source['id'] for source in sources if source['name'] == 'price-feed')
+price_feed = requests.get(
+    'http://localhost:8280/api/v1/instances/trading-server/sources/price-feed/status', timeout=10,
+).json()['data']['id']
 
 # The price generator sends events like this:
 event = {
@@ -762,8 +764,9 @@ response = requests.post(
 response.raise_for_status()
 ```
 
-The price generator reads the same UUID from the generated
-`app/public/native-computation.json`.
+The price generator reads the same UUID from `GET /runtime`. Server also
+proxies the push: `POST /api/v1/instances/trading-server/sources/price-feed/push`
+takes the source's name.
 
 ## UI Components
 
@@ -780,9 +783,7 @@ The price generator reads the same UUID from the generated
 
 | File | Purpose |
 |------|---------|
-| `server/trading-sources-only.yaml` | Empty Server instance awaiting the app-owned native bundle |
-| `server/trading-native-recipe.json` | Generation input and environment-backed connection settings |
-| `app/public/native-computation.json` | Generated canonical native group; no resolved secrets |
+| `server/trading-sources-only.yaml` | Server configuration: the instance's definition with its sources and bootstrap providers |
 | `database/docker-compose.yml` | PostgreSQL container with replication |
 | `database/init.sql` | Schema, sample data, replication setup |
 | `build-local-plugins.sh` | Builds and validates a matched local server/plugin set |
@@ -790,7 +791,8 @@ The price generator reads the same UUID from the generated
 | `app/src/components/TradingQueryTable.tsx` | App-owned normal/fullscreen cards sharing query, sort and animation state |
 | `app/src/components/QueryInspector.tsx` / `CodeViewerDialog.tsx` | On-demand definition reads and tutorial/code presentation |
 | `app/src/services/queries.ts` | Continuous query definitions |
-| `app/src/drasi/config.ts` | App-specific Drasi config: query list, SSE reaction, content routing |
+| `app/src/drasi/config.ts` | App-specific Drasi config: query entries, SSE reaction, snapshot route |
+| `app/src/drasi/ensureTradingResources.ts` | Preflight and guarded definition merge of the Trading entries |
 | `app/src/drasi/queryOptions.ts` | Per-query key/transform/sort options passed to the shared components |
 | `mock-generator/simple_price_generator.py` | Simulated market data feed |
 
@@ -805,8 +807,8 @@ binding or initialization error.
 
 ### Queries not updating
 
-1. Check sources are running: `curl http://localhost:8280/api/v1/instances/trading-server/sources`
-2. Check queries exist: `curl http://localhost:8280/api/v1/instances/trading-server/queries`
+1. Check every component is Running: `curl http://localhost:8280/api/v1/instances/trading-server/runtime`
+2. Check the queries are in the definition: `curl http://localhost:8280/api/v1/instances/trading-server/definition`
 3. Check SSE connection in browser DevTools (Network tab, filter by EventSource)
 
 ### Existing database and recovery
@@ -830,7 +832,7 @@ lsof -i :5632  # PostgreSQL
 
 ### Local plugins are incompatible
 
-Local plugin mode requires Drasi Server and all five plugins to resolve
+Local plugin mode requires Drasi Server and all six plugins to resolve
 `drasi-core`, `drasi-lib`, `drasi-plugin-sdk`, `drasi-host-sdk`, and
 `drasi-ffi-primitives` from the same local checkout. Cargo patches still obey dependency version requirements;
 an enabled patch is ignored when the local package version does not satisfy the

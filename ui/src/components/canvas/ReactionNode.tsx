@@ -1,28 +1,10 @@
 import { memo } from "react";
-import { type NodeProps } from "@xyflow/react";import {
-  Zap,
-  Globe,
-  Radio,
-  FileText,
-  Rss,
-  Server,
-  Gauge,
-  Activity,
-} from "lucide-react";
+import { type NodeProps } from "@xyflow/react";
+import { Activity } from "lucide-react";
 import NodeShell from "./NodeShell";
 import type { ComponentStatus } from "@/utils/colors";
-import { useApi } from "@/hooks/useApi";
-
-const ICON_MAP: Record<string, React.ElementType> = {
-  log: FileText,
-  http: Globe,
-  "http-adaptive": Globe,
-  grpc: Radio,
-  "grpc-adaptive": Radio,
-  sse: Rss,
-  platform: Server,
-  profiler: Gauge,
-};
+import { startComponent, stopComponent } from "@/api/definition";
+import { reactionIcon, shortKind } from "@/utils/kindIcons";
 
 interface ReactionNodeData {
   id: string;
@@ -30,7 +12,6 @@ interface ReactionNodeData {
   status: string;
   expanded?: boolean;
   locked?: boolean;
-  queryIds?: string[];
   properties?: Record<string, unknown>;
   error?: string;
   graphHandles?: "source" | "target" | "both";
@@ -40,15 +21,15 @@ interface ReactionNodeData {
 
 export default memo(function ReactionNode({ data, id: nodeId }: NodeProps) {
   const d = data as unknown as ReactionNodeData;
-  const Icon = ICON_MAP[d.kind] || Zap;
+  const Icon = reactionIcon(d.kind);
   const expanded = !!d.expanded;
-  const { startReaction, stopReaction } = useApi(d.instanceId);
 
   const handleStartStop = () => {
+    if (!d.instanceId) return;
     if (d.status === "Running") {
-      stopReaction(d.id);
+      void stopComponent(d.instanceId, "reactions", d.id).catch(() => undefined);
     } else if (d.status === "Stopped" || d.status === "Error") {
-      startReaction(d.id);
+      void startComponent(d.instanceId, "reactions", d.id).catch(() => undefined);
     }
   };
 
@@ -78,8 +59,8 @@ export default memo(function ReactionNode({ data, id: nodeId }: NodeProps) {
             <div className="text-xs font-semibold text-drasi-text-primary truncate">
               {d.id}
             </div>
-            <div className="text-[10px] text-drasi-text-secondary uppercase tracking-wider">
-              {d.kind}
+            <div className="text-[10px] text-drasi-text-secondary uppercase tracking-wider truncate" title={d.kind}>
+              {shortKind(d.kind)}
             </div>
           </div>
         </>

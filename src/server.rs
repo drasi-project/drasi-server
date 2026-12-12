@@ -1300,3 +1300,7 @@ mod definition_tests;
 #[cfg(test)]
 #[path = "server/component_api_tests.rs"]
 mod component_api_tests;
+
+#[cfg(test)]
+#[path = "server/persistence_tests.rs"]
+mod persistence_tests;

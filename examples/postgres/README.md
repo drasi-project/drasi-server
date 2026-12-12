@@ -105,35 +105,23 @@ consumer membership are errors, not permission to start a consumer at the head.
 
 ## Mixed PostgreSQL/HTTP initialization
 
-Trading keeps its queries in `../trading/app/src/services/queries.ts`. Its export
-script combines those declarations with `server/trading-native-recipe.json` and
-the actual PG/HTTP factory metadata:
+Trading keeps its queries in `../trading/app/src/services/queries.ts`. The
+Server starts the instance from `../trading/server/trading-sources-only.yaml`,
+a graph definition with the PostgreSQL and HTTP sources and their bootstrap
+providers. At startup the app merges its `drasi.query/indexed` queries and its
+SSE reaction into that definition with one
+`PUT /api/v1/instances/{instanceId}/definition?mode=merge&expectedRevision=N`
+request. It does not create one PostgreSQL source per query. Existing entries
+with the same names must match the app's; otherwise setup fails and writes
+nothing.
 
-```bash
-cd examples/trading/app
-node --import tsx scripts/export-native-recipe.ts \
-  ../../../target/debug/examples/native-postgres ../../../target/debug
-```
-
-This writes `app/public/native-computation.json`. The app installs the complete
-fixed-member source/query group with one existing
-`POST /api/v1/instances/{instanceId}/computation/components` request, then creates
-its SSE output. It does not create one PostgreSQL source per query or silently
-repair a partial group. Existing definitions, references and consumer bindings
-must match; membership changes require an explicit group replacement.
-
-Bootstrap providers are visible graph nodes. The generator adds one provider
-node per source (`drasi.postgres/shared-row-bootstrap` or
-`drasi.network/http-bootstrap`, named `<source>-bootstrap`) connected by a
-bootstrap edge to that source's `bootstrap` input. Each query gets a bootstrap
-edge from every input source's `snapshot` output to its own `bootstrap` input,
-so a query with both PostgreSQL and HTTP inputs bootstraps from both sources
-over its bootstrap pipes. The source coordinates each session and relays it to
-its provider; the PostgreSQL provider's `source_progress` dependency lists the
-actual progress owner of every query that bootstraps through it.
+Bootstrap providers are named definition entries: one per source
+(`drasi.postgres/snapshot` or `drasi.network/http-bootstrap`, named
+`<source>-bootstrap`) that the source names in its `bootstrap.provider`. A query
+with both PostgreSQL and HTTP inputs bootstraps from both sources.
 
 Trading's real API exposes the original 50-price JSONL seed at
-`/api/initial-prices`. Native HTTP bootstrap reads it before live prices begin.
+`/api/initial-prices`. HTTP bootstrap reads it before live prices begin.
 The price generator waits for all real queries to be Running. HTTP snapshots
 have no atomic replay cursor: this application ordering is not a durable or
 gap-free HTTP recovery protocol.

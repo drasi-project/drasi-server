@@ -1,7 +1,7 @@
 import { useCallback } from "react";
-import { Info, LayoutGrid, FileStack, Package, Layers, ScrollText } from "lucide-react";
+import { Info, LayoutGrid, FileCode, History, Package, Layers, ScrollText } from "lucide-react";
 
-export type SidebarTab = "component" | "catalog" | "solutions" | "plugins" | "instances" | "logs";
+export type SidebarTab = "component" | "catalog" | "definition" | "history" | "plugins" | "instances" | "logs";
 
 interface IconRailProps {
   activeTab: SidebarTab | null;
@@ -12,7 +12,8 @@ interface IconRailProps {
 
 const mainTabs: { id: SidebarTab; icon: React.ElementType; label: string }[] = [
   { id: "catalog", icon: LayoutGrid, label: "Components" },
-  { id: "solutions", icon: FileStack, label: "Solutions" },
+  { id: "definition", icon: FileCode, label: "Definition" },
+  { id: "history", icon: History, label: "History" },
   { id: "plugins", icon: Package, label: "Plugins" },
   { id: "instances", icon: Layers, label: "Instances" },
   { id: "logs", icon: ScrollText, label: "Logs" },

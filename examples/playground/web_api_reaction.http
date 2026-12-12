@@ -18,21 +18,25 @@
 
 @hostname = localhost
 @port = 8380
-@reaction_id = all
+@reaction_id = sse-products-query
 
 ### GET LIST of all reactions
-GET http://{{hostname}}:{{port}}/api/v1/reactions
+GET http://{{hostname}}:{{port}}/api/v1/instances/playground-server/reactions
 
-### GET STATE of a specific reaction
-GET http://{{hostname}}:{{port}}/api/v1/reactions/{{reaction_id}}
+### GET the definition entry of a specific reaction
+GET http://{{hostname}}:{{port}}/api/v1/instances/playground-server/reactions/{{reaction_id}}
 
-### GET RESULTS of a specific reaction
-GET http://{{hostname}}:{{port}}/api/v1/reactions/{{reaction_id}}/results
+### GET STATUS of a specific reaction
+GET http://{{hostname}}:{{port}}/api/v1/instances/playground-server/reactions/{{reaction_id}}/status
+
+### GET the current rows of the reaction's query (its SSE snapshot route; each
+### query's reaction `sse-<query>` listens on its own port from 8381)
+GET http://{{hostname}}:8381/snapshot/products-query
 
 ### START a specific reaction
-POST http://{{hostname}}:{{port}}/api/v1/reactions/{{reaction_id}}/start
+POST http://{{hostname}}:{{port}}/api/v1/instances/playground-server/reactions/{{reaction_id}}/start
 Content-Type: application/json
 
 ### STOP a specific reaction
-POST http://{{hostname}}:{{port}}/api/v1/reactions/{{reaction_id}}/stop
+POST http://{{hostname}}:{{port}}/api/v1/instances/playground-server/reactions/{{reaction_id}}/stop
 Content-Type: application/json

@@ -3,10 +3,9 @@
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
 
-import { DrasiClient, DrasiError, type Component, type DrasiErrorDetails } from '@drasi/react/client';
+import { DrasiClient, DrasiError, type Component, type ComponentEntry, type DrasiErrorDetails } from '@drasi/react/client';
 import {
-  TRADING_NATIVE_COMPUTATION, TRADING_QUERIES, TRADING_QUERY_IDS, TRADING_REACTION,
-  type TradingQueryDefinition,
+  TRADING_DEFINITION, TRADING_QUERIES, TRADING_QUERY_IDS, TRADING_REACTION, tradingQueryEntry,
 } from './config';
 
 const SETUP_TIMEOUT_MS = 60000;
@@ -21,46 +20,25 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-const nativeDefinition = TRADING_NATIVE_COMPUTATION.definition;
-const nativeIds = new Set(nativeDefinition.components.map(component => component.descriptor.id));
-// The server reports query inputs by component UUID; definitions use names.
-const nativeIdsByName = new Map(nativeDefinition.components.map(component =>
-  [component.name, component.descriptor.id] as const));
-const resourceIds = new Set(nativeDefinition.resources.map(resource => resource.id));
-const componentId = (value: unknown) =>
-  isRecord(value) && isRecord(value.descriptor) ? value.descriptor.id : undefined;
-const resourceId = (value: unknown) => isRecord(value) ? value.id : undefined;
-const ownedRelationship = (value: unknown) => {
-  if (!isRecord(value) || !isRecord(value.definition)) return false;
-  return [value.definition.from, value.definition.to].some(endpoint =>
-    isRecord(endpoint) && typeof endpoint.component === 'string' && nativeIds.has(endpoint.component));
-};
-
-function owned(values: unknown, ids: Set<string>, key: (value: unknown) => unknown): unknown[] {
-  if (!Array.isArray(values)) throw new DrasiError('INVALID_PAYLOAD');
-  return values.filter(value => {
-    const id = key(value);
-    return typeof id === 'string' && ids.has(id);
-  });
+interface ExpectedEntry {
+  readonly kind: string;
+  readonly inputs: readonly string[];
+  readonly config: Readonly<Record<string, unknown>>;
 }
 
-function matchesNativeDefinition(actual: Record<string, unknown>): boolean {
-  const sorted = (values: unknown[]) => values.map(canonical).sort();
-  if (actual.version !== nativeDefinition.version || actual.graph_id !== nativeDefinition.graph_id ||
-      canonical(sorted(owned(actual.components, nativeIds, componentId))) !== canonical(sorted(nativeDefinition.components)) ||
-      canonical(sorted(owned(actual.resources, resourceIds, resourceId))) !== canonical(sorted(nativeDefinition.resources))) return false;
-  for (const field of ['relationships', 'boundary_relationships'] as const) {
-    const values = actual[field];
-    if (!Array.isArray(values) ||
-        canonical(sorted(values.filter(ownedRelationship))) !== canonical(sorted(nativeDefinition[field]))) return false;
-  }
-  for (const field of ['resource_configurations', 'resource_dependencies'] as const) {
-    const values = actual[field];
-    if (!isRecord(values)) return false;
-    const selected = Object.fromEntries(Object.entries(values).filter(([id]) => resourceIds.has(id)));
-    if (canonical(selected) !== canonical(nativeDefinition[field])) return false;
-  }
-  return true;
+/**
+ * An existing entry is the app's own when it has the same kind and inputs and
+ * every setting the app writes. Settings the app does not write are the
+ * operator's to choose.
+ */
+function matchesEntry(actual: ComponentEntry, expected: ExpectedEntry): boolean {
+  const config = actual.config ?? {};
+  const sameQuery = (key: string, value: unknown) => key === 'query' && typeof value === 'string' &&
+    typeof config.query === 'string' && config.query.trim() === value.trim();
+  return actual.kind === expected.kind &&
+    canonical(actual.inputs ?? []) === canonical(expected.inputs) &&
+    Object.entries(expected.config).every(([key, value]) =>
+      sameQuery(key, value) || canonical(config[key]) === canonical(value));
 }
 
 /** Only positively identified, known Trading resources are eligible for setup. */
@@ -83,7 +61,8 @@ async function request(
     signal.throwIfAborted();
     const response = await fetcher(url, { ...init, signal: controller.signal });
     details.status = response.status;
-    if (response.status === 409 && init.method === 'POST') return { status: 409, data: null };
+    // A revision conflict means another writer changed the definition first.
+    if (response.status === 409 && init.method === 'PUT') return { status: 409, data: null };
     if (!response.ok) {
       throw new DrasiError(response.status === 401 ? 'UNAUTHENTICATED'
         : response.status === 403 ? 'FORBIDDEN'
@@ -125,21 +104,6 @@ export async function resolveTradingInstance(
   return data[0].id;
 }
 
-function queryContract(config: TradingQueryDefinition): string {
-  return JSON.stringify({
-    query: config.query.trim(),
-    language: config.queryLanguage,
-    inputs: config.inputs.map(input => typeof input === 'string' ? { component: input } : input).map(input => ({
-      component: input.id ?? nativeIdsByName.get(input.component ?? '') ?? input.component,
-      port: input.port ?? null, pipeline: input.pipeline ?? [],
-      nodes: input.nodes ?? [], relations: input.relations ?? [],
-    })),
-    joins: (config.joins ?? []).map(join => ({
-      id: join.id, keys: join.keys.map(key => ({ label: key.label, property: key.property })),
-    })),
-  });
-}
-
 function delay(signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
@@ -160,24 +124,26 @@ interface SetupOptions {
   fetch: typeof fetch;
 }
 
+const MAX_REVISION_RETRIES = 3;
+
 async function prepare(
   { client, serverUrl, fetch: fetcher }: SetupOptions, signal: AbortSignal, active: DrasiErrorDetails,
 ): Promise<void> {
   const instanceId = client.instanceId;
+  const instanceUrl = `${serverUrl}/api/v1/instances/${encodeURIComponent(instanceId)}`;
   const details = (kind: 'query' | 'reaction', id: string) => ({ instanceId, resourceKind: kind, resourceId: id });
-  const url = (kind: 'query' | 'reaction', id?: string, start = false) =>
-    `${serverUrl}/api/v1/instances/${encodeURIComponent(instanceId)}/${kind === 'query' ? 'queries' : 'reactions'}` +
-      (id === undefined ? '' : `/${encodeURIComponent(id)}${start ? '/start' : ''}`);
-  const checkState = (component: Component<unknown>, kind: 'query' | 'reaction') => {
-    if (!['Running', 'Starting', 'Reconfiguring', 'Stopped', 'Added'].includes(component.status)) {
-      throw new DrasiError('RESOURCE_UNAVAILABLE', { ...details(kind, component.id), resourceStatus: component.status });
+  const checkState = (component: Component<ComponentEntry>, kind: 'query' | 'reaction') => {
+    if (component.status !== undefined &&
+        !['Running', 'Starting', 'Reconfiguring', 'Stopped', 'Added'].includes(component.status)) {
+      throw new DrasiError('RESOURCE_UNAVAILABLE', { ...details(kind, component.name), resourceStatus: component.status });
     }
   };
-  const readQuery = async (definition: TradingQueryDefinition) => {
-    Object.assign(active, details('query', definition.id));
-    const component = await client.getQuery(definition.id, signal);
-    if (queryContract(component.config) !== queryContract(definition)) {
-      throw new DrasiError('INCOMPATIBLE_RESOURCE', details('query', definition.id));
+  const readQuery = async (id: string) => {
+    Object.assign(active, details('query', id));
+    const component = await client.getQuery(id, signal);
+    const definition = TRADING_QUERIES.find(query => query.id === id)!;
+    if (!matchesEntry(component.entry, tradingQueryEntry(definition))) {
+      throw new DrasiError('INCOMPATIBLE_RESOURCE', details('query', id));
     }
     checkState(component, 'query');
     return component;
@@ -185,12 +151,7 @@ async function prepare(
   const readReaction = async () => {
     Object.assign(active, details('reaction', TRADING_REACTION.id));
     const component = await client.getReaction(signal);
-    const { queries, ...config } = component.config;
-    // The server may report each subscribed query by name or by its UUID.
-    const sameQueries = queries.length === TRADING_QUERY_IDS.length && TRADING_QUERY_IDS.every((name, index) =>
-      queries[index] === name || queries[index] === nativeIdsByName.get(name));
-    if (!sameQueries || Object.entries(TRADING_REACTION).some(([key, value]) =>
-      JSON.stringify(config[key]) !== JSON.stringify(value))) {
+    if (!matchesEntry(component.entry, TRADING_REACTION.entry)) {
       throw new DrasiError('INCOMPATIBLE_RESOURCE', details('reaction', TRADING_REACTION.id));
     }
     checkState(component, 'reaction');
@@ -203,104 +164,67 @@ async function prepare(
       throw error;
     }
   };
-
-  // Preflight the whole known bundle before any write. Do not partially create
-  // around an authorization, malformed-data or conflicting-definition failure.
-  let ready = true;
-  const present: string[] = [];
-  for (const definition of TRADING_QUERIES) {
-    const component = await readOptional(() => readQuery(definition), 'QUERY_NOT_FOUND');
-    if (component) present.push(definition.id);
-    if (component?.status !== 'Running') ready = false;
-  }
-  const reaction = await readOptional(readReaction, 'REACTION_NOT_FOUND');
-  const nativeUrl = `${serverUrl}/api/v1/instances/${encodeURIComponent(instanceId)}/computation`;
-  const bundleDetails = details('query', TRADING_QUERY_IDS.find(id => !present.includes(id)) ?? TRADING_QUERY_IDS[0]);
-  const readNative = async () => {
-    Object.assign(active, bundleDetails);
-    const { data } = await request(fetcher, `${nativeUrl}/configuration`, signal, {}, bundleDetails);
-    if (!isRecord(data) || data.version !== 2 || !isRecord(data.instance)) {
-      throw new DrasiError('INVALID_PAYLOAD', bundleDetails);
+  const readAll = async () => {
+    const queries = [];
+    for (const id of TRADING_QUERY_IDS) {
+      queries.push([id, await readOptional(() => readQuery(id), 'QUERY_NOT_FOUND')] as const);
     }
-    for (const kind of ['sources', 'queries'] as const) {
-      const declarations = data.instance[kind];
-      if (!Array.isArray(declarations)) throw new DrasiError('INVALID_PAYLOAD', bundleDetails);
-      if (declarations.some(value => isRecord(value) && typeof value.id === 'string' && nativeIds.has(value.id))) {
-        throw new DrasiError('INCOMPATIBLE_RESOURCE', bundleDetails);
-      }
-    }
-    if (data.native_components === undefined || data.native_components === null) return null;
-    if (!isRecord(data.native_components) || !isRecord(data.native_components.topology)) {
-      throw new DrasiError('INVALID_PAYLOAD', bundleDetails);
-    }
-    return data.native_components.topology;
+    return { queries, reaction: await readOptional(readReaction, 'REACTION_NOT_FOUND') };
   };
-  let topology = await readNative();
-  if (present.length === 0 &&
-      (topology === null || (owned(topology.components, nativeIds, componentId).length === 0 &&
-        owned(topology.resources, resourceIds, resourceId).length === 0))) {
-    await request(fetcher, `${nativeUrl}/components`, signal, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(TRADING_NATIVE_COMPUTATION),
-    }, bundleDetails);
-    topology = await readNative(); // A 409 must prove the exact winning group, not just query names.
-  }
-  if (topology === null || !matchesNativeDefinition(topology)) {
-    throw new DrasiError('INCOMPATIBLE_RESOURCE', bundleDetails);
-  }
-  // A concurrent tab may have installed the complete group after our preflight.
-  for (const definition of TRADING_QUERIES.filter(query => !present.includes(query.id))) {
-    if (await readOptional(() => readQuery(definition), 'QUERY_NOT_FOUND') === null) {
-      throw new DrasiError('INCOMPATIBLE_RESOURCE', details('query', definition.id));
-    }
-  }
-  if (ready && reaction?.status === 'Running') return;
 
-  const ensure = async (
-    kind: 'query' | 'reaction', id: string, body: object,
-    read: () => Promise<Component<unknown>>,
+  // Preflight every Trading entry before any write. Do not merge around an
+  // authorization, malformed-data or conflicting-entry failure.
+  let current = await readAll();
+  const missing = () => current.queries.some(([, component]) => component === null) || current.reaction === null;
+  for (let attempt = 0; missing(); attempt += 1) {
+    if (attempt === MAX_REVISION_RETRIES) throw new DrasiError('INCOMPATIBLE_RESOURCE', active);
+    const firstMissing = current.queries.find(([, component]) => component === null)?.[0];
+    const target = firstMissing === undefined
+      ? details('reaction', TRADING_REACTION.id) : details('query', firstMissing);
+    Object.assign(active, target);
+    const { data: runtime } = await request(fetcher, `${instanceUrl}/runtime`, signal, {}, target);
+    if (!isRecord(runtime) || typeof runtime.revision !== 'number') throw new DrasiError('INVALID_PAYLOAD', target);
+    // Merging adds the missing entries and leaves identical ones unchanged.
+    // The revision guard makes a concurrent writer re-run the preflight.
+    await request(fetcher, `${instanceUrl}/definition?mode=merge&expectedRevision=${runtime.revision}`, signal, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(TRADING_DEFINITION),
+    }, target);
+    current = await readAll();
+  }
+
+  const start = async (
+    kind: 'query' | 'reaction', id: string, read: () => Promise<Component<ComponentEntry>>,
+    known: Component<ComponentEntry>,
   ) => {
     signal.throwIfAborted();
-    let component = await readOptional(read, kind === 'query' ? 'QUERY_NOT_FOUND' : 'REACTION_NOT_FOUND');
-    let started = false;
-    if (!component) {
-      if (kind === 'query') throw new DrasiError('INCOMPATIBLE_RESOURCE', details(kind, id));
-      const result = await request(fetcher, url(kind), signal, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      }, details(kind, id));
-      started = result.status !== 409; // autoStart was requested only on our successful create.
-      component = await read(); // Also validates the winner of a concurrent create.
-    }
-    if (['Stopped', 'Added'].includes(component.status) && !started) {
+    let component = known;
+    if (component.status === 'Stopped') {
       component = await read(); // Another tab may already have started it.
-      if (['Stopped', 'Added'].includes(component.status)) {
-        try {
-          await request(fetcher, url(kind, id, true), signal, { method: 'POST' }, details(kind, id));
-        } catch (error) {
-          // The server can report a racing start as an operation error rather
-          // than 409. Accept it only after a successful, compatible active read.
-          if (!(error instanceof DrasiError) || error.status === undefined || error.status < 400 ||
-              error.status === 401 || error.status === 403) throw error;
-          component = await read();
-          if (!['Running', 'Starting', 'Reconfiguring'].includes(component.status)) throw error;
-        }
-        component = await read();
-      }
     }
+    if (component.status === 'Stopped') {
+      const collection = kind === 'query' ? 'queries' : 'reactions';
+      try {
+        await request(fetcher, `${instanceUrl}/${collection}/${encodeURIComponent(id)}/start`, signal,
+          { method: 'POST' }, details(kind, id));
+      } catch (error) {
+        // The server can report a racing start as an operation error. Accept
+        // it only after a compatible, active read.
+        if (!(error instanceof DrasiError) || error.status === undefined || error.status < 400 ||
+            error.status === 401 || error.status === 403) throw error;
+        component = await read();
+        if (!['Running', 'Starting', 'Reconfiguring'].includes(component.status ?? '')) throw error;
+      }
+      component = await read();
+    }
+    // A component without a status is not built yet; the instance converges it.
     while (component.status !== 'Running') {
       await delay(signal);
       component = await read();
     }
   };
-  // Membership was installed as one native batch. Existing query restart APIs
-  // retain the graph's stop/reinitialize/resume barrier for the shared producer.
-  for (const definition of TRADING_QUERIES) {
-    await ensure('query', definition.id, { ...definition, autoStart: true }, () => readQuery(definition));
-  }
-  await ensure('reaction', TRADING_REACTION.id, {
-    ...TRADING_REACTION, queries: TRADING_QUERY_IDS, autoStart: true,
-  }, readReaction);
+  for (const [id, component] of current.queries) await start('query', id, () => readQuery(id), component!);
+  await start('reaction', TRADING_REACTION.id, readReaction, current.reaction!);
 }
 
 interface Flight {

@@ -5,6 +5,9 @@
 
 import { test, expect, expectSymbols, openTrading, panel, row, tradingDialog, prepareTradingPage } from './fixtures';
 
+/** A definition merge or a start: everything setup may write. */
+const isWrite = (item: { method: string }) => item.method === 'POST' || item.method === 'PUT';
+
 test('stopped setup restarts only the known resources before reconnecting', async ({ page, request }) => {
   await openTrading(page);
   expect((await request.post('/__fixture/stopped')).ok()).toBe(true);
@@ -13,8 +16,8 @@ test('stopped setup restarts only the known resources before reconnecting', asyn
   await expectSymbols(page, 'Watchlist', ['AAPL', 'MSFT']);
   await expect(panel(page, 'Portfolio').getByText('$2,000.00')).toBeVisible();
   const state = await (await request.get('/__fixture/state')).json();
-  const writes = state.requests.filter((item: { method: string }) => item.method === 'POST');
-  expect(writes.slice(2).map((item: { path: string }) => item.path)).toEqual([
+  const writes = state.requests.filter(isWrite);
+  expect(writes.slice(1).map((item: { path: string }) => item.path)).toEqual([
     '/api/v1/instances/trading-server/queries/watchlist-query/start',
     '/api/v1/instances/trading-server/reactions/sse-stream/start',
   ]);
@@ -31,10 +34,9 @@ test('concurrent tabs share app-owned setup without duplicate start storms', asy
     await second.clock.resume();
     await Promise.all([openTrading(page), openTrading(second)]);
     const state = await (await request.get('/__fixture/state')).json();
-    const writes = state.requests.filter((item: { method: string }) => item.method === 'POST');
+    const writes = state.requests.filter(isWrite);
     expect(writes.map((item: { path: string }) => item.path)).toEqual([
-      '/api/v1/instances/trading-server/computation/components',
-      '/api/v1/instances/trading-server/reactions',
+      '/api/v1/instances/trading-server/definition',
     ]);
     expect(state.connections).toBe(2); // One per independent tab, never a setup connection.
     expect(errors).toEqual([]);
@@ -73,17 +75,16 @@ test('a second tab retries an unavailable existing stream without provisioning',
 test('fresh automatic setup and existing-resource reload use the unchanged startup contract', async ({ page, request }) => {
   await openTrading(page);
   const initial = await (await request.get('/__fixture/state')).json();
-  expect(initial.requests.filter((item: { method: string }) => item.method === 'POST')
+  expect(initial.requests.filter(isWrite)
     .map((item: { path: string }) => item.path)).toEqual([
-    '/api/v1/instances/trading-server/computation/components',
-    '/api/v1/instances/trading-server/reactions',
+    '/api/v1/instances/trading-server/definition',
   ]);
   expect(initial.connections).toBe(1);
   await page.reload();
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
   await expectSymbols(page, 'Watchlist', ['AAPL', 'MSFT']);
   const reloaded = await (await request.get('/__fixture/state')).json();
-  expect(reloaded.requests.filter((item: { method: string }) => item.method === 'POST')).toHaveLength(2);
+  expect(reloaded.requests.filter(isWrite)).toHaveLength(1);
   expect(reloaded.connections).toBe(1);
 });
 

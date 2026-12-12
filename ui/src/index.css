@@ -154,6 +154,12 @@
            hover:text-drasi-text-primary;
   }
 
+  .field-input {
+    @apply w-full bg-drasi-card border border-drasi-border rounded-lg px-3 py-2
+           text-sm text-drasi-text-primary
+           focus:outline-none focus:ring-1 focus:ring-drasi-source disabled:opacity-60;
+  }
+
   .type-card {
     @apply flex flex-col items-center gap-2 p-4 rounded-xl
            bg-drasi-surface border border-drasi-border

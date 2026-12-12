@@ -10,7 +10,7 @@ import {
   type DrasiClientOptions,
   type ConnectionStatus,
   type DrasiError,
-  type QueryConfig,
+  type QueryEntry,
   type ResultRow,
   type QueryStatus,
   type QueryErrorScope,
@@ -203,14 +203,14 @@ export function Consumer(): ReactNode {
   const scope: QueryErrorScope | null = temperatures.errorScope;
   const retryQuery: () => void = temperatures.retry;
   const definition: UseDrasiQueryDefinitionResult = useDrasiQueryDefinition('temperatures');
-  const config: QueryConfig | null = definition.config;
+  const entry: QueryEntry | null = definition.entry;
   const definitionError: DrasiError | null = definition.error;
   const loading: boolean = definition.loading;
   const status: ConnectionStatus = useDrasiConnectionStatus();
   const url: string | null = useDrasiServerUiUrl();
   const owner: DrasiContextValue = useDrasiClient();
   const retryConnection: () => void = owner.retry;
-  void [rows, unknownRows, wrongRows, resultError, lastUpdate, config, definitionError, loading, status, url, owner,
+  void [rows, unknownRows, wrongRows, resultError, lastUpdate, entry, definitionError, loading, status, url, owner,
     filtered, queryStatus, stale, scope, retryQuery, retryConnection];
   return createElement('p', null, temperatures.data?.[0]?.celsius ?? 'waiting');
 }

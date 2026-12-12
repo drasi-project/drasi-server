@@ -1,5 +1,5 @@
-import { useEffect, useCallback, useState } from "react";
-import { subscribeComponentEvents } from "./useApi";
+import { useEffect, useCallback, useRef, useState } from "react";
+import { subscribeComponentEvents } from "./componentEvents";
 import type { ComponentEvent } from "@/api/types";
 import type { EventEntry } from "@/components/events/EventPanel";
 
@@ -26,9 +26,9 @@ function severityFor(status: string): EventEntry["type"] {
 /**
  * Build a human-readable message for a ComponentEvent.
  */
-function formatMessage(event: ComponentEvent): string {
+function formatMessage(event: ComponentEvent, names: Map<string, string>): string {
   const kind = event.componentType;
-  const id = event.componentId;
+  const id = names.get(event.componentId) ?? event.componentId;
   const status = event.status.toLowerCase();
   const base = `${kind} '${id}' ${status}`;
   return event.message ? `${base} — ${event.message}` : base;
@@ -43,20 +43,20 @@ let idCounter = 0;
  * These are the raw server-side events (Added, Removed, Starting,
  * Running, Stopped, Error, etc.) — not query-result or reaction data.
  */
-export function useComponentEventLog(instanceId?: string) {
+export function useComponentEventLog(instanceId?: string, names: Map<string, string> = new Map()) {
   const [entries, setEntries] = useState<EventEntry[]>([]);
+  // Events name a component by its UUID; the log shows its name.
+  const latestNames = useRef(names);
+  latestNames.current = names;
 
   useEffect(() => {
     setEntries([]);
     if (!instanceId) return;
     const unsub = subscribeComponentEvents((event: ComponentEvent) => {
-      // Skip internal components (prefixed with __)
-      if (event.componentId.startsWith("__")) return;
-
       const entry: EventEntry = {
         id: `sse-${++idCounter}`,
         timestamp: event.timestamp || new Date().toISOString(),
-        message: formatMessage(event),
+        message: formatMessage(event, latestNames.current),
         type: severityFor(event.status),
       };
 

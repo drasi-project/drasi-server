@@ -20,16 +20,33 @@
 @port = 8280
 @source_id = price-feed
 
-### GET LIST of all sources
-GET http://{{hostname}}:{{port}}/api/v1/sources
+### GET LIST of all source entries
+GET http://{{hostname}}:{{port}}/api/v1/instances/trading-server/sources
 
-### GET STATE of a specific source
-GET http://{{hostname}}:{{port}}/api/v1/sources/{{source_id}}
+### GET the definition entry of a specific source
+GET http://{{hostname}}:{{port}}/api/v1/instances/trading-server/sources/{{source_id}}
+
+### GET STATUS (and component UUID) of a specific source
+GET http://{{hostname}}:{{port}}/api/v1/instances/trading-server/sources/{{source_id}}/status
+
+### PUSH a price through Server to the HTTP source
+POST http://{{hostname}}:{{port}}/api/v1/instances/trading-server/sources/{{source_id}}/push
+Content-Type: application/json
+
+{
+  "operation": "update",
+  "element": {
+    "type": "node",
+    "id": "price_AAPL",
+    "labels": ["stock_prices"],
+    "properties": {"symbol": "AAPL", "price": 175.5, "previous_close": 174.0, "volume": 45000000}
+  }
+}
 
 ### START a specific source
-POST http://{{hostname}}:{{port}}/api/v1/sources/{{source_id}}/start
+POST http://{{hostname}}:{{port}}/api/v1/instances/trading-server/sources/{{source_id}}/start
 Content-Type: application/json
 
 ### STOP a specific source
-POST http://{{hostname}}:{{port}}/api/v1/sources/{{source_id}}/stop
+POST http://{{hostname}}:{{port}}/api/v1/instances/trading-server/sources/{{source_id}}/stop
 Content-Type: application/json

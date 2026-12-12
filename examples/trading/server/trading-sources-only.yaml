@@ -20,8 +20,7 @@ persistConfig: false
 verifyPlugins: true
 # The definition is the sources part of the definition corpus seed
 # (drasi-core components/host-sdk/tests/definition_corpus/documents/drasi-server/
-# examples/trading/trading.yaml). The Trading app has not been ported to the
-# definition API yet (docs/remaining-work.md, SW-42).
+# examples/trading/trading.yaml); the Trading app merges the rest.
 # Use the matching local libraries built by ../build-local-plugins.sh.
 autoInstallPlugins: false
 plugins: []

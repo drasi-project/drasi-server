@@ -2,69 +2,53 @@
 
 [Package overview](../README.md)
 
-## Server and read-only DTO contract
+## Server and read-only contract
 
 Every REST operation uses
 `/api/v1/instances/{encodedInstanceId}/...`; there is no discovery-order
 fallback. Subscriptions must belong to the configured `outputIds`. Optional
 inspection may read another query within that same explicit instance.
-Validation checks lifecycle status, SSE reaction kind and query membership.
-It does not compare desired query text or overwrite deployment settings.
+Validation checks lifecycle status, the SSE reaction's kind and that it reads
+each query. It does not compare desired query text or overwrite deployment
+settings.
 
-Full-view responses contain
-`{ success: true, data: { id, status, links, config, error_message? }, error: null }`.
-The request is `GET .../queries/{id}?view=full` or
-`GET .../reactions/{id}?view=full`. The exported read types are:
+A component is read with two requests: `GET .../queries/{name}` (or
+`.../reactions/{name}`) returns `{ success: true, data: entry, error: null }`,
+the component's `name` and its graph-definition entry, and
+`GET .../{name}/status` returns its running state. The exported read types are:
 
 | Type | Validated fields |
 | --- | --- |
-| `Component<T>` | `{ id: string, status: ComponentStatus, links: ComponentLinks, config: T, error_message?: string }`; ID and links must match the requested instance/resource. |
-| `ComponentLinks` | `{ self: string, full: string }`; resource and `?view=full` links, normalized to encoded instance-scoped paths. |
+| `Component<T>` | `{ name: string, id?: string, status?: ComponentStatus, errorMessage?: string, entry: T }`; the entry and the status must be the requested component's. `status` is absent while the graph has not built the component. |
 | `ComponentStatus` | `'Starting' \| 'Running' \| 'Stopping' \| 'Stopped' \| 'Error' \| 'Reconfiguring' \| 'Added' \| 'Removed'`. |
-| `QueryLanguage` | `'Cypher' \| 'GQL'`; the server must return an explicit value. |
-| `QueryConfig` | Required `id: string`, `autoStart: boolean`, `query: string`, `queryLanguage: QueryLanguage`, `middleware: readonly QueryMiddleware[]`, `inputs: readonly QueryInput[]`, optional `result?: QueryResultOptions`, `enableBootstrap: boolean`, `outboxCapacity: number`, `bootstrapTimeoutSecs: number`. |
-| Optional `QueryConfig` fields | `joins?: readonly QueryJoin[]`, `priorityQueueCapacity?: number`, `dispatchBufferCapacity?: number`, `dispatchMode?: 'Channel'`, `storageBackend?: JsonValue`. Capacities/timeouts are nonnegative safe integers; absent fields do not acquire client defaults. |
-| `QueryInput` / `QueryInputObject` | A bare upstream component name (its primary output), or `{ component: string, port?: string, nodes?: readonly string[], relations?: readonly string[], pipeline?: readonly string[] }`; the server omits unset/empty optional fields. The component may be a source, another query or a transformer. |
-| `QueryResultOptions` | `{ label?: string }`: the node label of published results. It never changes the output schema. |
-| `QueryJoin` / `QueryJoinKey` | `{ id: string, keys: readonly QueryJoinKey[] }` / `{ label: string, property: string }`. Input and join ordering is retained. |
-| `QueryMiddleware` | `{ kind: string, name: string, config: Readonly<Record<string, JsonValue>> }`; configuration belongs to its server plugin. |
-| `ReactionConfig` | Required `id: string`, `kind: string`, `queries: readonly string[]`; flattened plugin fields have type `JsonValue \| undefined`, not a nested creation body. |
-| `SseReactionConfig` | Extends `ReactionConfig` with `kind: 'sse'`, `host: string`, `port: number` (integer 1–65535), `ssePath: string` (starts with `/`) and `heartbeatIntervalMs: number` (nonnegative safe integer). `getReaction()` still returns the general reaction read type. |
+| `ComponentEntry` | `name: string`, `kind: string`, optional `version`, `id`, `description` strings, `config` (a JSON object, the plugin's settings), `inputs: readonly InputEntry[]`, `autoStart: boolean`. Other entry fields (`storage`, `bootstrap`, ...) are kept as JSON. |
+| `QueryEntry` | A `ComponentEntry` whose `config.query` is the query text. |
+| `ReactionEntry` | A `ComponentEntry`; its `config` belongs to the reaction's plugin. |
+| `InputEntry` / `InputSettings` | A producer's name (`name`, or `name.port` for one of its ports), or `{ from: string, port?, toPort?, as?, initialState?, config? }`. For a query, `config` holds the input's `nodes`, `relations` and `pipeline`. Input order is kept. |
 | `JsonValue` / `ResultRow` | JSON null/boolean/number/string/readonly arrays/readonly string-keyed objects, versus `Record<string, unknown>` object rows. Wire numbers must be finite; applications must narrow row fields themselves. |
 
-These are **read DTOs, not creation DTOs**. No pass-through creation fields,
-ignored deployment options or implicit Cypher selection are offered.
-Configuration/component DTO properties and nested configuration arrays are
-readonly in declarations; do not mutate them to try to change server resources.
-Storage backend JSON and other plugin-owned JSON are exposed for inspection,
-not interpreted/executed by this client. Unknown additive server fields are
-not advertised as writable options. Required fields, enums, integer ranges,
-nested shapes and snapshot object rows are checked at runtime from `unknown`.
-Malformed/incompatible bodies fail visibly with `INVALID_PAYLOAD`; missing
-reads throw rather than returning a success-shaped `null`.
+These are **read types**. The client never creates, replaces or removes a
+component; an application or operator does that with the Server's component
+endpoints or a definition. Entry properties are readonly in declarations; do
+not mutate them to try to change server resources. Plugin settings are exposed
+for inspection, not interpreted by this client, except that validation needs
+the reaction's kind to be `drasi.network/sse-reaction` and its `inputs` to
+read each subscribed query. Required fields, statuses, input shapes and
+snapshot object rows are checked at runtime from `unknown`. Malformed or
+incompatible bodies fail visibly with `INVALID_PAYLOAD`; missing reads throw
+rather than returning a success-shaped `null`. A query the graph has not built
+yet is `RESOURCE_STARTING`.
 
-Server 0.2.3's `enableArchive` and `memoryBudgetMiB` settings belong to the
-server/instance configuration, not new fields in the unchanged v1 query read
-DTO. The client does not expose an instance-creation API. Per-query storage
-overrides remain opaque `storageBackend` JSON; no archive or memory-budget
-defaults are selected here.
+The client never follows response links and refuses REST redirects into
+another path/origin. The UI helper returns
+`${serverUrl}/ui?instance={encodedInstanceId}`.
 
-Current v1 links may spell identifiers literally. The client checks their
-identity and returns safely encoded, instance-scoped links. It never follows
-arbitrary response links, and refuses REST redirects into another path/origin.
-The UI helper returns `${serverUrl}/ui?instance={encodedInstanceId}`.
-
-The historical `test/fixtures/server-v1/contract.json` contains **actual response
-bodies** for a full query, full SSE reaction and snapshot, with backend
-revision/binary/lock/plugin provenance. They were captured by the real Trading
-harness, not inferred from synthetic fakes. Tests consume those records and
-separately mutate them to exercise malformed, unauthorized and cross-instance
-cases. The recorded query config's subscription list was rewritten once, in the fixture
-itself, from the removed `sources` field to the v1 `inputs` shape (the provenance `note` says
-so); tests consume the fixtures directly. The historical `test/fixtures/server-v1-0.2.3/contract.json` separately
-records the own rebuilt server 0.2.3 / SSE 0.3.6 / ABI 0.13 responses; the same public
-read tests consume both versions. New records are never substituted into the
-old provenance. See [verified compatibility](testing.md#verified-compatibility).
+`test/fixtures/server-v1-definition/contract.json` contains **actual response
+bodies** of a local Server: a query's entry and status, an SSE reaction's
+entry and status and the query's snapshot, with the Server and drasi-core
+revisions they were captured from. Tests consume those records and separately
+mutate them to exercise malformed, unauthorized and cross-instance cases. See
+[verified compatibility](testing.md#verified-compatibility).
 
 ## Authentication and injected transports
 

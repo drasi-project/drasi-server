@@ -3,6 +3,7 @@ import { DrasiClient } from './drasi-client';
 import { ComponentEvent, ComponentListItem, ComponentStatus, InstanceListItem, LogMessage } from './models/common';
 import { ConnectionRegistry, ServerConnectionConfig } from './sdk/config';
 import { QueryWatcher } from './query-watcher';
+import { summarizeChange } from './change-summary';
 import { LogTerminalViewer } from './observability-viewer';
 import { ObservabilityStream } from './observability-stream';
 
@@ -36,6 +37,8 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
     vscode.commands.registerCommand('drasi.connection.add', this.addConnection.bind(this));
     vscode.commands.registerCommand('drasi.connection.use', this.useConnection.bind(this));
     vscode.commands.registerCommand('drasi.resource.viewConfig', this.viewConfig.bind(this));
+    vscode.commands.registerCommand('drasi.definition.export', this.exportDefinition.bind(this));
+    vscode.commands.registerCommand('drasi.changes.view', this.viewChanges.bind(this));
   }
 
   refresh(): void {
@@ -261,12 +264,48 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
     }
   }
 
+  private async instanceOf(node?: InstanceNode): Promise<string> {
+    return node?.instance?.id ?? this.drasiClient.getCurrentInstanceId();
+  }
+
+  /** Opens the instance's definition as YAML, the format a definition file and an apply take. */
+  async exportDefinition(node?: InstanceNode) {
+    try {
+      const instanceId = await this.instanceOf(node);
+      const content = await this.drasiClient.exportDefinition(instanceId);
+      const doc = await vscode.workspace.openTextDocument({ content, language: 'yaml' });
+      await vscode.window.showTextDocument(doc, { preview: true });
+    } catch (error) {
+      vscode.window.showErrorMessage(`Failed to export the definition: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+
+  /** Opens the instance's journal of configuration changes, newest first. */
+  async viewChanges(node?: InstanceNode) {
+    try {
+      const instanceId = await this.instanceOf(node);
+      const changes = await this.drasiClient.listChanges(instanceId);
+      const lines = [`# Configuration changes of ${instanceId}`, ''];
+      for (const change of [...changes].reverse()) {
+        lines.push(`## Revision ${change.revision}`, '', `Request \`${change.requestId}\``, '');
+        lines.push(...summarizeChange(change).map((line) => `- ${line}`), '');
+      }
+      if (changes.length === 0) {
+        lines.push('No changes are retained.');
+      }
+      const doc = await vscode.workspace.openTextDocument({ content: lines.join('\n'), language: 'markdown' });
+      await vscode.window.showTextDocument(doc, { preview: true });
+    } catch (error) {
+      vscode.window.showErrorMessage(`Failed to read the changes: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+
   async viewConfig(resourceNode: ResourceNode) {
     if (!resourceNode) {
       return;
     }
     await vscode.window.withProgress({
-      title: `Fetching config for ${resourceNode.component.id}`,
+      title: `Fetching the definition entry of ${resourceNode.component.id}`,
       location: vscode.ProgressLocation.Notification,
     }, async () => {
       try {
@@ -278,7 +317,7 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
         });
         await vscode.window.showTextDocument(doc, { preview: true });
       } catch (error) {
-        vscode.window.showErrorMessage(`Failed to fetch config: ${error}`);
+        vscode.window.showErrorMessage(`Failed to fetch the definition entry: ${error}`);
       }
     });
   }
@@ -286,11 +325,11 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
   private async fetchConfig(resourceNode: ResourceNode): Promise<Record<string, unknown>> {
     switch (resourceNode.kind) {
       case 'source':
-        return this.drasiClient.getSourceConfig(resourceNode.component.id);
+        return this.drasiClient.getComponentEntry('sources', resourceNode.component.id);
       case 'query':
-        return this.drasiClient.getQueryConfig(resourceNode.component.id);
+        return this.drasiClient.getComponentEntry('queries', resourceNode.component.id);
       case 'reaction':
-        return this.drasiClient.getReactionConfig(resourceNode.component.id);
+        return this.drasiClient.getComponentEntry('reactions', resourceNode.component.id);
       default:
         throw new Error(`Unknown resource kind: ${resourceNode.kind}`);
     }
@@ -350,7 +389,7 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
 
   async addInstance() {
     const id = await vscode.window.showInputBox({
-      prompt: 'Enter a unique ID for the new instance',
+      prompt: 'Enter a unique ID for the new instance (it starts with an empty definition)',
       placeHolder: 'my-instance',
     });
 
@@ -358,55 +397,8 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
       return;
     }
 
-    // Ask about persistent indexing
-    const persistIndexChoice = await vscode.window.showQuickPick(
-      ['No (in-memory, faster)', 'Yes (RocksDB, persistent)'],
-      { placeHolder: 'Use persistent indexing?' }
-    );
-    
-    if (persistIndexChoice === undefined) {
-      return;
-    }
-    const persistIndex = persistIndexChoice.startsWith('Yes');
-
-    // Ask about priority queue capacity (optional)
-    const priorityQueueCapacityStr = await vscode.window.showInputBox({
-      prompt: 'Default priority queue capacity (leave empty for default)',
-      placeHolder: '10000',
-      validateInput: (value) => {
-        if (value && isNaN(parseInt(value, 10))) {
-          return 'Must be a number';
-        }
-        return null;
-      }
-    });
-
-    if (priorityQueueCapacityStr === undefined) {
-      return;
-    }
-
-    // Ask about dispatch buffer capacity (optional)
-    const dispatchBufferCapacityStr = await vscode.window.showInputBox({
-      prompt: 'Default dispatch buffer capacity (leave empty for default)',
-      placeHolder: '1000',
-      validateInput: (value) => {
-        if (value && isNaN(parseInt(value, 10))) {
-          return 'Must be a number';
-        }
-        return null;
-      }
-    });
-
-    if (dispatchBufferCapacityStr === undefined) {
-      return;
-    }
-
-    const request = {
-      id,
-      persistIndex: persistIndex || undefined,
-      defaultPriorityQueueCapacity: priorityQueueCapacityStr ? parseInt(priorityQueueCapacityStr, 10) : undefined,
-      defaultDispatchBufferCapacity: dispatchBufferCapacityStr ? parseInt(dispatchBufferCapacityStr, 10) : undefined,
-    };
+    // An instance is its graph definition; it starts empty and is built by applying definitions.
+    const request = { definition: { version: 1, instance: { id } } };
 
     await vscode.window.withProgress({
       title: `Creating instance ${id}`,
@@ -653,9 +645,9 @@ class ResourceNode extends ExplorerNode {
     this.kind = kind;
     this.component = component;
     this.instance = instance;
-    this.description = component.status;
-    if (component.error_message) {
-      this.tooltip = component.error_message;
+    this.description = component.status ?? 'not built yet';
+    if (component.errorMessage) {
+      this.tooltip = component.errorMessage;
     }
   }
 }
@@ -687,22 +679,20 @@ class ReactionNode extends ResourceNode {
   }
 }
 
-function statusIcon(status: ComponentStatus, icon: string) {
+function statusIcon(status: ComponentStatus | undefined, icon: string) {
   const normalized = normalizeStatus(status);
   switch (normalized) {
     case 'Running':
       return new vscode.ThemeIcon(icon, new vscode.ThemeColor('testing.iconPassed'));
     case 'Error':
-    case 'Failed':
-    case 'TerminalError':
       return new vscode.ThemeIcon(icon, new vscode.ThemeColor('testing.iconFailed'));
     default:
       return new vscode.ThemeIcon(icon, new vscode.ThemeColor('testing.iconQueued'));
   }
 }
 
-function normalizeStatus(status: ComponentStatus): ComponentStatus {
-  return status ?? 'Unknown';
+function normalizeStatus(status: ComponentStatus | undefined): ComponentStatus | 'NotBuilt' {
+  return status ?? 'NotBuilt';
 }
 
 async function deleteByKind(client: DrasiClient, kind: string, id: string) {

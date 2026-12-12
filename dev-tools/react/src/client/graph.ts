@@ -11,7 +11,7 @@ import type {
 } from './types';
 
 /*
- * Standard graph changes from a native sink, from any producer (a source, a
+ * Standard graph changes from an SSE reaction, from any producer (a source, a
  * transformer or a query). Each change states its real operation, its canonical
  * element identity and only the images the record carries. The row state that
  * applies them lives here, in the client; the server keeps none.
@@ -161,11 +161,11 @@ function timestamp(value: unknown, details: DrasiErrorDetails): number {
 }
 
 /**
- * The native SSE sink's default frame:
+ * The SSE reaction's default frame:
  * `{output: {alias, component, port}, sequence, publishedAt, changes}`.
  * `output` is the real component output port that produced the data; its
- * `alias` is the sink's route name and the key a subscription uses. `publishedAt`
- * is the sink's own publication time in milliseconds, not an event time. A
+ * `alias` is the reaction's route name and the key a subscription uses. `publishedAt`
+ * is the reaction's own publication time in milliseconds, not an event time. A
  * heartbeat is `{type:'heartbeat', ts}`. Any other shape, including a frame that
  * still names a query or producer, is invalid.
  */
@@ -201,9 +201,9 @@ export const nativeGraphResultAdapter: ResultAdapter = (payload, context: Result
 };
 
 /**
- * A native sink's snapshot response. A bare JSON array of `ADD` changes is the
+ * An SSE reaction's snapshot response. A bare JSON array of `ADD` changes is the
  * only success. A missing read capability (501) is its own explicit error rather
- * than an empty snapshot; an alias outside the sink's bindings is incompatible.
+ * than an empty snapshot; an alias outside the reaction's bindings is incompatible.
  */
 export async function readGraphSnapshotResponse(response: Response, details: DrasiErrorDetails): Promise<unknown> {
   const errorDetails = { ...details, status: response.status };

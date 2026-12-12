@@ -304,25 +304,17 @@ try {
     assert.equal(typeof api.createLegacyResultAdapter(), 'function');
     assert.equal(sse.getQueryError('temperatures'), null);
 
-    const queryPath = '/api/v1/instances/warehouse-west/queries/temperatures';
-    const reactionPath = '/api/v1/instances/warehouse-west/reactions/warehouse-events';
-    const query = {
-      id: 'temperatures', status: 'Running',
-      links: { self: queryPath, full: `${queryPath}?view=full` },
-      config: {
-        id: 'temperatures', query: 'MATCH (s:Station) RETURN s.stationId AS stationId',
-        queryLanguage: 'Cypher', inputs: [], autoStart: false, middleware: [],
-        enableBootstrap: true, outboxCapacity: 100, bootstrapTimeoutSecs: 30,
-      },
+    const queryEntry = {
+      name: 'temperatures', kind: 'drasi.query/indexed', version: '1', inputs: ['stations'],
+      config: { query: 'MATCH (s:Station) RETURN s.stationId AS stationId', outboxCapacity: 100 },
     };
-    const reaction = {
-      id: 'warehouse-events', status: 'Running',
-      links: { self: reactionPath, full: `${reactionPath}?view=full` },
-      config: {
-        id: 'warehouse-events', kind: 'sse', queries: ['temperatures'],
-        host: '0.0.0.0', port: 9000, ssePath: '/warehouse', heartbeatIntervalMs: 30000,
-      },
+    const reactionEntry = {
+      name: 'warehouse-events', kind: 'drasi.network/sse-reaction', version: '1', inputs: ['temperatures'],
+      config: { host: '127.0.0.1', port: 9000, ssePath: '/warehouse', heartbeatIntervalMs: 30000 },
     };
+    const status = (name, role) => ({ name, id: '7f4c1c8e-3b7a-4b9a-9a55-0d1d0c7e2f10', role, status: 'Running' });
+    const query = { name: 'temperatures', id: status().id, status: 'Running', entry: queryEntry };
+    const reaction = { name: 'warehouse-events', id: status().id, status: 'Running', entry: reactionEntry };
     const rows = [{ stationId: 'cold-room', celsius: 3 }];
     for (const transport of ['injected', 'global']) {
       for (const authentication of ['default', 'static', 'provider']) {
@@ -344,7 +336,10 @@ try {
             authentication === 'default' ? null : headers['X-Consumer']);
           assert(path.startsWith('/api/v1/instances/warehouse-west/'));
           requests.push(path);
-          const data = path.endsWith('/results') ? rows : path.includes('/reactions/') ? reaction : query;
+          const reactionPath = path.includes('/reactions/');
+          const data = path.endsWith('/results') ? rows
+            : path.endsWith('/status') ? status(reactionPath ? 'warehouse-events' : 'temperatures', reactionPath ? 'reaction' : 'query')
+              : reactionPath ? reactionEntry : queryEntry;
           return new Response(JSON.stringify({ success: true, data }), { headers: { 'content-type': 'application/json' } });
         };
         setFetch(transport === 'global' ? fetcher : noNetwork);
@@ -355,7 +350,7 @@ try {
         assert.deepEqual(await rest.getQuery('temperatures'), query);
         assert.deepEqual(await rest.getQueryResults('temperatures'), rows);
         assert.deepEqual(await rest.getReaction(), reaction);
-        assert.equal(requests.length, 4, 'REST calls did not use the selected fetch implementation');
+        assert.equal(requests.length, 7, 'REST calls did not use the selected fetch implementation');
         assert.equal(headerCalls, authentication === 'provider' ? requests.length : 0);
         assert.equal(rest.getConnectionStatus().connected, false, 'REST reads opened an SSE stream');
         await rest.disconnect();

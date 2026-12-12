@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { DrasiProvider, useDrasiQuery } from '../src/react/DrasiContext';
 import { fakeEventSourceFactory } from './FakeEventSource';
 import { pressureDelete, readings, temperatureUpdate } from './fixtures/synthetic/telemetry';
-import { component, queryConfig } from './server';
+import { componentStatus, queryEntry } from './server';
 
 interface Reading {
   device: string;
@@ -35,16 +35,15 @@ describe('non-Trading synthetic contracts', () => {
     const fetcher: typeof fetch = async input => {
       const url = String(input);
       const json = (body: unknown) => new Response(JSON.stringify({ success: true, data: body }));
-      if (url.includes('?view=full')) {
+      if (url.endsWith('/status')) return json(componentStatus(new URL(url).pathname.split('/').slice(-2)[0]));
+      if (!url.endsWith('/results')) {
         const id = new URL(url).pathname.split('/').pop()!;
         return json(id === 'building-events'
-          ? component('reactions', id, {
-            id, kind: 'sse', queries: ['building-readings', 'archive-readings'],
-            host: '0.0.0.0', port: 9999, ssePath: '/events', heartbeatIntervalMs: 15000,
-          }, 'Running', 'building-a')
-          : component('queries', id, queryConfig(id, {
-            query: 'MATCH (r:Reading) RETURN r',
-          }), 'Running', 'building-a'));
+          ? {
+            name: id, kind: 'drasi.network/sse-reaction', inputs: ['building-readings', 'archive-readings'],
+            config: { host: '127.0.0.1', port: 9999, ssePath: '/events' },
+          }
+          : queryEntry(id, { config: { query: 'MATCH (r:Reading) RETURN r' } }));
       }
       if (url.endsWith('/building-readings/results')) return json(readings);
       if (url.endsWith('/archive-readings/results')) return json(readings);

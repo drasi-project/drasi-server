@@ -124,13 +124,11 @@ Drasi evaluates a query or emits that contract. The live-server gate is separate
   order query options also still prefer symbol to order ID. The original
   fixtures intentionally use unique symbols. Neither the original gates nor
   the focused identity test establishes duplicate-symbol action correctness.
-- **KB-03 — legacy unidentified routing:** the app's adapter recognizes some
-  snake_case shapes while current queries return camelCase, and can fan price
-  rows out to several queries. Part B opts into a named legacy adapter once;
-  identified official events bypass these heuristics. Unidentified before/after
-  changes are delete-plus-upsert, and unknown rows now fail safely without
-  console payloads. Synthetic batches do not validate the heuristic against a
-  real SSE plugin. Recorded/live results must stay separate.
+- **KB-03 — retired: legacy unidentified routing.** The SSE reaction's frames
+  name their query (the output alias) and carry canonical element identities, so
+  the app no longer routes rows by content. Synthetic batches are converted to
+  the reaction's frame shape (`nativeFrame`); they do not replace a real SSE
+  plugin run. Recorded/live results must stay separate.
 - **KB-04 — existing accessibility:** Trading dialogs lack dialog roles and
   associated field labels; Chromium's existing table header semantics differ
   from jsdom's. The browser suite locates existing headings/`th` elements where
@@ -157,12 +155,13 @@ definition consumers, including invalid configuration and Retry controls.
 `referenceTypes.ts` checks required references and rejects old deployment props.
 
 Trading's `integration/provisioning.test.tsx` imports the **built package**, not
-a source alias or mocked hook. It covers all 11 allowlisted definitions,
-description-free Cypher POST bodies, ordered source/join semantics, no-op
-existing resources, partial/stopped/starting states, shared concurrency,
-409/read convergence and conflicts, Web Locks, individual/last-consumer abort,
-partial success, the 60-second deadline, wrong-instance isolation and
-non-provisionable failures. The existing business integration assertions remain.
+a source alias or mocked hook. It covers the one revision-guarded definition
+merge of all 11 query entries and the reaction, kind/input-order/setting
+conflicts, no-op existing entries, adding only missing entries,
+stopped/starting/unbuilt states, shared concurrency, revision-conflict
+re-read, convergence and conflicts, Web Locks, individual/last-consumer abort,
+an admitted merge before cancellation, the 60-second deadline, wrong-instance
+isolation and non-provisionable failures. The existing business integration assertions remain.
 
 The three browser engines additionally cover partial setup and native
 concurrent first-run tabs. A separate existing-resource tab case deliberately
@@ -172,7 +171,7 @@ the five-second connected assertions, exact 12 creations and one stream per tab.
 Both cases also pass 12 consecutive WebKit repetitions (24 checks), keeping
 fresh provisioning separate from the additional existing-stream retry scenario.
 Independent package validation GETs overlap, and an app waiting on another tab's
-setup returns after one fully-ready preflight instead of rereading the bundle.
+setup returns after one fully-ready preflight instead of merging again.
 Validation batches drain before reporting a missing resource, so an app retry
 does not race a burst of aborted reads. Explicit cancellation still aborts all
 requests. The partial-startup case also passes 12 WebKit repetitions.

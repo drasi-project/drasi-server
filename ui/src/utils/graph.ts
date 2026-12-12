@@ -1,15 +1,61 @@
 import { MarkerType, type Node, type Edge } from "@xyflow/react";
-import type { ComputationComponent, ComputationInspection } from "../api/types";
-import { computationStatus, isBootstrapRelationship, isInternalComponent, relationshipEndpoints, relationshipLabel } from "./computation.ts";
+import {
+  SECTIONS,
+  inputProducer,
+  type ComponentEntry,
+  type GraphDefinition,
+  type InstanceRuntime,
+  type RuntimeStatus,
+  type Section,
+} from "../api/definition.ts";
 
-export type CanvasComponentType = "source" | "query" | "reaction" | "computation";
+/** A component of the instance's definition with its running state. */
+export interface GraphComponent {
+  name: string;
+  section: Section;
+  entry: ComponentEntry;
+  /** Whether the component is a query transformer (it has results). */
+  query: boolean;
+  id?: string;
+  /** Absent while the graph has not built the component. */
+  status?: RuntimeStatus;
+  errorMessage?: string;
+}
+
+/** Joins the definition's entries with the running state of each component. */
+export function graphComponents(
+  definition: GraphDefinition | null,
+  runtime: InstanceRuntime | null,
+  queryNames: Set<string>,
+): GraphComponent[] {
+  if (!definition) return [];
+  const running = new Map((runtime?.components ?? []).map((component) => [component.name, component]));
+  return SECTIONS.flatMap((section) =>
+    Object.entries((definition[section] ?? {}) as Record<string, ComponentEntry>).map(([name, entry]) => {
+      const state = running.get(name);
+      return {
+        name,
+        section,
+        entry,
+        query: section === "transformers" && (queryNames.has(name) || state?.role === "query"),
+        id: state?.id,
+        status: state?.status,
+        errorMessage: state?.errorMessage,
+      };
+    }),
+  );
+}
+
+
+/** What a node on the canvas is: the three common kinds of component, and the others. */
+export type CanvasComponentType = "source" | "query" | "reaction" | "component";
 
 // Match the dimensions passed to NodeShell by each renderer.
 const NODE_DIMENSIONS: Record<string, { collapsed: [number, number]; expanded: [number, number] }> = {
   sourceNode: { collapsed: [180, 92], expanded: [320, 250] },
   queryNode: { collapsed: [180, 92], expanded: [420, 280] },
   reactionNode: { collapsed: [180, 92], expanded: [300, 180] },
-  computationNode: { collapsed: [220, 122], expanded: [220, 122] },
+  componentNode: { collapsed: [200, 92], expanded: [200, 92] },
 };
 
 export function getNodeDimensions(node: Node): { width: number; height: number } {
@@ -21,123 +67,106 @@ export function getNodeDimensions(node: Node): { width: number; height: number }
 }
 
 export interface PipelineData {
-  computation?: ComputationInspection;
-  sources: SourceInfo[];
-  queries: QueryInfo[];
-  reactions: ReactionInfo[];
-}
-
-export interface SourceInfo {
-  id: string;
-  kind: string;
-  status: string;
-  autoStart: boolean;
-  properties?: Record<string, unknown>;
-  instanceId?: string;
-  error?: string;
-}
-
-export interface QueryInfo {
-  id: string;
-  status: string;
-  inputIds: string[];
-  resultCount?: number;
-  query?: string;
-  queryLanguage?: string;
-  error?: string;
+  components: GraphComponent[];
   instanceId?: string;
 }
 
-export interface ReactionInfo {
-  id: string;
-  kind: string;
-  status: string;
-  queryIds: string[];
-  properties?: Record<string, unknown>;
-  error?: string;
+export function canvasComponentType(component: Pick<GraphComponent, "section" | "query">): CanvasComponentType {
+  if (component.section === "sources") return "source";
+  if (component.section === "reactions") return "reaction";
+  if (component.section === "transformers" && component.query) return "query";
+  return "component";
 }
 
-export function canvasComponentType(component: ComputationComponent, data: PipelineData): CanvasComponentType {
-  if (!isInternalComponent(component)) {
-    if (component.role === "Source" && data.sources.some((s) => s.id === component.id)) return "source";
-    if (component.role === "Query" && data.queries.some((q) => q.id === component.id)) return "query";
-    if (component.role === "Reaction" && data.reactions.some((r) => r.id === component.id)) return "reaction";
-  }
-  return "computation";
+/** The query text of a query transformer. */
+export function queryText(component: GraphComponent): string | undefined {
+  const query = component.entry.config?.query;
+  return typeof query === "string" ? query : undefined;
 }
 
-/** A source's reported kind, else its managed implementation name, else "unknown". */
-export function sourceKind(source: SourceInfo | undefined, component: ComputationComponent): string {
-  if (source?.kind && source.kind !== "unknown") return source.kind;
-  return component.implementation?.name ?? "unknown";
+/** The names of the components `component` reads, with the port when it names one. */
+export function componentInputs(component: GraphComponent, names: Set<string>) {
+  return (component.entry.inputs ?? []).map((input) => inputProducer(input, names));
 }
 
-export function buildFlowGraph(data: PipelineData, showInternal = false): {
+/** The bootstrap provider a component's `bootstrap` names. */
+export function bootstrapProvider(component: GraphComponent): string | undefined {
+  const bootstrap = component.entry.bootstrap as { provider?: unknown } | string | undefined;
+  return typeof bootstrap === "object" && typeof bootstrap?.provider === "string" ? bootstrap.provider : undefined;
+}
+
+export const SECTION_COLORS: Record<Section | "query", string> = {
+  sources: "#22c55e",
+  query: "#3b82f6",
+  transformers: "#f59e0b",
+  reactions: "#8b5cf6",
+  bootstrapProviders: "#14b8a6",
+  services: "#06b6d4",
+};
+
+export function componentColor(component: Pick<GraphComponent, "section" | "query">): string {
+  return component.query ? SECTION_COLORS.query : SECTION_COLORS[component.section];
+}
+
+/** The canvas: one node per component, an edge per input and per bootstrap provider. */
+export function buildFlowGraph(data: PipelineData): {
   nodes: Node[];
   edges: Edge[];
-  unresolvedRelationships: number;
 } {
-  const components = data.computation?.components ?? [];
-  const nodes: Node[] = components.map((component) => {
-    const componentType = canvasComponentType(component, data);
-    const details = componentType === "source" ? data.sources.find((s) => s.id === component.id)
-      : componentType === "query" ? data.queries.find((q) => q.id === component.id)
-      : componentType === "reaction" ? data.reactions.find((r) => r.id === component.id)
-      : undefined;
-    const internal = isInternalComponent(component);
-    const kind = componentType === "source" ? sourceKind(details as SourceInfo, component) : undefined;
+  const names = new Set(data.components.map((component) => component.name));
+  const nodes: Node[] = data.components.map((component) => {
+    const componentType = canvasComponentType(component);
+    const config = component.entry.config ?? {};
     return {
-      id: `component-${component.id}`,
-      type: componentType === "computation" ? "computationNode" : `${componentType}Node`,
+      id: `component-${component.name}`,
+      type: `${componentType}Node`,
       position: { x: 0, y: 0 },
-      hidden: internal && !showInternal,
       data: {
-        ...details,
-        ...(kind ? { kind } : {}),
-        // REST resources are addressed by name; graph relationships by ID.
-        id: component.name ?? component.id,
-        componentId: component.id,
-        role: component.role,
+        id: component.name,
+        name: component.name,
+        section: component.section,
         componentType,
-        status: computationStatus(component),
-        inspection: component,
-        internal,
+        kind: component.entry.kind,
+        status: component.status ?? "Pending",
+        error: component.errorMessage,
+        entry: component.entry,
+        properties: config,
+        query: queryText(component),
+        instanceId: data.instanceId,
         graphHandles: "both",
       },
     };
   });
-  const byId = new Map(nodes.map((n) => [n.data.componentId, n]));
   const edges: Edge[] = [];
-  let unresolvedRelationships = 0;
-  for (const relationship of data.computation?.relationships ?? []) {
-    const { from, to } = relationshipEndpoints(relationship);
-    const source = byId.get(from);
-    const target = byId.get(to);
-    if (!source || !target) {
-      unresolvedRelationships++;
-      continue;
-    }
-    const active = relationship.representation === "NativeProvider"
-      && relationship.binding === "Bound" && relationship.availability === "Available";
-    const bootstrap = isBootstrapRelationship(relationship);
+  const edge = (from: string, to: string, label: string | undefined, kind: "data" | "bootstrap" | "control") => {
+    if (!names.has(from)) return;
     edges.push({
-      id: JSON.stringify([relationship.representation, relationship.from, relationship.to]),
-      source: source.id,
-      target: target.id,
-      hidden: source.hidden || target.hidden,
+      id: JSON.stringify([kind, from, to, label ?? ""]),
+      source: `component-${from}`,
+      target: `component-${to}`,
       type: "animatedEdge",
-      label: relationshipLabel(relationship),
-      animated: active && !bootstrap,
-      data: { kind: bootstrap ? "bootstrap" : "data" },
+      label,
+      animated: kind === "data",
+      data: { kind },
       markerEnd: { type: MarkerType.ArrowClosed },
       style: {
-        stroke: bootstrap ? "#14b8a6" : active ? "#10b981" : "var(--drasi-edge)",
+        stroke: kind === "bootstrap" ? "#14b8a6" : kind === "control" ? "var(--drasi-edge)" : "#10b981",
         strokeWidth: 2,
-        strokeDasharray: relationship.representation === "ControlConnection" ? "5 5" : bootstrap ? "2 4" : undefined,
+        strokeDasharray: kind === "control" ? "5 5" : kind === "bootstrap" ? "2 4" : undefined,
       },
     });
+  };
+  for (const component of data.components) {
+    for (const { producer, port } of componentInputs(component, names)) {
+      edge(producer, component.name, port, "data");
+    }
+    const provider = bootstrapProvider(component);
+    if (provider) edge(provider, component.name, "bootstrap", "bootstrap");
+    for (const control of (component.entry.controlInputs as string[] | undefined) ?? []) {
+      edge(control, component.name, "control", "control");
+    }
   }
-  return { nodes: layoutFlowNodes(nodes, edges), edges, unresolvedRelationships };
+  return { nodes: layoutFlowNodes(nodes, edges), edges };
 }
 
 export function layoutFlowNodes(
@@ -146,7 +175,7 @@ export function layoutFlowNodes(
   dimensions: (node: Node) => { width: number; height: number } = getNodeDimensions,
 ): Node[] {
   const visible = nodes.filter((n) => !n.hidden);
-  const isProcessing = (node: Node) => node.data.role === "Query" || node.data.role === "Transformer";
+  const isProcessing = (node: Node) => node.data.section === "transformers";
   const processingGroup = visible.find(isProcessing)?.id;
   // Treat queries and transformers as one layout group, without changing real edges.
   const groups = new Map(visible.map((node) => [
@@ -209,3 +238,33 @@ export function layoutFlowNodes(
   }
   return nodes.map((node) => ({ ...node, position: positions.get(node.id) ?? node.position }));
 }
+
+/**
+ * Moves each node not in `placed` down from its layout position until it
+ * overlaps no other node, so a new component never covers one the user
+ * arranged.
+ */
+export function placeNewNodes(
+  nodes: Node[],
+  placed: Set<string>,
+  dimensions: (node: Node) => { width: number; height: number } = getNodeDimensions,
+): Node[] {
+  const result: Node[] = nodes.filter((node) => placed.has(node.id));
+  const overlaps = (node: Node, position: { x: number; y: number }) => {
+    const size = dimensions(node);
+    return result.some((other) => {
+      const otherSize = dimensions(other);
+      return position.x < other.position.x + otherSize.width && other.position.x < position.x + size.width &&
+        position.y < other.position.y + otherSize.height && other.position.y < position.y + size.height;
+    });
+  };
+  for (const node of nodes) {
+    if (placed.has(node.id)) continue;
+    const position = { ...node.position };
+    while (overlaps(node, position)) position.y += dimensions(node).height + 40;
+    result.push({ ...node, position });
+  }
+  const order = new Map(nodes.map((node, index) => [node.id, index]));
+  return result.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+}
+

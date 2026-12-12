@@ -44,8 +44,8 @@ usage() {
 Usage: ./start-demo.sh [--plugin-source registry|local]
 
 Plugin sources:
-  local     Use the matching native libraries prepared by ./build-local-plugins.sh (default).
-  registry  Unavailable until the matching native Trading libraries are published.
+  local     Use the matching plugin libraries prepared by ./build-local-plugins.sh (default).
+  registry  Unavailable until the matching Trading plugin libraries are published.
 EOF
 }
 
@@ -78,7 +78,7 @@ done
 case "$PLUGIN_SOURCE" in
     local) ;;
     registry)
-        echo "Native Trading requires matching unpublished local PG/HTTP libraries. Run build-local-plugins.sh; registry fallback is not supported for this configuration." >&2
+        echo "Trading requires matching unpublished local PG/HTTP plugin libraries. Run build-local-plugins.sh; registry fallback is not supported for this configuration." >&2
         exit 1
         ;;
     *)
@@ -253,9 +253,9 @@ else:
     prefix, extension = "lib", "so"
 required_plugins = {
     f"{prefix}drasi_{kind}.{extension}"
-    for kind in ("computation_source_http", "computation_source_postgres",
-                 "computation_bootstrap_http", "computation_bootstrap_postgres",
-                 "computation_transformer_query", "reaction_sse")
+    for kind in ("source_http", "source_postgres",
+                 "bootstrap_http", "bootstrap_postgres",
+                 "transformer_query", "reaction_sse")
 }
 if set(manifest.get("plugins", {})) != required_plugins:
     errors.append("manifest must contain exactly the required trading plugin set")
@@ -297,7 +297,7 @@ if errors:
     )
     sys.exit(1)
 
-print(f"Matched native plugin directory: {plugins_dir}")
+print(f"Matched local plugin directory: {plugins_dir}")
 PY
     then
         exit 1
@@ -369,7 +369,7 @@ for publication in drasi_trading_pub drasi_broker_pub; do
     fi
 done
 
-echo "Starting the Trading API before native HTTP initialization..."
+echo "Starting the Trading API before HTTP bootstrap..."
 cleanup_processes() {
     for pid in "${DRASI_PID:-}" "${REACT_PID:-}" "${API_PID:-}" "${GENERATOR_PID:-}"; do
         if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
@@ -402,16 +402,9 @@ python3 trading_api.py > "$LOG_DIR/trading-api.log" 2>&1 &
 API_PID=$!
 wait_for_service "http://localhost:${TRADING_API_PORT:-9200}/health" "Trading API" "$API_PID" "$LOG_DIR/trading-api.log"
 
-GENERATOR="$DRASI_SERVER_ROOT/target/release/examples/native-postgres"
-RECIPE="$SCRIPT_DIR/server/trading-native-recipe.json"
-[ -x "$GENERATOR" ] || { echo "Rebuild the native Trading configuration generator." >&2; exit 1; }
-POSTGRES_ENVIRONMENT="$("$GENERATOR" settings "$RECIPE" postgres-stocks)"
-eval "$POSTGRES_ENVIRONMENT"
-POSTGRES_ENVIRONMENT="$("$GENERATOR" settings "$RECIPE" postgres-broker)"
-eval "$POSTGRES_ENVIRONMENT"
 export TRADING_SNAPSHOT_URL="${TRADING_SNAPSHOT_URL:-http://localhost:${TRADING_API_PORT:-9200}/api/initial-prices}"
-PRICE_FEED_ENVIRONMENT="$("$GENERATOR" settings "$RECIPE" price-feed)"
-eval "$PRICE_FEED_ENVIRONMENT"
+# The demo database's replication user (database/init.sql).
+export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-drasi_password}"
 export DRASI_HTTP_PRICE_FEED_HOST="${DRASI_HTTP_PRICE_FEED_HOST:-0.0.0.0}"
 export DRASI_HTTP_PRICE_FEED_PORT="${DRASI_HTTP_PRICE_FEED_PORT:-9100}"
 export TRADING_PRICE_SOURCE_URL="${TRADING_PRICE_SOURCE_URL:-http://localhost:$DRASI_HTTP_PRICE_FEED_PORT}"
@@ -420,7 +413,7 @@ sleep 2
 
 # Step 2: Start Drasi Server
 echo ""
-echo "Step 2: Starting Drasi Server (the app installs its complete native group)..."
+echo "Step 2: Starting Drasi Server (the app merges its queries and SSE reaction)..."
 
 cd "$DRASI_SERVER_ROOT"
 RUST_LOG=info,drasi_server::sources::postgres=debug \
@@ -431,7 +424,7 @@ RUST_LOG=info,drasi_server::sources::postgres=debug \
         > "$LOG_DIR/drasi-server.log" 2>&1 &
 DRASI_PID=$!
 echo "Drasi Server started with PID: $DRASI_PID"
-echo "PostgreSQL and HTTP initialization will begin when the app installs all query owners."
+echo "The instance starts with its sources; the app adds its queries and SSE reaction."
 
 # Wait for Drasi Server to be ready
 if ! wait_for_service \
@@ -446,7 +439,7 @@ if ! wait_for_service \
     exit 1
 fi
 
-echo "The empty instance is ready for the app-owned native computation bundle."
+echo "The instance is ready for the app to merge its queries and SSE reaction."
 
 # Step 3: Install React app dependencies (if needed)
 echo ""

@@ -51,7 +51,7 @@ try {
   const footer = page.locator('footer');
   assert.deepEqual(await footer.getByRole('link').allTextContents(),['Actual graph API ↗','Drasi Server Web UI ↗']);
   assert.equal(await footer.locator('span').count(),0);
-  assert.equal(await footer.getByRole('link',{name:'Actual graph API ↗',exact:true}).getAttribute('href'),'/api/v1/instances/move-a-wall/computation');
+  assert.equal(await footer.getByRole('link',{name:'Graph definition API ↗',exact:true}).getAttribute('href'),'/api/v1/instances/move-a-wall/definition');
   const [admin] = await Promise.all([
     context.waitForEvent('page'),
     footer.getByRole('link',{name:'Drasi Server Web UI ↗',exact:true}).click(),

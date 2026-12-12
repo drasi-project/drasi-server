@@ -115,104 +115,65 @@ export interface ConnectionStatus {
 }
 
 /**
- * Expanded query input as serialized by the v1 full-view query endpoint. The server
- * omits `port`, `nodes`, `relations` and `pipeline` when they are unset or empty.
+ * The settings of one input of a definition entry. `from` names the producer
+ * (`name`, or `name.port` for one of its output ports).
  */
-export interface QueryInputObject {
-  /** Upstream component name: a source, another query or a transformer. */
-  readonly component?: string;
-  /** Upstream component UUID, as returned by the server. Exactly one of `component` or `id` is set. */
-  readonly id?: string;
-  /** Output port; absent means the component's primary (or only) output. */
+export interface InputSettings {
+  readonly from: string;
+  /** The producer's output port; absent means its primary output. */
   readonly port?: string;
-  readonly nodes?: readonly string[];
-  readonly relations?: readonly string[];
-  readonly pipeline?: readonly string[];
+  readonly toPort?: string;
+  /** The input's label; absent means the producer's name. */
+  readonly as?: string;
+  readonly initialState?: boolean;
+  /** The consumer plugin's settings for this input, for a query its `nodes`, `relations` and `pipeline`. */
+  readonly config?: { readonly [setting: string]: JsonValue };
+  readonly [setting: string]: unknown;
 }
 
-/** A bare upstream component name (its primary output) or an expanded input object. */
-export type QueryInput = string | QueryInputObject;
+/** A producer's name (`name` or `name.port`) or an input with its settings. */
+export type InputEntry = string | InputSettings;
 
-/** Result publication options. The label never changes the output schema. */
-export interface QueryResultOptions {
-  readonly label?: string;
-}
-
-export interface QueryJoinKey {
-  readonly label: string;
-  readonly property: string;
-}
-
-export interface QueryJoin {
-  readonly id: string;
-  readonly keys: readonly QueryJoinKey[];
-}
-
-/** Middleware configuration is owned by its server plugin, not executed here. */
-export interface QueryMiddleware {
-  readonly kind: string;
+/**
+ * A component as the Server's component endpoints return it: its `name` and
+ * its graph-definition entry, in the format a definition writes it. Fields the
+ * client does not interpret are kept as JSON.
+ */
+export interface ComponentEntry {
   readonly name: string;
-  readonly config: Readonly<Record<string, JsonValue>>;
-}
-
-export type QueryLanguage = 'Cypher' | 'GQL';
-
-/** Complete v1 query definition READ, not a query creation request. No defaults are selected. */
-export interface QueryConfig {
-  readonly id: string;
-  readonly autoStart: boolean;
-  readonly query: string;
-  readonly queryLanguage: QueryLanguage;
-  readonly middleware: readonly QueryMiddleware[];
-  readonly inputs: readonly QueryInput[];
-  readonly result?: QueryResultOptions;
-  readonly enableBootstrap: boolean;
-  readonly joins?: readonly QueryJoin[];
-  readonly priorityQueueCapacity?: number;
-  readonly dispatchBufferCapacity?: number;
-  readonly dispatchMode?: 'Channel';
-  /** Opaque serde JSON configuration; the client does not interpret storage backends. */
-  readonly storageBackend?: JsonValue;
-  readonly outboxCapacity: number;
-  readonly bootstrapTimeoutSecs: number;
-}
-
-/** Read-only full-view reaction. Plugin properties are flattened by the server. */
-export interface ReactionConfig {
-  readonly id: string;
   readonly kind: string;
-  readonly queries: readonly string[];
-  readonly [property: string]: JsonValue | undefined;
+  readonly version?: string;
+  readonly id?: string;
+  readonly description?: string;
+  /** The plugin's settings, validated by the kind's published schema. */
+  readonly config?: { readonly [setting: string]: JsonValue };
+  /** What the component reads, in rank order. */
+  readonly inputs?: readonly InputEntry[];
+  readonly autoStart?: boolean;
+  readonly [field: string]: unknown;
 }
 
-/** Observed configuration of the supported SSE plugin; never used to derive the browser URL. */
-export interface SseReactionConfig extends ReactionConfig {
-  readonly kind: 'sse';
-  readonly host: string;
-  readonly port: number;
-  readonly ssePath: string;
-  readonly heartbeatIntervalMs: number;
+/** The definition entry of a query: a transformer whose `config.query` is its query text. */
+export interface QueryEntry extends ComponentEntry {
+  readonly config: { readonly query: string; readonly [setting: string]: JsonValue };
 }
+
+/** The definition entry of a reaction. Its `config` belongs to its plugin. */
+export interface ReactionEntry extends ComponentEntry {}
 
 export type ComponentStatus =
   | 'Starting' | 'Running' | 'Stopping' | 'Stopped'
   | 'Error' | 'Reconfiguring' | 'Added' | 'Removed';
 
-export interface ComponentLinks {
-  readonly self: string;
-  readonly full: string;
-}
-
-/** Full-view v1 component DTO. Links are validated against the requested instance/resource. */
-export interface Component<T> {
-  /** Server-assigned component UUID (or the configured ID on servers without UUID identity). */
-  readonly id: string;
-  /** Unique configured component name, when the server reports one. */
-  readonly name?: string;
-  readonly status: ComponentStatus;
-  readonly error_message?: string;
-  readonly links: ComponentLinks;
-  readonly config: T;
+/** A component's definition entry and its running state (`{collection}/{name}/status`). */
+export interface Component<T extends ComponentEntry> {
+  readonly name: string;
+  /** The component's UUID, once the instance has assigned it. */
+  readonly id?: string;
+  /** Lifecycle status; absent while the graph has not built the component yet. */
+  readonly status?: ComponentStatus;
+  readonly errorMessage?: string;
+  readonly entry: T;
 }
 
 /** Existing SSE reaction reference, not a deployment definition. */

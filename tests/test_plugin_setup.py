@@ -21,9 +21,9 @@ from test_plugin_origin import fixture, package, plugin_origin, replace_package
 
 ROOT = Path(__file__).resolve().parent.parent
 NATIVE_TRADING_CRATES = {
-    "drasi-computation-source-http", "drasi-computation-source-postgres",
-    "drasi-computation-bootstrap-http", "drasi-computation-bootstrap-postgres",
-    "drasi-computation-transformer-query",
+    "drasi-source-http", "drasi-source-postgres",
+    "drasi-bootstrap-http", "drasi-bootstrap-postgres",
+    "drasi-transformer-query",
     "drasi-reaction-sse",
 }
 sys.modules["plugin_origin"] = plugin_origin
@@ -421,20 +421,11 @@ sys.exit(42)
         (trading / "database").mkdir()
         (trading / "mock-generator").mkdir()
         (trading / "mock-generator/trading_api.py").write_text("# fixture process\n")
-        (trading / "app/scripts").mkdir(parents=True)
-        shutil.copyfile(
-            ROOT / "examples/trading/app/scripts/export-native-recipe.ts",
-            trading / "app/scripts/export-native-recipe.ts",
-        )
         for name in ("start-demo.sh", "build-local-plugins.sh"):
             shutil.copyfile(ROOT / "examples/trading" / name, trading / name)
         shutil.copyfile(
             ROOT / "examples/trading/server/trading-sources-only.yaml",
             trading / "server/trading-sources-only.yaml",
-        )
-        shutil.copyfile(
-            ROOT / "examples/trading/server/trading-native-recipe.json",
-            trading / "server/trading-native-recipe.json",
         )
         shutil.copyfile(ROOT / "scripts/plugin_origin.py", self.root / "scripts/plugin_origin.py")
         core = self.root.parent / "selected-core"
@@ -462,35 +453,12 @@ with open(os.environ["POLICY_LOG"], "a") as log:
 if "metadata" in sys.argv:
     print(os.environ["CORE_METADATA" if "--no-deps" in sys.argv else "SERVER_METADATA"])
 elif "build" in sys.argv:
-    if "--example" in sys.argv:
-        assert sys.argv[sys.argv.index("--example") + 1] == "native-postgres"
-        output = Path(os.environ["CARGO_TARGET_DIR"]) / "release/examples/native-postgres"
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text("#!" + sys.executable + "\\nimport sys\\nassert sys.argv[1] == 'settings'\\n")
-        output.chmod(0o755)
-        sys.exit(0)
+    assert "--example" not in sys.argv, "the Trading build has no generator"
     name = sys.argv[sys.argv.index("-p") + 1].replace("-", "_")
     prefix, extension = ("", "dll") if sys.platform == "win32" else ("lib", "dylib" if sys.platform == "darwin" else "so")
     output = Path(os.environ["SELECTED_SDK"]) / "target/release"
     output.mkdir(parents=True, exist_ok=True)
     (output / f"{prefix}{name}.{extension}").write_bytes(b"fixture-only plugin")
-""")
-        executable(self.bin / "node", f"""
-import json, os, sys
-from pathlib import Path
-with open(os.environ["POLICY_LOG"], "a") as log:
-    log.write(json.dumps(["node", *sys.argv[1:]]) + "\\n")
-assert sys.argv[1:4] == ["--import", "tsx", "scripts/export-native-recipe.ts"]
-assert Path(sys.argv[3]).is_file()
-assert Path(sys.argv[4]).is_file()
-prefix, suffix = ("", ".dll") if sys.platform == "win32" else ("lib", ".dylib" if sys.platform == "darwin" else ".so")
-expected = {{prefix + name.replace("-", "_") + suffix for name in {sorted(NATIVE_TRADING_CRATES)!r}}}
-assert {{path.name for path in Path(sys.argv[5]).iterdir()}} == expected
-if os.environ.get("FAIL_GENERATION") == "1":
-    raise SystemExit("native metadata generation failed")
-output = Path("public/native-computation.json")
-output.parent.mkdir(exist_ok=True)
-output.write_text(json.dumps({{"fixture": "generated from the complete native library set"}}))
 """)
         executable(self.root / "target/release/drasi-server", """
 import json, os, sys
@@ -557,16 +525,14 @@ if "psql" in sys.argv:
         self.assertIn("drasi-plugin-abi", manifest["resolved_versions"])
         self.assertEqual(manifest["ffi_abi"], "0.14.0")
         builds = [event for event in self.commands() if event[:2] == ["cargo", "build"]]
-        self.assertEqual(len(builds), len(NATIVE_TRADING_CRATES) + 1)
+        self.assertEqual(len(builds), len(NATIVE_TRADING_CRATES))
         library_builds = [event for event in builds if "-p" in event]
         self.assertEqual(
             {event[event.index("-p") + 1] for event in library_builds},
             NATIVE_TRADING_CRATES,
         )
         self.assertTrue(all("--locked" in event for event in builds))
-        self.assertEqual(len([event for event in builds if "--example" in event]), 1)
-        self.assertTrue((trading / "app/public/native-computation.json").is_file())
-        self.assertEqual(len([event for event in self.commands() if event[0] == "node"]), 1)
+        self.assertFalse(any("--example" in event for event in builds))
         result = self.start_local_fixture(trading)
         self.assertNotEqual(result.returncode, 0, "Fixture server deliberately refuses to run")
         events = self.commands()
@@ -621,20 +587,6 @@ if "psql" in sys.argv:
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("rejected the local plugin set", result.stderr)
-        self.assertEqual(json.loads((trading / "plugins/local/local-build.json").read_text()), manifest)
-        self.assertEqual([path.name for path in (trading / "plugins").iterdir()], ["local"])
-
-    def test_native_generation_failure_preserves_the_installed_library_set(self):
-        trading, _ = self.local_trading_fixture()
-        manifest = self.build_local_fixture(trading)
-        self.environment["FAIL_GENERATION"] = "1"
-        result = subprocess.run(
-            ["bash", str(trading / "build-local-plugins.sh")],
-            cwd=self.root, env=self.environment, text=True,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("native metadata generation failed", result.stderr)
         self.assertEqual(json.loads((trading / "plugins/local/local-build.json").read_text()), manifest)
         self.assertEqual([path.name for path in (trading / "plugins").iterdir()], ["local"])
 

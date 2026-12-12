@@ -113,7 +113,7 @@ afterEach(async () => {
 async function connectedClient(adapter: ResultAdapter) {
   vi.useFakeTimers();
   const server = new ReadServer(), factory = fakeEventSourceFactory();
-  server.reaction.queries = ['stocks', 'other'];
+  server.reaction.inputs = ['stocks', 'other'];
   const client = new DrasiClient({
     ...refs, outputIds: ['stocks', 'other'], fetch: server.fetch, eventSourceFactory: factory.create,
     resultAdapter: adapter, reconnect: { maxReconnectAttempts: 2, initialReconnectDelayMs: 10 },

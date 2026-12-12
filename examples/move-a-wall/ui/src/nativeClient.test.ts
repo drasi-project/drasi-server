@@ -5,28 +5,28 @@ import { NativeSseProvider, validateNativeSseGraph as validateGraph } from '@dra
 import { queryIds } from './records';
 
 const outputs = queryIds.map(id => ({ id, component: id, port: 'out' }));
-const validateNativeSseGraph = (value: unknown) => validateGraph(value, outputs, 'wall-ui');
+const validateNativeSseGraph = ({ runtime, reaction }: ReturnType<typeof instance>) =>
+  validateGraph(runtime, reaction, outputs, 'wall-ui');
 
-// Components have UUIDs; the browser names them.
-const uuid = (name: string) => `00000000-0000-4000-8000-${[...name].reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) % 2 ** 40, 0).toString(16).padStart(12, '0')}`;
-
-function graph() {
+// The instance's running state and the SSE reaction's entry, as the Server returns them.
+function instance() {
   return {
-    success: true,
-    data: {
-      graph: { state: 'Running', driverFailed: false },
-      components: [
-        { id: uuid('wall-ui'), name: 'wall-ui', role: 'Sink', lifecycle: 'Running', health: 'Unknown', failurePhase: null,
-          implementation: { name: 'drasi.network/sse-sink' } },
-        ...queryIds.map(id => ({
-          id: uuid(id), name: id, role: 'Query', lifecycle: 'Running', health: 'Unknown', failurePhase: null,
-          implementation: { name: 'drasi/continuous-query' },
-        })),
-      ],
-      relationships: queryIds.map(id => ({
-        representation: 'NativeProvider', binding: 'Bound',
-        from: { component: uuid(id), port: 'out' }, to: { component: uuid('wall-ui'), port: 'in' },
-      })),
+    runtime: {
+      success: true,
+      data: {
+        instanceId: 'move-a-wall', running: true,
+        components: [
+          { name: 'wall-ui', role: 'reaction', status: 'Running' },
+          ...queryIds.map(id => ({ name: id, role: 'query', status: 'Running' })),
+        ] as Array<{ name: string; role: string; status?: string }>,
+      },
+    },
+    reaction: {
+      success: true,
+      data: {
+        name: 'wall-ui', kind: 'drasi.network/sse-reaction',
+        inputs: [...queryIds] as unknown[], config: { host: '127.0.0.1', port: 8422, ssePath: '/events' },
+      },
     },
   };
 }
@@ -35,52 +35,62 @@ describe('native SSE graph validation', () => {
   it('renders the shared package without relying on the consuming app JSX runtime', () => {
     expect(renderToString(createElement(NativeSseProvider, {
       origin: 'http://localhost', instanceId: 'move-a-wall', outputs,
-      sinkId: 'wall-ui', endpoint: 'http://localhost/events', children: 'native',
+      reactionId: 'wall-ui', endpoint: 'http://localhost/events', children: 'native',
     }))).toBe('native');
   });
-  it('accepts actual native query-to-sink wiring without a legacy Reaction DTO', () => {
-    expect(() => validateNativeSseGraph(graph())).not.toThrow();
+  it('accepts an SSE reaction that reads every output', () => {
+    expect(() => validateNativeSseGraph(instance())).not.toThrow();
   });
-  it('rejects malformed inspection rather than fabricating a resource', () => {
+  it('rejects malformed reads rather than fabricating a resource', () => {
     for (const value of [null, {}, { success: true, data: {} }, { success: false }]) {
-      expect(() => validateNativeSseGraph(value)).toThrow();
+      expect(() => validateNativeSseGraph({ ...instance(), runtime: value as never })).toThrow();
+      expect(() => validateNativeSseGraph({ ...instance(), reaction: value as never })).toThrow();
     }
   });
-  it('rejects missing, incompatible and unhealthy native components', () => {
+  it('rejects missing, incompatible and stopped components', () => {
     for (const change of [
-      (value: ReturnType<typeof graph>) => { value.data.components.shift(); },
-      (value: ReturnType<typeof graph>) => { value.data.components.pop(); },
-      (value: ReturnType<typeof graph>) => { value.data.components[0].role = 'Reaction'; },
-      (value: ReturnType<typeof graph>) => { value.data.components[0].implementation.name = 'unknown'; },
-      (value: ReturnType<typeof graph>) => { value.data.components[0].health = 'Unavailable'; },
-      (value: ReturnType<typeof graph>) => { value.data.components[1].lifecycle = 'Stopped'; },
-      (value: ReturnType<typeof graph>) => { value.data.graph.driverFailed = true; },
+      (value: ReturnType<typeof instance>) => { value.runtime.data.components.shift(); },
+      (value: ReturnType<typeof instance>) => { value.runtime.data.components.pop(); },
+      (value: ReturnType<typeof instance>) => { value.reaction.data.kind = 'drasi.standard/log'; },
+      (value: ReturnType<typeof instance>) => { value.reaction.data.name = 'other'; },
+      (value: ReturnType<typeof instance>) => { value.runtime.data.components[0].status = 'Error'; },
+      (value: ReturnType<typeof instance>) => { value.runtime.data.components[1].status = 'Stopped'; },
+      (value: ReturnType<typeof instance>) => { delete value.runtime.data.components[1].status; },
+      (value: ReturnType<typeof instance>) => { value.runtime.data.running = false; },
     ]) {
-      const value = graph();
+      const value = instance();
       change(value);
       expect(() => validateNativeSseGraph(value)).toThrow();
     }
   });
   it('accepts a source or transformer output and rejects a producer that is not an output role', () => {
-    const value = graph();
-    value.data.components[1].role = 'Source';
+    const value = instance();
+    value.runtime.data.components[1].role = 'source';
     expect(() => validateNativeSseGraph(value)).not.toThrow();
-    value.data.components[1].role = 'Transformer';
+    value.runtime.data.components[1].role = 'transformer';
     expect(() => validateNativeSseGraph(value)).not.toThrow();
-    value.data.components[1].role = 'Sink';
+    value.runtime.data.components[1].role = 'reaction';
     expect(() => validateNativeSseGraph(value)).toThrow();
   });
-  it('requires a bound native edge from every selected output port', () => {
+  it('requires the reaction to read every selected output', () => {
     for (const change of [
-      (value: ReturnType<typeof graph>) => { value.data.relationships.pop(); },
-      (value: ReturnType<typeof graph>) => { value.data.relationships[0].binding = 'Binding'; },
-      (value: ReturnType<typeof graph>) => { value.data.relationships[0].representation = 'HostSubscription'; },
-      (value: ReturnType<typeof graph>) => { value.data.relationships[0].to.port = 'wrong'; },
-      (value: ReturnType<typeof graph>) => { value.data.relationships[0].from.port = 'errors'; },
+      (value: ReturnType<typeof instance>) => { value.reaction.data.inputs.pop(); },
+      (value: ReturnType<typeof instance>) => { value.reaction.data.inputs[0] = `${queryIds[0]}.errors`; },
+      (value: ReturnType<typeof instance>) => { value.reaction.data.inputs[0] = { from: queryIds[0], as: 'renamed' }; },
+      (value: ReturnType<typeof instance>) => { value.reaction.data.inputs[0] = { from: queryIds[0], port: 'errors' }; },
     ]) {
-      const value = graph();
+      const value = instance();
       change(value);
       expect(() => validateNativeSseGraph(value)).toThrow();
+    }
+    const value = instance();
+    value.reaction.data.inputs[0] = { from: queryIds[0], port: 'out' };
+    value.reaction.data.inputs[1] = `${queryIds[1]}.out`;
+    outputs[1] = { ...outputs[1], id: `${queryIds[1]}.out` };
+    try {
+      expect(() => validateNativeSseGraph(value)).not.toThrow();
+    } finally {
+      outputs[1] = { id: queryIds[1], component: queryIds[1], port: 'out' };
     }
   });
 });

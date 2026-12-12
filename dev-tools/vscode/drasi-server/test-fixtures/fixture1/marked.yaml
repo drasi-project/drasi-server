@@ -1,12 +1,7 @@
 apiVersion: drasi.io/v1
 instances:
-  - sources:
-      - kind: postgres
-        id: demo
-        host: localhost
-        port: 5432
-        database: demo_db
-        user: demo_user
-        password: demo_pass
-        bootstrapProvider:
-          kind: postgres
+  - definition:
+      version: 1
+      sources:
+        demo:
+          kind: drasi.standard/mock

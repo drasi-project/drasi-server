@@ -35,7 +35,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 function fixture(overrides: Partial<DrasiClientOptions> = {}) {
   const server = new ReadServer(), factory = fakeEventSourceFactory();
-  server.reaction.queries = ['stocks', 'other'];
+  server.reaction.inputs = ['stocks', 'other'];
   const snapshots = new Map<string, () => Promise<Response>>([
     ['stocks', async () => json([first])], ['other', async () => json([second])],
   ]);

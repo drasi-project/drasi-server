@@ -10,8 +10,10 @@ import { DrasiClient, DrasiError, useDrasiClient, useDrasiQuery, type EventSourc
 import { canPrepareTrading, ensureTradingResources, resolveTradingInstance } from '../../src/drasi/ensureTradingResources';
 import { TradingProvider } from '../../src/drasi/TradingProvider';
 import { tradingQueryOptions } from '../../src/drasi/queryOptions';
-import { DRASI_SERVER_URL, TRADING_NATIVE_COMPUTATION, TRADING_QUERIES, TRADING_QUERY_IDS, TRADING_REACTION, TRADING_STREAM } from '../../src/drasi/config';
-import { SyntheticTrading } from '../fixtures/synthetic/trading';
+import {
+  DRASI_SERVER_URL, TRADING_DEFINITION, TRADING_QUERY_IDS, TRADING_REACTION, TRADING_STREAM,
+} from '../../src/drasi/config';
+import { SyntheticTrading, type FixtureEntry } from '../fixtures/synthetic/trading';
 
 const base = '/api/v1/instances/trading-server';
 const reconnect = { maxReconnectAttempts: 0 };
@@ -19,17 +21,22 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const missing = () => new DrasiError('QUERY_NOT_FOUND', {
   instanceId: 'trading-server', resourceKind: 'query', resourceId: TRADING_QUERY_IDS[0],
 });
+const isWrite = (init?: RequestInit) => init?.method === 'PUT' || init?.method === 'POST';
+
+function install(backend: SyntheticTrading) {
+  for (const [id, entry] of Object.entries(TRADING_DEFINITION.transformers)) {
+    backend.queries.set(id, structuredClone(entry) as FixtureEntry);
+  }
+  backend.reaction = structuredClone(TRADING_REACTION.entry) as FixtureEntry;
+}
 
 function setup(present = false, backend = new SyntheticTrading()) {
-  if (present) {
-    backend.nativeTopology = structuredClone(TRADING_NATIVE_COMPUTATION.definition);
-    for (const query of TRADING_QUERIES) backend.queries.set(query.id, { ...query, autoStart: true });
-    backend.reaction = { ...TRADING_REACTION, queries: TRADING_QUERY_IDS, autoStart: true };
-  }
+  if (present) install(backend);
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     init?.signal?.throwIfAborted();
+    const url = new URL(String(input));
     const response = backend.handle({
-      method: init?.method ?? 'GET', path: new URL(String(input)).pathname,
+      method: init?.method ?? 'GET', path: url.pathname, search: url.search || undefined,
       body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
     });
     return json(response.body, response.status);
@@ -48,31 +55,35 @@ function setup(present = false, backend = new SyntheticTrading()) {
 afterEach(() => vi.useRealTimers());
 
 describe('app-owned setup using the built package', () => {
-  it('creates one canonical shared-source/query bundle before the output reaction', async () => {
+  it('merges every query and the output reaction into the definition in one guarded write', async () => {
     const { run, backend, writes } = setup();
     await run();
-    expect(writes().map(request => request.path)).toEqual([`${base}/computation/components`, `${base}/reactions`]);
-    expect(writes().every(request => request.path.startsWith(base))).toBe(true);
-    expect(writes()[0].body).toEqual(TRADING_NATIVE_COMPUTATION);
-    expect(writes().every(request => !('description' in request.body!))).toBe(true);
+    expect(writes()).toEqual([{
+      method: 'PUT', path: `${base}/definition`, search: '?mode=merge&expectedRevision=1',
+      body: TRADING_DEFINITION,
+    }]);
     expect([...backend.queries.keys()]).toEqual(TRADING_QUERY_IDS);
+    expect(backend.reaction).toEqual(TRADING_REACTION.entry);
   });
 
   it('makes no redundant mutations when another consumer already prepared everything', async () => {
     const { run, writes, fetcher } = setup(true);
     await run();
     expect(writes()).toEqual([]);
-    expect(fetcher).toHaveBeenCalledTimes(13);
+    // Each query and the reaction: its entry and its status.
+    expect(fetcher).toHaveBeenCalledTimes(2 * (TRADING_QUERY_IDS.length + 1));
   });
 
-  it('rejects partial group membership without silently recreating a query at the current WAL head', async () => {
+  it('adds only what is missing and leaves the existing entries unchanged', async () => {
     const { run, backend, writes } = setup(true);
     backend.queries.delete('portfolio-query');
-    await expect(run()).rejects.toMatchObject({ code: 'INCOMPATIBLE_RESOURCE' });
-    expect(writes()).toEqual([]);
+    await run();
+    expect(writes()).toHaveLength(1);
+    expect(backend.queries.size).toBe(11);
+    expect(backend.queries.get('portfolio-query')).toEqual(TRADING_DEFINITION.transformers['portfolio-query']);
   });
 
-  it('starts existing stopped query owners and output without rebuilding their group', async () => {
+  it('starts existing stopped queries and the output without rewriting the definition', async () => {
     const { run, backend, writes } = setup(true);
     backend.queryStatuses.set('watchlist-query', 'Stopped');
     backend.reactionStatus = 'Stopped';
@@ -82,7 +93,7 @@ describe('app-owned setup using the built package', () => {
     ]);
   });
 
-  it('waits for already-starting resources without duplicate start/create requests', async () => {
+  it('waits for already-starting resources without duplicate start or merge requests', async () => {
     const { run, backend, fetcher, writes } = setup(true);
     backend.queryStatuses.set('watchlist-query', 'Starting');
     backend.reactionStatus = 'Reconfiguring';
@@ -90,8 +101,8 @@ describe('app-owned setup using the built package', () => {
     let queryReads = 0, reactionReads = 0;
     fetcher.mockImplementation((input, init) => {
       const url = String(input);
-      if (url.includes('/queries/watchlist-query?') && ++queryReads === 3) backend.queryStatuses.set('watchlist-query', 'Running');
-      if (url.includes('/reactions/sse-stream?') && ++reactionReads === 3) backend.reactionStatus = 'Running';
+      if (url.endsWith('/queries/watchlist-query/status') && ++queryReads === 3) backend.queryStatuses.set('watchlist-query', 'Running');
+      if (url.endsWith('/reactions/sse-stream/status') && ++reactionReads === 3) backend.reactionStatus = 'Running';
       return original(input, init);
     });
     await run(new AbortController().signal, new DrasiError('RESOURCE_STARTING', {
@@ -101,26 +112,42 @@ describe('app-owned setup using the built package', () => {
     expect(queryReads).toBe(3);
   });
 
+  it('waits for an entry the instance has not built yet', async () => {
+    const { run, backend, fetcher, writes } = setup(true);
+    const original = fetcher.getMockImplementation()!;
+    let reads = 0;
+    fetcher.mockImplementation((input, init) => {
+      if (String(input).endsWith('/queries/watchlist-query/status') && ++reads < 3) {
+        return Promise.resolve(json({ success: true, data: { name: 'watchlist-query', role: 'query' } }));
+      }
+      return original(input, init);
+    });
+    await run();
+    expect(reads).toBe(3);
+    expect(writes()).toEqual([]);
+    expect(backend.queryStatuses.get('watchlist-query')).toBeUndefined();
+  });
+
   it('shares one bounded setup under concurrent consumers', async () => {
     const { run, writes } = setup();
     await Promise.all([run(), run(), run()]);
-    expect(writes()).toHaveLength(2);
+    expect(writes()).toHaveLength(1);
   });
 
-  it('converges after concurrent-tab 409 responses by reading the winning definitions', async () => {
+  it('converges when another tab merges first by re-reading the winning definition', async () => {
     const first = setup();
     const second = setup(false, first.backend);
     const statuses: number[] = [];
     const original = second.fetcher.getMockImplementation()!;
     second.fetcher.mockImplementation(async (input, init) => {
       const response = await original(input, init);
-      if (init?.method === 'POST') statuses.push(response.status);
+      if (isWrite(init)) statuses.push(response.status);
       return response;
     });
     await Promise.all([first.run(), second.run()]);
-    expect(statuses.every(status => status === 200 || status === 201 || status === 409)).toBe(true);
+    expect(statuses.every(status => status === 200 || status === 409)).toBe(true);
     expect(first.backend.queries.size).toBe(11);
-    expect(first.writes().length).toBeLessThanOrEqual(4);
+    expect(first.writes().length).toBeLessThanOrEqual(2);
     expect(first.writes().some(request => request.path.endsWith('/start'))).toBe(false);
   });
 
@@ -139,72 +166,72 @@ describe('app-owned setup using the built package', () => {
     }
   });
 
-  it('rejects a conflicting winner after 409 without overwrite or retry storms', async () => {
+  it('rejects a conflicting winner after a revision conflict without overwrite or retry storms', async () => {
     const { run, backend, fetcher, writes } = setup();
     const original = fetcher.getMockImplementation()!;
     fetcher.mockImplementation(async (input, init) => {
-      if (init?.method === 'POST') {
-        const query = TRADING_QUERIES[0];
-        backend.queries.set(query.id, { ...query, queryLanguage: 'GQL' });
-        return json({ code: 'DUPLICATE_RESOURCE' }, 409);
+      if (init?.method === 'PUT') {
+        install(backend);
+        backend.queries.get('watchlist-query')!.config.query = 'MATCH (n) RETURN n';
+        backend.revision += 1;
+        return json({ code: 'CONFIGURATION_CONFLICT' }, 409);
       }
       return original(input, init);
     });
-    await expect(run()).rejects.toMatchObject({ code: 'INCOMPATIBLE_RESOURCE' });
+    await expect(run()).rejects.toMatchObject({ code: 'INCOMPATIBLE_RESOURCE', resourceId: 'watchlist-query' });
     expect(writes()).toEqual([]);
-    expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+    expect(fetcher.mock.calls.filter(([, init]) => isWrite(init))).toHaveLength(1);
   });
 
-  it('accepts an exact native group installed by another client before a 409', async () => {
+  it('accepts the exact entries another client merged before a revision conflict', async () => {
     const { run, backend, fetcher, writes } = setup();
     const original = fetcher.getMockImplementation()!;
     fetcher.mockImplementation(async (input, init) => {
-      if (init?.method === 'POST' && String(input).endsWith('/computation/components')) {
-        backend.handle({
-          method: 'POST', path: `${base}/computation/components`,
-          body: TRADING_NATIVE_COMPUTATION,
-        });
-        return json({ code: 'DUPLICATE_RESOURCE' }, 409);
+      if (init?.method === 'PUT') {
+        install(backend);
+        backend.revision += 1;
+        return json({ code: 'CONFIGURATION_CONFLICT' }, 409);
       }
       return original(input, init);
     });
     await run();
     expect(backend.queries.size).toBe(11);
-    expect(writes()).toHaveLength(2);
+    expect(writes()).toEqual([]);
   });
 
-  it.each(['source-factory', 'feedback-owner', 'bootstrap-order'] as const)(
-    'rejects a changed native %s contract without mutation', async kind => {
-      const { run, backend, writes } = setup(true);
-      const topology = backend.nativeTopology!;
-      const node = (name: string) => topology.components.find(component => component.name === name)!;
-      const watchlist = node('watchlist-query');
-      if (kind === 'source-factory') {
-        node('postgres-stocks').construction.Factory!.implementation.name = 'drasi.postgres/changes';
-      } else if (kind === 'feedback-owner') {
-        const consumers = topology.resource_configurations['postgres-stocks-consumers'].consumers!;
-        (consumers as Record<string, string>)[watchlist.descriptor.id] = 'portfolio-query-progress';
-      } else {
-        const execution = watchlist.construction.Factory!.configuration.execution as {
-          Literal: { inputs: unknown[] };
-        };
-        execution.Literal.inputs.reverse();
+  it('gives up after repeated revision conflicts', async () => {
+    const { run, backend, fetcher } = setup();
+    const original = fetcher.getMockImplementation()!;
+    fetcher.mockImplementation(async (input, init) => {
+      if (init?.method === 'PUT') {
+        backend.revision += 1;
+        return json({ code: 'CONFIGURATION_CONFLICT' }, 409);
       }
-      await expect(run()).rejects.toMatchObject({ code: 'INCOMPATIBLE_RESOURCE' });
-      expect(writes()).toEqual([]);
-    },
-  );
+      return original(input, init);
+    });
+    await expect(run()).rejects.toMatchObject({ code: 'INCOMPATIBLE_RESOURCE' });
+    expect(fetcher.mock.calls.filter(([, init]) => isWrite(init))).toHaveLength(3);
+  });
 
-  it.each(['text', 'language', 'source-order', 'join', 'reaction-port', 'unusable'] as const)(
-    'preflights %s conflicts before writing any partial resources', async kind => {
+  it('keeps settings the app does not write and accepts a reaction serving more outputs only if its inputs match', async () => {
+    const { run, backend, writes } = setup(true);
+    backend.queries.get('watchlist-query')!.config.middleware = [];
+    backend.reaction!.config.allowUnauthenticated = false;
+    await run();
+    expect(writes()).toEqual([]);
+  });
+
+  it.each(['text', 'kind', 'source-order', 'join', 'reaction-port', 'reaction-inputs', 'unusable'] as const)(
+    'preflights %s conflicts before writing anything', async kind => {
       const { run, backend, writes } = setup(true);
       backend.queries.delete('watchlist-query');
       const query = backend.queries.get('portfolio-query')!;
-      if (kind === 'text') query.query = 'MATCH (x) RETURN x';
-      if (kind === 'language') query.queryLanguage = 'GQL';
-      if (kind === 'source-order') query.inputs = [...TRADING_QUERIES[1].inputs].reverse();
-      if (kind === 'join') query.joins = [];
-      if (kind === 'reaction-port') backend.reaction!.port = 9999;
+      if (kind === 'text') query.config.query = 'MATCH (x) RETURN x';
+      if (kind === 'kind') query.kind = 'drasi.query/other';
+      if (kind === 'source-order') query.inputs = [...query.inputs!].reverse();
+      if (kind === 'join') query.config.joins = [];
+      if (kind === 'reaction-port') backend.reaction!.config.port = 9999;
+      if (kind === 'reaction-inputs') backend.reaction!.inputs = TRADING_QUERY_IDS.slice(1);
       if (kind === 'unusable') backend.queryStatuses.set('portfolio-query', 'Error');
       await expect(run()).rejects.toMatchObject({
         code: kind === 'unusable' ? 'RESOURCE_UNAVAILABLE' : 'INCOMPATIBLE_RESOURCE',
@@ -262,7 +289,7 @@ describe('app-owned setup using the built package', () => {
     expect(taskSignal?.aborted).toBe(false);
     resume();
     await second;
-    expect(writes()).toHaveLength(2);
+    expect(writes()).toHaveLength(1);
   });
 
   it('aborts underlying work when the last consumer cancels', async () => {
@@ -283,12 +310,12 @@ describe('app-owned setup using the built package', () => {
     expect(() => run(aborted.signal)).toThrow();
   });
 
-  it('retains the entire admitted native bundle after cancellation and only creates the missing reaction on retry', async () => {
+  it('keeps an admitted merge after cancellation and does not repeat it on retry', async () => {
     const { run, fetcher, backend, writes } = setup();
     const controller = new AbortController(), original = fetcher.getMockImplementation()!;
     fetcher.mockImplementation(async (input, init) => {
       const response = await original(input, init);
-      if (init?.method === 'POST' && String(input).endsWith('/computation/components')) controller.abort();
+      if (init?.method === 'PUT') controller.abort();
       return response;
     });
     await expect(run(controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
@@ -296,7 +323,7 @@ describe('app-owned setup using the built package', () => {
     expect(backend.queries.size).toBe(11);
     fetcher.mockImplementation(original);
     await run();
-    expect(writes()).toHaveLength(2);
+    expect(writes()).toHaveLength(1);
   });
 
   it('bounds readiness polling to 60 seconds with no duplicate starts', async () => {
@@ -312,18 +339,18 @@ describe('app-owned setup using the built package', () => {
   });
 
   it.each([401, 403, 500, 'network', 'malformed', 'false-success'] as const)(
-    'surfaces %s during creation without repeating writes', async mode => {
+    'surfaces %s during the merge without repeating writes', async mode => {
       const { run, fetcher } = setup();
       const original = fetcher.getMockImplementation()!;
       fetcher.mockImplementation((input, init) => {
-        if (init?.method !== 'POST') return original(input, init);
+        if (!isWrite(init)) return original(input, init);
         if (mode === 'network') return Promise.reject(new TypeError('offline'));
         if (mode === 'malformed') return Promise.resolve(new Response('bad JSON'));
         if (mode === 'false-success') return Promise.resolve(json({ success: false }));
         return Promise.resolve(json({ code: 'FAILED' }, mode));
       });
       await expect(run()).rejects.toBeInstanceOf(DrasiError);
-      expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+      expect(fetcher.mock.calls.filter(([, init]) => isWrite(init))).toHaveLength(1);
     },
   );
 
@@ -342,10 +369,18 @@ describe('app-owned setup using the built package', () => {
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/start'))).toHaveLength(1);
   });
 
+  const prepareFor = (backend: SyntheticTrading, kind: 'query' | 'reaction', operation: 'merge' | 'start', id: string) => {
+    if (kind === 'query') {
+      if (operation === 'merge') backend.queries.clear();
+      else backend.queryStatuses.set(id, 'Stopped');
+    } else if (operation === 'merge') backend.reaction = null;
+    else backend.reactionStatus = 'Stopped';
+  };
+
   describe.each([
-    ['query', 'create', 'watchlist-query'],
+    ['query', 'merge', 'watchlist-query'],
     ['query', 'start', 'watchlist-query'],
-    ['reaction', 'create', 'sse-stream'],
+    ['reaction', 'merge', 'sse-stream'],
     ['reaction', 'start', 'sse-stream'],
   ] as const)('%s %s error identity', (kind, operation, id) => {
     it.each([
@@ -360,27 +395,20 @@ describe('app-owned setup using the built package', () => {
     ] as const)('preserves the known resource through %s failure', async (mode, code) => {
       vi.useFakeTimers();
       const { run, backend, fetcher } = setup(true);
-      if (kind === 'query') {
-        if (operation === 'create') {
-          backend.queries.clear();
-          backend.nativeTopology = null;
-        }
-        else backend.queryStatuses.set(id, 'Stopped');
-      } else if (operation === 'create') backend.reaction = null;
-      else backend.reactionStatus = 'Stopped';
+      prepareFor(backend, kind, operation, id);
       const original = fetcher.getMockImplementation()!;
       fetcher.mockImplementation(async (input, init) => {
-        if (init?.method !== 'POST') return original(input, init);
+        if (!isWrite(init)) return original(input, init);
         if (typeof mode === 'number') return json({ code: 'PRIVATE_SERVER_DETAIL' }, mode);
         if (mode === 'network') throw new TypeError('private network detail');
         if (mode === 'transport-abort') throw new DOMException('private transport cancellation', 'AbortError');
-        if (mode === 'malformed') return new Response('private invalid JSON', { status: 201 });
+        if (mode === 'malformed') return new Response('private invalid JSON', { status: 200 });
         return new Response(new ReadableStream<Uint8Array>({
           start(controller) {
             if (mode === 'body-read') controller.error(new TypeError('private body failure'));
             else init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason), { once: true });
           },
-        }), { status: 201 });
+        }), { status: 200 });
       });
       const pending = run().catch((error: unknown) => error);
       await vi.advanceTimersByTimeAsync(10000);
@@ -388,15 +416,15 @@ describe('app-owned setup using the built package', () => {
       expect(error).toBeInstanceOf(DrasiError);
       expect(error).toMatchObject({
         code, instanceId: 'trading-server', resourceKind: kind, resourceId: id,
-        status: typeof mode === 'number' ? mode : ['network', 'transport-abort'].includes(mode) ? undefined : 201,
+        status: typeof mode === 'number' ? mode : ['network', 'transport-abort'].includes(mode) ? undefined : 200,
         retryable: code === 'SERVER_UNAVAILABLE',
       });
       expect((error as DrasiError).message).not.toContain('private');
-      const writes = fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
+      const writes = fetcher.mock.calls.filter(([, init]) => isWrite(init));
       expect(writes).toHaveLength(1);
       expect(new URL(String(writes[0][0])).pathname).toBe(
-        kind === 'query' && operation === 'create' ? `${base}/computation/components` :
-          `${base}/${kind === 'query' ? 'queries' : 'reactions'}${operation === 'start' ? `/${id}/start` : ''}`,
+        operation === 'merge' ? `${base}/definition` :
+          `${base}/${kind === 'query' ? 'queries' : 'reactions'}/${id}/start`,
       );
       expect(vi.getTimerCount()).toBe(0);
     });
@@ -404,21 +432,14 @@ describe('app-owned setup using the built package', () => {
     it('preserves explicit caller cancellation without more mutations', async () => {
       vi.useFakeTimers();
       const { run, backend, fetcher } = setup(true);
-      if (kind === 'query') {
-        if (operation === 'create') {
-          backend.queries.clear();
-          backend.nativeTopology = null;
-        }
-        else backend.queryStatuses.set(id, 'Stopped');
-      } else if (operation === 'create') backend.reaction = null;
-      else backend.reactionStatus = 'Stopped';
+      prepareFor(backend, kind, operation, id);
       const original = fetcher.getMockImplementation()!;
       let pendingSignal: AbortSignal | null | undefined;
       fetcher.mockImplementation((input, init) => {
-        if (init?.method !== 'POST') return original(input, init);
-        pendingSignal = init.signal;
+        if (!isWrite(init)) return original(input, init);
+        pendingSignal = init!.signal;
         return new Promise((_resolve, reject) => {
-          init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+          init!.signal?.addEventListener('abort', () => reject(init!.signal?.reason), { once: true });
         });
       });
       const controller = new AbortController();
@@ -429,13 +450,13 @@ describe('app-owned setup using the built package', () => {
       expect(await result).toBe(controller.signal.reason);
       expect(pendingSignal?.aborted).toBe(true);
       await vi.advanceTimersByTimeAsync(60000);
-      expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+      expect(fetcher.mock.calls.filter(([, init]) => isWrite(init))).toHaveLength(1);
       expect(vi.getTimerCount()).toBe(0);
     });
   });
 
   it.each(['query', 'reaction'] as const)(
-    'identifies the active %s when the shared setup deadline cancels a mutation body', async kind => {
+    'identifies the missing %s when the shared setup deadline cancels the merge body', async kind => {
       vi.useFakeTimers();
       const descriptor = Object.getOwnPropertyDescriptor(navigator, 'locks');
       Object.defineProperty(navigator, 'locks', { configurable: true, value: {
@@ -447,27 +468,23 @@ describe('app-owned setup using the built package', () => {
       try {
         const { run, backend, fetcher } = setup(true);
         const id = kind === 'query' ? 'watchlist-query' : 'sse-stream';
-        if (kind === 'query') {
-          backend.queries.clear();
-          backend.nativeTopology = null;
-        }
-        else backend.reaction = null;
+        prepareFor(backend, kind, 'merge', id);
         const original = fetcher.getMockImplementation()!;
         fetcher.mockImplementation((input, init) => {
-          if (init?.method !== 'POST') return original(input, init);
+          if (!isWrite(init)) return original(input, init);
           return Promise.resolve(new Response(new ReadableStream<Uint8Array>({
             start(controller) {
-              init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason), { once: true });
+              init!.signal?.addEventListener('abort', () => controller.error(init!.signal?.reason), { once: true });
             },
-          }), { status: 201 }));
+          }), { status: 200 }));
         });
         const pending = run().catch((error: unknown) => error);
         await vi.advanceTimersByTimeAsync(60000);
         expect(await pending).toMatchObject({
           code: 'SERVER_UNAVAILABLE', instanceId: 'trading-server',
-          resourceKind: kind, resourceId: id, status: 201,
+          resourceKind: kind, resourceId: id, status: 200,
         });
-        expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+        expect(fetcher.mock.calls.filter(([, init]) => isWrite(init))).toHaveLength(1);
         expect(vi.getTimerCount()).toBe(0);
       } finally {
         if (descriptor) Object.defineProperty(navigator, 'locks', descriptor);
@@ -654,12 +671,12 @@ describe('Trading instance and provider lifecycle', () => {
       <Probe />
     </TradingProvider></StrictMode>);
     await screen.findByText('Ready');
-    expect(writes()).toHaveLength(2);
+    expect(writes()).toHaveLength(1);
     expect(sources).toHaveLength(1);
     fetcher.mockImplementation(async () => json({ code: 'FORBIDDEN' }, 403));
     act(() => sources[0].onerror?.(new Event('error')));
     await screen.findByText('true:FORBIDDEN');
-    expect(writes()).toHaveLength(2);
+    expect(writes()).toHaveLength(1);
     rendered.unmount();
     expect(sources[0].close).toHaveBeenCalledOnce();
   });

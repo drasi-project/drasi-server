@@ -28,7 +28,7 @@ if [ -f "$EXAMPLE_DIR/.env" ]; then
     set +a
 fi
 
-API_URL="http://localhost:${SERVER_PORT:-8080}/api/v1"
+API_URL="http://localhost:${SERVER_PORT:-8080}/api/v1/instances/github-webhooks-server"
 
 echo "=== GitHub Webhooks - Query Results ==="
 echo

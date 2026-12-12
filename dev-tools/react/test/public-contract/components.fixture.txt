@@ -22,7 +22,7 @@ import {
 } from '@drasi/react/components';
 import type {
   DrasiClientOptions, DrasiInitializeOptions, ConnectionStatus, DrasiError, DrasiErrorCode, DrasiErrorDetails,
-  ReactionReference, QueryConfig, ReactionConfig, Component, ResultRow, OutputResult,
+  ReactionReference, QueryEntry, ReactionEntry, Component, ResultRow, OutputResult,
   ResultChange, OutputSnapshot, OutputDelta, ResultAdapter, ResultAdapterContext,
   LegacyResultAdapterOptions, ResultReconciliationOptions, RowKey, OutputSubscription,
   OutputSubscriptionState, QueryStatus, QueryErrorScope,
@@ -46,9 +46,9 @@ export type RootStatus = Assert<Equal<Root.ConnectionStatus, ConnectionStatus>>;
 export type RootCode = Assert<Equal<Root.DrasiErrorCode, DrasiErrorCode>>;
 export type RootDetails = Assert<Equal<Root.DrasiErrorDetails, DrasiErrorDetails>>;
 export type RootReaction = Assert<Equal<Root.ReactionReference, ReactionReference>>;
-export type RootQueryConfig = Assert<Equal<Root.QueryConfig, QueryConfig>>;
-export type RootReactionConfig = Assert<Equal<Root.ReactionConfig, ReactionConfig>>;
-export type RootComponent = Assert<Equal<Root.Component<QueryConfig>, Component<QueryConfig>>>;
+export type RootQueryEntry = Assert<Equal<Root.QueryEntry, QueryEntry>>;
+export type RootReactionEntry = Assert<Equal<Root.ReactionEntry, ReactionEntry>>;
+export type RootComponent = Assert<Equal<Root.Component<QueryEntry>, Component<QueryEntry>>>;
 export type RootRow = Assert<Equal<Root.ResultRow, ResultRow>>;
 export type RootResult = Assert<Equal<Root.OutputResult, OutputResult>>;
 export type RootTypedResult = Assert<Equal<Root.OutputResult<Temperature>, OutputResult<Temperature>>>;

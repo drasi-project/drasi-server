@@ -5,8 +5,6 @@
 
 // Synthetic, deliberately small fixtures. These are NOT recorded server results.
 import type { Stock as ApiStock } from '../../../src/services/TradingApi';
-import nativeComputation from '../../../public/native-computation.json' with { type: 'json' };
-import { ALL_QUERIES } from '../../../src/services/queries';
 
 export const FIXED_TIME = '2026-01-15T12:00:00.000Z';
 
@@ -55,8 +53,41 @@ export interface SyntheticBatch {
 export interface FixtureRequest {
   method: string;
   path: string;
+  /** The URL's query string, including its `?`, when it has one. */
+  search?: string;
   body?: FixtureRow;
 }
+
+/** A row's identity in the synthetic graph: the same field every Trading table keys by. */
+export const rowIdentity = (queryId: string, row: FixtureRow) =>
+  ({ namespace: queryId, id: String(row.id ?? row.symbol ?? row.sector ?? 'summary') });
+
+/** A row-level batch as the SSE reaction's native frame for that query's output. */
+export function nativeFrame(batch: SyntheticBatch, sequence: number) {
+  return {
+    output: { alias: batch.queryId, component: componentId(batch.queryId), port: 'out' },
+    sequence,
+    publishedAt: batch.timestamp,
+    changes: batch.results.map(result => {
+      const identity = rowIdentity(batch.queryId, result.data);
+      switch (result.type) {
+        case 'ADD': return { operation: 'ADD', identity, after: result.data };
+        case 'UPDATE': return { operation: 'REPLACE', identity, before: result.before, after: result.after };
+        case 'DELETE': return { operation: 'DELETE', identity, before: result.data };
+      }
+    }),
+  };
+}
+
+/** A stable synthetic UUID for a component name. */
+export function componentId(name: string): string {
+  let hash = 0;
+  for (const character of name) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+  return `00000000-0000-4000-8000-${hash.toString(16).padStart(12, '0')}`;
+}
+
+/** A graph-definition entry as the fixture stores it. */
+export type FixtureEntry = FixtureRow & { kind: string; inputs?: unknown[]; config: FixtureRow };
 
 export interface FixtureResponse {
   status: number;
@@ -77,12 +108,13 @@ function requiredNumber(body: FixtureRow, key: string): number {
 
 export class SyntheticTrading {
   readonly requests: FixtureRequest[] = [];
-  readonly queries = new Map<string, FixtureRow>();
+  /** The instance's transformers (Trading's queries), by name. */
+  readonly queries = new Map<string, FixtureEntry>();
   readonly queryStatuses = new Map<string, string>();
   instanceId = 'trading-server';
   reactionStatus = 'Running';
-  reaction: FixtureRow | null = null;
-  nativeTopology: typeof nativeComputation.definition | null = null;
+  reaction: FixtureEntry | null = null;
+  revision = 1;
   stocks = structuredClone(STOCKS);
   watchlist = new Set(['AAPL', 'MSFT']);
   positions = structuredClone(POSITIONS);
@@ -209,34 +241,63 @@ export class SyntheticTrading {
     } else if (path.startsWith('/api/v1/')) {
       throw new Error(`Unscoped resource request: ${path}`);
     }
-    if (path === '/api/v1/computation/configuration' && method === 'GET') {
+    const snapshot = path.match(/^\/snapshot\/([^/]+)$/);
+    if (snapshot && method === 'GET') {
+      const id = decodeURIComponent(snapshot[1]);
+      if (!this.reaction?.inputs?.includes(id)) return { status: 404, body: { error: 'Unknown output' } };
+      return {
+        status: 200,
+        body: this.snapshot(id).map(row => ({ operation: 'ADD', identity: rowIdentity(id, row), after: row })),
+      };
+    }
+    if (path === '/api/v1/runtime' && method === 'GET') {
+      const status = (name: string, role: string, value: string) => ({ name, id: componentId(name), role, status: value });
       return ok({
-        version: 2, instance: { sources: [], queries: [] },
-        native_components: this.nativeTopology ? { topology: this.nativeTopology } : null,
+        instanceId: this.instanceId, runtime: 'computationGraph', running: true,
+        revision: this.revision, converged: true,
+        components: [
+          ...[...this.queries.keys()].map(id => status(id, 'query', this.queryStatuses.get(id) ?? 'Running')),
+          ...(this.reaction ? [status('sse-stream', 'reaction', this.reactionStatus)] : []),
+        ],
       });
     }
-    if (path === '/api/v1/computation/components' && method === 'POST') {
-      if (this.nativeTopology || this.queries.size) return { status: 409, body: { code: 'DUPLICATE_RESOURCE' } };
-      if (JSON.stringify(body) !== JSON.stringify(nativeComputation)) {
-        return { status: 400, body: { code: 'INVALID_REQUEST' } };
+    if (path === '/api/v1/definition' && method === 'PUT') {
+      const parameters = new URLSearchParams(request.search ?? '');
+      if (parameters.get('mode') !== 'merge') return { status: 400, body: { code: 'INVALID_REQUEST', message: 'Expected merge' } };
+      if (Number(parameters.get('expectedRevision')) !== this.revision) {
+        return { status: 409, body: { code: 'CONFIGURATION_CONFLICT', message: 'revision conflict' } };
       }
-      this.nativeTopology = structuredClone(nativeComputation.definition);
-      for (const { id, query, inputs, joins } of ALL_QUERIES) {
-        this.queries.set(id, { id, query, inputs, joins, queryLanguage: 'Cypher', autoStart: true });
+      const collections = Object.keys(body);
+      if (body.version !== 1 || collections.some(key => !['version', 'transformers', 'reactions'].includes(key))) {
+        return { status: 400, body: { code: 'INVALID_DEFINITION', message: 'Unexpected definition' } };
       }
-      return ok({ revision: 1 });
+      const transformers = (body.transformers ?? {}) as Record<string, FixtureEntry>;
+      const reactions = (body.reactions ?? {}) as Record<string, FixtureEntry>;
+      const changed = (current: FixtureEntry | null | undefined, next: FixtureEntry) =>
+        current !== null && current !== undefined && JSON.stringify(current) !== JSON.stringify(next);
+      // The fixture admits only additions; the app never rewrites an existing entry.
+      if (Object.entries(transformers).some(([id, entry]) => changed(this.queries.get(id), entry)) ||
+          Object.keys(reactions).some(id => id !== 'sse-stream') ||
+          (reactions['sse-stream'] && changed(this.reaction, reactions['sse-stream']))) {
+        return { status: 400, body: { code: 'UNEXPECTED_UPDATE', message: 'Merge would update an entry' } };
+      }
+      let added = 0;
+      for (const [id, entry] of Object.entries(transformers)) {
+        if (this.queries.has(id)) continue;
+        this.queries.set(id, structuredClone(entry));
+        this.queryStatuses.set(id, 'Running');
+        added += 1;
+      }
+      if (reactions['sse-stream'] && !this.reaction) {
+        this.reaction = structuredClone(reactions['sse-stream']);
+        this.reactionStatus = 'Running';
+        added += 1;
+      }
+      const fromRevision = this.revision;
+      if (added) this.revision += 1;
+      return ok({ receipt: { revision: this.revision }, change: { revision: this.revision, fromRevision, operations: [] } });
     }
-    if (path === '/api/v1/queries' && method === 'POST') {
-      const fields = ['id', 'query', 'inputs', 'joins', 'queryLanguage', 'autoStart'];
-      if (Object.keys(body).some(key => !fields.includes(key))) {
-        return { status: 400, body: { code: 'INVALID_REQUEST', message: 'Unknown query field' } };
-      }
-      const id = requiredString(body, 'id');
-      if (this.queries.has(id)) return { status: 409, body: { message: 'Already exists' } };
-      this.queries.set(id, body);
-      return ok(body, 201);
-    }
-    const query = path.match(/^\/api\/v1\/queries\/([^/?]+)(\/results|\/start)?$/);
+    const query = path.match(/^\/api\/v1\/queries\/([^/?]+)(\/results|\/start|\/status)?$/);
     if (query?.[2] === '/start' && method === 'POST') {
       if (!this.queries.has(query[1])) return { status: 404, body: { code: 'QUERY_NOT_FOUND' } };
       this.queryStatuses.set(query[1], 'Running');
@@ -244,36 +305,27 @@ export class SyntheticTrading {
     }
     if (query && method === 'GET') {
       if (!this.queries.has(query[1])) return { status: 404, body: { code: 'QUERY_NOT_FOUND', message: 'Not found' } };
-      const definition = this.queries.get(query[1])!;
-      const self = `/api/v1/instances/${this.instanceId}/queries/${query[1]}`;
-      return query[2]
-        ? ok(this.snapshot(query[1]))
-        : ok({
-          id: query[1], status: this.queryStatuses.get(query[1]) ?? 'Running',
-          links: { self, full: `${self}?view=full` },
-          config: {
-            autoStart: false, middleware: [], enableBootstrap: true,
-            outboxCapacity: 1000, bootstrapTimeoutSecs: 300,
-            ...definition,
-          },
+      if (query[2] === '/results') return ok(this.snapshot(query[1]));
+      if (query[2] === '/status') {
+        return ok({
+          name: query[1], id: componentId(query[1]), role: 'query',
+          status: this.queryStatuses.get(query[1]) ?? 'Running',
         });
-    }
-    if (path === '/api/v1/reactions' && method === 'POST') {
-      if (this.reaction) return { status: 409, body: { code: 'DUPLICATE_RESOURCE' } };
-      this.reaction = body;
-      return ok(body, 201);
+      }
+      return ok({ name: query[1], version: '1', ...this.queries.get(query[1]) });
     }
     if (path === '/api/v1/reactions/sse-stream/start' && method === 'POST') {
       this.reactionStatus = 'Running';
       return ok({ message: 'Started' });
     }
-    if (path === '/api/v1/reactions/sse-stream' && method === 'GET') {
-      const self = `/api/v1/instances/${this.instanceId}/reactions/sse-stream`;
+    if (path === '/api/v1/reactions/sse-stream/status' && method === 'GET') {
       return this.reaction
-        ? ok({
-          id: 'sse-stream', status: this.reactionStatus, config: this.reaction,
-          links: { self, full: `${self}?view=full` },
-        })
+        ? ok({ name: 'sse-stream', id: componentId('sse-stream'), role: 'reaction', status: this.reactionStatus })
+        : { status: 404, body: { code: 'REACTION_NOT_FOUND', message: 'Not found' } };
+    }
+    if (path === '/api/v1/reactions/sse-stream' && method === 'GET') {
+      return this.reaction
+        ? ok({ name: 'sse-stream', version: '1', ...this.reaction })
         : { status: 404, body: { code: 'REACTION_NOT_FOUND', message: 'Not found' } };
     }
     if (path === '/api/stocks' && method === 'GET') return ok(this.stocks);

@@ -83,14 +83,17 @@ historical P6/P7 passes are not current proof or human AT approval.
 | Plugin / ABI | Signed SSE **0.3.8**, SDK crates **0.11.3**, independently versioned native ABI **0.14.0**. All six immutable platform locks select the coherent official release family. The repaired Darwin SSE signature retains its original release binary and digest under the same trusted publisher; no older/unsigned fallback. |
 | Historical runtime evidence | Earlier `211d`/`1284` source-pin executions, library **0.9.2** / SDK **0.11.2** / SSE **0.3.7**, and the older **0.2.1**/ABI **0.11.0** and **0.2.3**/ABI **0.13.0** records remain separately versioned. They are not current released-runtime proof. |
 
+The read contract is the Server's definition API: component entries and
+`{name}/status`, recorded in `test/fixtures/server-v1-definition/contract.json`
+from a local Server and plugins built at the revisions it names.
 Protocol capabilities, not a guessed version string, determine acceptance.
-Missing full-view fields, unsupported language/status/shape, wrong resource
-identity or incompatible reaction membership fail with typed errors. No older
+A malformed entry or status, wrong resource identity, a reaction that is not
+the SSE kind or does not read a subscribed query fail with typed errors. No older
 server fallback, query-language substitution or newer SDK/ABI upgrade is
 attempted. See [engine prerequisites](https://github.com/drasi-project/drasi-server/blob/main/docs/engine-prerequisite.md) and
 the [approved main-runtime integration](https://github.com/drasi-project/drasi-server/blob/main/docs/main-runtime-integration.md).
 The client does not attest engine/plugin versions; a semantically wrong result
-with a valid shape cannot be detected by DTO validation. Operator setup and
+with a valid shape cannot be detected by read validation. Operator setup and
 real-server provenance/gates supply the version evidence.
 
 The 14 updated archives identify release

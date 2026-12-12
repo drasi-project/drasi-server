@@ -1,28 +1,32 @@
 import * as vscode from 'vscode';
 import * as yaml from 'yaml';
-import { DrasiClient } from './drasi-client';
-import { isDrasiYaml } from './drasi-yaml';
+import { DrasiClient, DrasiRequestError } from './drasi-client';
+import { isDrasiYaml, parseDrasiApiVersion } from './drasi-yaml';
+import { DefinitionBlock, DefinitionEntry, findDefinitions, locate } from './definition-document';
+import { summarizeChange } from './change-summary';
 import { ServerLauncher, extractPort } from './server-launcher';
 
-const CONFIG_KEYS = new Set([
-  'sources', 'queries', 'reactions', 'instances',
-  'host', 'port', 'logLevel', 'persistConfig', 'persistIndex',
-  'defaultPriorityQueueCapacity', 'defaultDispatchBufferCapacity', 'stateStore',
-]);
+type Mode = 'merge' | 'replace';
 
 export class CodeLensProvider implements vscode.CodeLensProvider {
-  private extensionUri: vscode.Uri;
   private drasiClient: DrasiClient;
   private serverLauncher: ServerLauncher;
+  private diagnostics: vscode.DiagnosticCollection;
 
-  constructor(extensionUri: vscode.Uri, drasiClient: DrasiClient) {
-    this.extensionUri = extensionUri;
+  constructor(_extensionUri: vscode.Uri, drasiClient: DrasiClient) {
     this.drasiClient = drasiClient;
     this.serverLauncher = new ServerLauncher();
+    this.diagnostics = vscode.languages.createDiagnosticCollection('drasi-server');
 
     vscode.commands.getCommands(true).then((commands) => {
       if (!commands.includes('editor.resource.apply')) {
-        vscode.commands.registerCommand('editor.resource.apply', this.applyResource.bind(this));
+        vscode.commands.registerCommand('editor.resource.apply', this.applyEntry.bind(this));
+      }
+      if (!commands.includes('drasi.definition.preview')) {
+        vscode.commands.registerCommand('drasi.definition.preview', this.previewDefinition.bind(this));
+      }
+      if (!commands.includes('drasi.definition.apply')) {
+        vscode.commands.registerCommand('drasi.definition.apply', this.applyDefinition.bind(this));
       }
       if (!commands.includes('drasi.server.launch')) {
         vscode.commands.registerCommand('drasi.server.launch', this.launchServer.bind(this));
@@ -32,39 +36,51 @@ export class CodeLensProvider implements vscode.CodeLensProvider {
 
   provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
     const codeLenses: vscode.CodeLens[] = [];
-    const docStr = document.getText();
-
-    if (!isDrasiYaml(docStr)) {
+    const text = document.getText();
+    if (!isDrasiYaml(text)) {
       return codeLenses;
     }
 
-    const docs = yaml.parseAllDocuments(docStr);
-    let addedLaunchLens = false;
+    if (parseDrasiApiVersion(text) !== undefined) {
+      const start = new vscode.Position(0, 0);
+      codeLenses.push(new vscode.CodeLens(new vscode.Range(start, start), {
+        command: 'drasi.server.launch',
+        title: '$(play) Launch Server',
+        arguments: [document.uri.fsPath, extractPort(text)],
+      }));
+    }
 
-    docs.forEach((doc) => {
-      const obj = doc.toJS();
-      if (!addedLaunchLens && obj && typeof obj === 'object' && isConfigDocument(obj)) {
-        const contents = doc.contents;
-        const start = contents ? getPosition(docStr, (contents.range ?? [0])[0]) : new vscode.Position(0, 0);
-        const range = new vscode.Range(start, start);
-        codeLenses.push(new vscode.CodeLens(range, {
-          command: 'drasi.server.launch',
-          title: '$(play) Launch Server',
-          arguments: [document.uri.fsPath, extractPort(docStr)],
+    findDefinitions(text).forEach((definition, blockIndex) => {
+      const start = document.positionAt(definition.range.start);
+      const range = new vscode.Range(start, start);
+      const target = definition.instanceId ? ` to ${definition.instanceId}` : '';
+      codeLenses.push(
+        new vscode.CodeLens(range, {
+          command: 'drasi.definition.preview',
+          title: 'Preview change',
+          arguments: [document.uri, blockIndex, 'merge'],
+        }),
+        new vscode.CodeLens(range, {
+          command: 'drasi.definition.apply',
+          title: `Apply${target} (merge)`,
+          tooltip: 'Add and update these components; remove nothing',
+          arguments: [document.uri, blockIndex, 'merge'],
+        }),
+        new vscode.CodeLens(range, {
+          command: 'drasi.definition.apply',
+          title: `Apply${target} (replace)`,
+          tooltip: 'Make the instance exactly this definition: what it omits is removed',
+          arguments: [document.uri, blockIndex, 'replace'],
+        }),
+      );
+      definition.entries.forEach((entry, entryIndex) => {
+        const position = document.positionAt(entry.range.start);
+        codeLenses.push(new vscode.CodeLens(new vscode.Range(position, position), {
+          command: 'editor.resource.apply',
+          title: 'Apply',
+          tooltip: `Create or replace ${entry.name} on the instance`,
+          arguments: [document.uri, blockIndex, entryIndex],
         }));
-        addedLaunchLens = true;
-      }
-
-      const items = extractItems(doc);
-      items.forEach((item) => {
-        const range = new vscode.Range(getPosition(docStr, item.range.start), getPosition(docStr, item.range.end));
-        if (item.kind === 'Query' || item.kind === 'Source' || item.kind === 'Reaction') {
-          codeLenses.push(new vscode.CodeLens(range, {
-            command: 'editor.resource.apply',
-            title: 'Apply',
-            arguments: [item.payload]
-          }));
-        }
       });
     });
 
@@ -75,145 +91,124 @@ export class CodeLensProvider implements vscode.CodeLensProvider {
     await this.serverLauncher.launch(configPath, defaultPort);
   }
 
-  async applyResource(resource: any) {
-    if (!resource) {
+  private async definitionAt(uri: vscode.Uri, blockIndex: number): Promise<{ document: vscode.TextDocument; definition: DefinitionBlock } | undefined> {
+    const document = await vscode.workspace.openTextDocument(uri);
+    const definition = findDefinitions(document.getText())[blockIndex];
+    if (!definition) {
+      vscode.window.showErrorMessage('The definition changed; try again.');
+      return undefined;
+    }
+    return { document, definition };
+  }
+
+  private async instanceFor(definition: DefinitionBlock): Promise<string> {
+    return definition.instanceId ?? this.drasiClient.getCurrentInstanceId();
+  }
+
+  /** Shows the Server's located problems on the definition, or clears them. */
+  private report(document: vscode.TextDocument, definition: DefinitionBlock, error: unknown, base: (string | number)[] = []) {
+    if (!(error instanceof DrasiRequestError) || error.issues.length === 0) {
+      this.diagnostics.delete(document.uri);
+      vscode.window.showErrorMessage(String(error instanceof Error ? error.message : error));
       return;
     }
+    this.diagnostics.set(document.uri, error.issues.map((issue) => {
+      const range = locate(definition, issue.location, base);
+      return new vscode.Diagnostic(
+        new vscode.Range(document.positionAt(range.start), document.positionAt(range.end)),
+        `${issue.location}: ${issue.message}`,
+        vscode.DiagnosticSeverity.Error,
+      );
+    }));
+    vscode.window.showErrorMessage(`The Server refused the definition: ${error.issues.length} problem(s), shown in the file.`);
+  }
 
-    const confirm = await vscode.window.showWarningMessage(
-      `Are you sure you want to apply ${resource.id ?? resource.name}?`,
-      'Yes',
-      'No'
-    );
-
-    if (confirm !== 'Yes') {
+  async previewDefinition(uri: vscode.Uri, blockIndex: number, mode: Mode) {
+    const found = await this.definitionAt(uri, blockIndex);
+    if (!found) {
       return;
     }
+    const { document, definition } = found;
+    try {
+      const instanceId = await this.instanceFor(definition);
+      const change = await this.drasiClient.previewDefinition(instanceId, definition.text, mode);
+      this.diagnostics.delete(document.uri);
+      const lines = summarizeChange(change);
+      const preview = await vscode.workspace.openTextDocument({
+        language: 'markdown',
+        content: [
+          `# Applying this definition to ${instanceId} (${mode})`,
+          '',
+          `From revision ${change.fromRevision}:`,
+          '',
+          ...(lines.length > 0 ? lines.map((line) => `- ${line}`) : ['- No change']),
+          '',
+        ].join('\n'),
+      });
+      await vscode.window.showTextDocument(preview, { preview: true, viewColumn: vscode.ViewColumn.Beside });
+    } catch (error) {
+      this.report(document, definition, error);
+    }
+  }
 
-    await vscode.window.withProgress({
-      title: `Applying ${resource.id ?? resource.name}`,
-      location: vscode.ProgressLocation.Notification,
-    }, async (progress) => {
-      progress.report({ message: 'Applying...' });
-
-      try {
-        await applyResourceByKind(this.drasiClient, resource);
-        vscode.window.showInformationMessage(`Resource ${resource.id ?? resource.name} applied successfully`);
-      } catch (err) {
-        vscode.window.showErrorMessage(`Error applying resource: ${err}`);
+  async applyDefinition(uri: vscode.Uri, blockIndex: number, mode: Mode) {
+    const found = await this.definitionAt(uri, blockIndex);
+    if (!found) {
+      return;
+    }
+    const { document, definition } = found;
+    try {
+      const instanceId = await this.instanceFor(definition);
+      const preview = await this.drasiClient.previewDefinition(instanceId, definition.text, mode);
+      const lines = summarizeChange(preview);
+      if (lines.length === 0) {
+        this.diagnostics.delete(document.uri);
+        vscode.window.showInformationMessage(`${instanceId} already has this definition.`);
+        return;
       }
-    });
-    vscode.commands.executeCommand('drasi.refresh');
-  }
-}
-
-async function applyResourceByKind(client: DrasiClient, resource: any) {
-  switch (resource.kind) {
-    case 'Source':
-      await client.applySource(resource);
-      break;
-    case 'Query':
-      await client.applyQuery(resource);
-      break;
-    case 'Reaction':
-      await client.applyReaction(resource);
-      break;
-    default:
-      throw new Error(`Unsupported resource kind: ${resource.kind}`);
-  }
-}
-
-type ItemRange = { start: number; end: number };
-type ExtractedItem = { kind: string; payload: any; range: ItemRange };
-
-function extractItems(doc: yaml.Document): ExtractedItem[] {
-  const items: ExtractedItem[] = [];
-  const docContents = doc.contents;
-  if (!docContents || !yaml.isMap(docContents)) {
-    return items;
-  }
-  const map = docContents as yaml.YAMLMap;
-  const kindNode = map.get('kind', true);
-  if (kindNode) {
-    const kind = doc.get('kind');
-    const id = doc.get('id');
-    if (kind && id) {
-      items.push({
-        kind,
-        payload: doc.toJS(),
-        range: rangeFromNode(docContents),
-      });
-    }
-    return items;
-  }
-
-  addListItems(doc, map, 'sources', 'Source', items);
-  addListItems(doc, map, 'queries', 'Query', items);
-  addListItems(doc, map, 'reactions', 'Reaction', items);
-  if (items.length === 0) {
-    const kind = doc.get('kind');
-    const id = doc.get('id');
-    if (kind && id) {
-      items.push({
-        kind,
-        payload: doc.toJS(),
-        range: rangeFromNode(docContents),
-      });
+      const confirm = await vscode.window.showWarningMessage(
+        `Apply this definition to ${instanceId} (${mode})?`,
+        { modal: true, detail: lines.join('\n') },
+        'Apply',
+      );
+      if (confirm !== 'Apply') {
+        return;
+      }
+      const change = await this.drasiClient.applyDefinition(instanceId, definition.text, mode, preview.fromRevision);
+      this.diagnostics.delete(document.uri);
+      vscode.window.showInformationMessage(`Applied to ${instanceId}: revision ${change?.revision ?? '?'}.`);
+      vscode.commands.executeCommand('drasi.refresh');
+    } catch (error) {
+      this.report(document, definition, error);
     }
   }
-  return items;
-}
 
-function addListItems(
-  doc: yaml.Document,
-  map: yaml.YAMLMap,
-  key: string,
-  kind: string,
-  items: ExtractedItem[]
-) {
-  const node = map.get(key, true);
-  if (!node || !yaml.isSeq(node)) {
-    return;
-  }
-  const seq = node as yaml.YAMLSeq;
-  seq.items.forEach((entry) => {
-    if (!entry || !yaml.isMap(entry)) {
+  async applyEntry(uri: vscode.Uri, blockIndex: number, entryIndex: number) {
+    const found = await this.definitionAt(uri, blockIndex);
+    const entry: DefinitionEntry | undefined = found?.definition.entries[entryIndex];
+    if (!found || !entry) {
       return;
     }
-    const entryMap = entry as yaml.YAMLMap;
-    const idNode = entryMap.get('id', true);
-    if (!idNode) {
-      return;
+    const { document, definition } = found;
+    try {
+      const instanceId = await this.instanceFor(definition);
+      const confirm = await vscode.window.showWarningMessage(
+        `Create or replace ${entry.name} in ${instanceId}?`,
+        { modal: true, detail: yaml.stringify({ [entry.section]: { [entry.name]: entry.entry } }) },
+        'Apply',
+      );
+      if (confirm !== 'Apply') {
+        return;
+      }
+      const change = await vscode.window.withProgress({
+        title: `Applying ${entry.name}`,
+        location: vscode.ProgressLocation.Notification,
+      }, () => this.drasiClient.applyEntry(instanceId, entry.collection, entry.name, entry.entry));
+      this.diagnostics.delete(document.uri);
+      vscode.window.showInformationMessage(`${entry.name} applied: revision ${change?.revision ?? '?'}.`);
+      vscode.commands.executeCommand('drasi.refresh');
+    } catch (error) {
+      this.report(document, definition, error);
     }
-    const spec = entry.toJS(doc);
-    const payload = {
-      kind,
-      id: spec?.id,
-      spec,
-    };
-    items.push({
-      kind,
-      payload,
-      range: rangeFromNode(entry),
-    });
-  });
-}
-
-function rangeFromNode(node: yaml.Node): ItemRange {
-  const range = node.range ?? [0, 0, 0];
-  return { start: range[0], end: range[1] };
-}
-
-function getPosition(yamlString: string, index: number): vscode.Position {
-  if (index === 0) {
-    return new vscode.Position(0, 0);
   }
-  const lines = yamlString.slice(0, index).split('\n');
-  const lineNumber = lines.length - 1;
-  const columnNumber = lines[lines.length - 1].length;
-  return new vscode.Position(lineNumber, columnNumber);
-}
-
-function isConfigDocument(obj: Record<string, unknown>): boolean {
-  return Object.keys(obj).some((key) => CONFIG_KEYS.has(key));
 }

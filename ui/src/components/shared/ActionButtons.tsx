@@ -80,7 +80,7 @@ export default function ActionButtons({
       <ConfirmDialog
         open={showDeleteConfirm}
         title={`Delete ${componentName}?`}
-        message="This will permanently remove this component from the server. This action cannot be undone."
+        message="This removes the component from the instance's definition. The change is recorded in its history."
         confirmLabel="Delete"
         cancelLabel="Cancel"
         variant="danger"

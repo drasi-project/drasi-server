@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { subscribeConnectionState, type ConnectionState } from "./useApi";
+import { subscribeConnectionState, type ConnectionState } from "./componentEvents";
 
 /**
  * Hook that tracks the selected instance's SSE connection state.

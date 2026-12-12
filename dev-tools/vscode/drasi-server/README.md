@@ -4,16 +4,17 @@ The **Drasi Server** extension provides tools for managing and debugging Drasi S
 
 ## Features
 
-- **Workspace Explorer**: Browse and manage YAML files containing Drasi resources (Queries, Sources, Reactions)
-- **Drasi Explorer**: View and interact with live resources running in drasi-server
+- **Workspace Explorer**: Browse the components declared in the graph definitions of your YAML files
+- **Drasi Explorer**: View and interact with the sources, queries and reactions running in drasi-server
 - **Saved Servers**: Maintain a list of Drasi Server connections and switch between them
-- **CodeLens Support**: Apply resources or launch the server directly from YAML files using inline actions
+- **CodeLens Support**: Preview and apply a whole graph definition, apply one component, or launch the server, from inline actions
 - **Launch Server**: Start a drasi-server instance from a config file with a single click
 - **Query Debugger**: Debug queries with real-time results in a webview
 - **Event & Log Streaming**: Stream events and logs from sources, queries, and reactions in real time
-- **YAML Intellisense**: Schemas fetched from the server's OpenAPI endpoint for autocompletion and validation
-- **YAML Generators**: Scaffold Source, Query, and Reaction YAML from the schema via guided prompts
-- **Auto-Detection**: YAML files with `apiVersion: drasi.io/v1` are automatically recognized as Drasi config files
+- **Definitions and changes**: Export an instance's definition as YAML and read its journal of configuration changes
+- **YAML Intellisense**: The schema of Server configuration files and graph definitions, with the `config` schema of every kind the connected Server registered, for autocompletion and validation
+- **YAML Generators**: Scaffold a source, transformer (a query is a transformer) or reaction entry from its kind's schema via guided prompts
+- **Auto-Detection**: Server configuration files (`apiVersion: drasi.io/v1`) and graph definition files (`version: 1` with definition sections) are recognized automatically
 
 ## Requirements
 
@@ -54,13 +55,47 @@ Open a Drasi config YAML file (one with `apiVersion: drasi.io/v1`). A **▶ Laun
 
 You can also set the binary path ahead of time via the **Drasi Server: Configure Server Binary** command.
 
-### Apply Resources
+### Apply Definitions
 
-Individual sources, queries, and reactions in a Drasi YAML file show an **Apply** code lens. Click it to upsert the resource to the connected server.
+Each graph definition in a Drasi YAML file — an instance's inline `definition`
+in a Server configuration file, or a definition file of its own — shows three
+code lenses:
 
-### Create Resources
+- **Preview change** shows what applying it would add, change and remove.
+- **Apply (merge)** adds and updates its components and removes nothing.
+- **Apply (replace)** makes the instance exactly this definition: components
+  it omits are removed.
 
-Right-click in a YAML editor and choose **Create Source YAML**, **Create Query YAML**, or **Create Reaction YAML** to scaffold a new resource from the server's schema.
+An apply shows the previewed change and asks for confirmation, then applies at
+the revision it previewed, so a concurrent change is refused rather than
+overwritten. The target is the instance the definition names (`instance.id`),
+else the selected instance.
+
+Each component entry shows an **Apply** code lens that creates or replaces
+that one component. When the Server refuses a definition or a component, each
+problem it reports is shown in the file at the field it names.
+
+Right-click an instance in the Drasi view (or use the command palette) to
+**Export Instance Definition (YAML)** or **Show Configuration Changes**.
+
+### Create Components
+
+Right-click in a YAML editor and choose **Create Source YAML**, **Create
+Transformer YAML**, or **Create Reaction YAML**. Pick a kind the connected
+Server registered, give the component a name (and, for a transformer or
+reaction, its inputs), and answer the prompts for its `config`. The entry is
+written into the active definition (or an instance's inline definition) under
+the right section.
+
+### Schemas
+
+The schema comes from the connected Server: its OpenAPI document for the
+configuration file and the selected instance's
+`GET /api/v1/instances/{instanceId}/definition/schema` for definitions, which
+includes the `config` schema of every registered kind. Select an instance in
+the Drasi view, then run **Drasi Server: Refresh Schemas**. A reference
+(`${env:...}`, `${secret:...}`, `${param:...}`) is accepted as the value of
+any plugin setting.
 
 ## Development
 

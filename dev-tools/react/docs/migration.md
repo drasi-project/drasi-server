@@ -16,7 +16,7 @@ updates, starts, stops or deletes an instance/query/reaction.
    explicit `serverUrl`, `instanceId`, `outputIds` and
    `reaction: { id, endpoint }` to the connection owner instead. Do not choose
    the first discovered instance or derive a browser URL from a bind address.
-   `QueryConfig` is a complete **read** type, not a replacement creation body.
+   `QueryEntry` is a **read** type, not a creation body.
 2. Provision and start the known resources **before** connecting, or explicitly
    own a bounded recovery workflow. Trading's app-owned provisioner only
    handles eligible, REST-confirmed known-resource missing/stopped failures,
@@ -174,9 +174,11 @@ React peers are now optional for installation, not optional when executing
 React APIs, and support is limited to the exercised version.
 
 Connection options still require server, instance, query IDs and an explicit
-reaction endpoint. Keep creation definitions in your app; a complete
-`QueryConfig` read now includes real server fields and is not a convenient
-creation-body type. Trading uses its own `TradingQueryDefinition`.
+reaction endpoint. Keep creation definitions in your app. Reads return a
+component's definition entry (`QueryEntry`, `ReactionEntry`) with its status
+in `Component<T>`; `getQueryConfig` is `getQueryEntry`, and
+`useDrasiQueryDefinition` returns `entry`. Trading builds its own definition
+entries.
 
 Part A's guarded `unknown` rows, named types, auth, explicit resource references
 and physical import boundaries remain. Equivalent inline data configuration is

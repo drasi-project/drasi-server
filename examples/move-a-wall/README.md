@@ -481,7 +481,8 @@ React SDK, download caches and Playwright browser installation may be shared.
 Useful actual Server endpoints:
 
 ```sh
-curl -s http://127.0.0.1:8421/api/v1/instances/move-a-wall/computation
+curl -s http://127.0.0.1:8421/api/v1/instances/move-a-wall/runtime
+curl -s http://127.0.0.1:8421/api/v1/instances/move-a-wall/definition
 curl -s http://127.0.0.1:8421/api/v1/instances/move-a-wall/queries/affected-journeys/results
 curl -N http://127.0.0.1:8422/events
 ```

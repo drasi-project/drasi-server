@@ -37,7 +37,7 @@ struct Args {
     #[arg(short, long, env = "DRASI_INSTANCE_ID")]
     instance: String,
 
-    /// Query ID to subscribe to
+    /// Name of the query to subscribe to
     #[arg(short, long, env = "DRASI_QUERY")]
     query: String,
 
@@ -77,7 +77,22 @@ fn reaction_api_url(
     Ok(url)
 }
 
-/// Create the SSE Reaction on the Drasi Server. Returns the reaction ID.
+/// The SSE reaction's component body: its name and definition entry. It
+/// listens on loopback only, where this CLI reads it.
+fn reaction_body(reaction: &str, query: &str, sse_port: u16) -> serde_json::Value {
+    serde_json::json!({
+        "name": reaction,
+        "kind": "drasi.network/sse-reaction",
+        "inputs": [query],
+        "config": {
+            "host": "127.0.0.1",
+            "port": sse_port,
+            "ssePath": "/events"
+        }
+    })
+}
+
+/// Create the SSE Reaction on the Drasi Server.
 async fn create_reaction(
     client: &reqwest::Client,
     server: &str,
@@ -87,15 +102,7 @@ async fn create_reaction(
     sse_port: u16,
 ) -> Result<(), String> {
     let url = reaction_api_url(server, instance, None)?;
-    let body = serde_json::json!({
-        "kind": "sse",
-        "id": reaction_id,
-        "queries": [query_id],
-        "autoStart": true,
-        "host": "0.0.0.0",
-        "port": sse_port,
-        "ssePath": "/events"
-    });
+    let body = reaction_body(reaction_id, query_id, sse_port);
 
     let resp = client
         .post(url)
@@ -225,7 +232,7 @@ async fn main() {
 
     let server = args.server.trim_end_matches('/').to_string();
     let reaction_id = format!("sse-cli-{}", &uuid::Uuid::new_v4().to_string()[..8]);
-    let sse_url = format!("http://localhost:{}/events", args.sse_port);
+    let sse_url = format!("http://127.0.0.1:{}/events", args.sse_port);
 
     let client = reqwest::Client::new();
 
@@ -307,5 +314,18 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(args.instance, "selected");
+    }
+
+    #[test]
+    fn the_reaction_is_an_sse_reaction_entry_reading_the_query() {
+        assert_eq!(
+            reaction_body("sse-cli-1", "high-temp", 8090),
+            serde_json::json!({
+                "name": "sse-cli-1",
+                "kind": "drasi.network/sse-reaction",
+                "inputs": ["high-temp"],
+                "config": {"host": "127.0.0.1", "port": 8090, "ssePath": "/events"}
+            })
+        );
     }
 }

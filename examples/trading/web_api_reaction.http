@@ -20,14 +20,17 @@
 @port = 8280
 @reaction_id = sse-stream
 
-### GET LIST of all reactions
+### GET LIST of all reaction entries
 GET http://{{hostname}}:{{port}}/api/v1/instances/trading-server/reactions
 
-### GET STATE of a specific reaction
+### GET the definition entry of a specific reaction
 GET http://{{hostname}}:{{port}}/api/v1/instances/trading-server/reactions/{{reaction_id}}
 
-### GET STATE of a specific reaction with view=full
-GET http://{{hostname}}:{{port}}/api/v1/instances/trading-server/reactions/{{reaction_id}}?view=full
+### GET STATUS of a specific reaction
+GET http://{{hostname}}:{{port}}/api/v1/instances/trading-server/reactions/{{reaction_id}}/status
+
+### GET the current rows of one query from the SSE reaction
+GET http://{{hostname}}:8281/snapshot/portfolio-query
 
 ### START a specific reaction
 POST http://{{hostname}}:{{port}}/api/v1/instances/trading-server/reactions/{{reaction_id}}/start

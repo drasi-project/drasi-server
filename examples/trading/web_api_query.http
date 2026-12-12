@@ -26,11 +26,14 @@
 # @query_id = top-losers-query
 @query_id = portfolio-query
 
-### GET LIST of all queries
+### GET LIST of all query entries
 GET http://{{hostname}}:{{port}}/api/v1/instances/trading-server/queries
 
-### GET STATE of a specific query
+### GET the definition entry of a specific query
 GET http://{{hostname}}:{{port}}/api/v1/instances/trading-server/queries/{{query_id}}
+
+### GET STATUS of a specific query
+GET http://{{hostname}}:{{port}}/api/v1/instances/trading-server/queries/{{query_id}}/status
 
 ### GET RESULTS of a specific query
 GET http://{{hostname}}:{{port}}/api/v1/instances/trading-server/queries/{{query_id}}/results

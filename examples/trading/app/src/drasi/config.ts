@@ -16,22 +16,15 @@
 /**
  * Trading-application configuration for the reusable `@drasi/react` package.
  *
- * Everything in this file is specific to the Trading example: the set of
- * continuous queries, the SSE reaction that multiplexes them, and the
- * content-based routing used for aggregation change events that arrive without
- * an explicit query id. The reusable components themselves contain none of this
- * — the package receives only references; setup stays in this application.
+ * Everything in this file is specific to the Trading example: its continuous
+ * queries and the SSE reaction that streams them, as the graph-definition
+ * entries the app merges into the Trading instance. The reusable components
+ * contain none of this — the package receives only references; setup stays
+ * in this application.
  */
 
-import {
-  createLegacyResultAdapter, DrasiError,
-  type QueryConfig, type QueryInput, type ResultRow, type RouteUnidentified,
-} from '@drasi/react/client';
-import { ALL_QUERIES } from '@/services/queries';
-import nativeComputation from '../../public/native-computation.json';
-
-/** Generated from ALL_QUERIES and actual native factory metadata, never hand-authored ports. */
-export const TRADING_NATIVE_COMPUTATION = nativeComputation;
+import { DrasiError, nativeGraphResultAdapter } from '@drasi/react/client';
+import { ALL_QUERIES, type QueryJoin } from '@/services/queries';
 
 /** Base URL of the Drasi Server REST API used by the Trading example. */
 function environment(name: string): string | undefined {
@@ -43,26 +36,65 @@ if (!Number.isInteger(ssePort) || ssePort <= 0 || ssePort > 65535) {
 }
 export const DRASI_SERVER_URL = environment('VITE_DRASI_SERVER_URL') ?? 'http://localhost:8280';
 
-/** App-owned creation/comparison fields, not the complete server read DTO. */
-export type TradingQueryDefinition =
-  Pick<QueryConfig, 'id' | 'query' | 'queryLanguage' | 'joins'> & {
-    readonly inputs: readonly QueryInput[];
-  };
+/** The page's origin, which reads the reaction's stream and snapshots cross-origin. */
+const APP_ORIGIN = environment('VITE_TRADING_APP_ORIGIN')
+  ?? (typeof location === 'undefined' ? 'http://localhost:5273' : location.origin);
+
+/** One continuous query of the Trading example, as the app declares it. */
+export interface TradingQueryDefinition {
+  readonly id: string;
+  readonly description: string;
+  readonly query: string;
+  /** Producer names, in rank order. */
+  readonly inputs: readonly string[];
+  readonly joins: readonly QueryJoin[];
+}
 
 /** All continuous queries the Trading example multiplexes over one connection. */
-export const TRADING_QUERIES: TradingQueryDefinition[] = ALL_QUERIES.map(({ id, query, inputs, joins }) => ({
-  id, query, inputs, joins, queryLanguage: 'Cypher',
+export const TRADING_QUERIES: TradingQueryDefinition[] = ALL_QUERIES.map(({ id, description, query, inputs, joins }) => ({
+  id, description, query, inputs, joins,
 }));
 export const TRADING_QUERY_IDS = TRADING_QUERIES.map(query => query.id);
 
-/** The SSE reaction that streams every query over a single connection. */
+/** A query's definition entry: a `drasi.query/indexed` transformer. */
+export function tradingQueryEntry(query: TradingQueryDefinition) {
+  return {
+    kind: 'drasi.query/indexed',
+    description: query.description,
+    inputs: [...query.inputs],
+    config: {
+      query: query.query,
+      ...(query.joins.length > 0 ? { joins: query.joins.map(join => ({ id: join.id, keys: join.keys.map(key => ({ ...key })) })) } : {}),
+      outboxCapacity: 1000,
+    },
+  };
+}
+
+/**
+ * The SSE reaction that streams every query over a single connection. It
+ * listens on loopback (the SSE plugin refuses an unauthenticated listener on
+ * any other address) and lets the page's origin read it.
+ */
 export const TRADING_REACTION = {
   id: 'sse-stream',
-  kind: 'sse',
-  host: environment('VITE_TRADING_SSE_HOST') ?? '0.0.0.0',
-  port: ssePort,
-  ssePath: '/events',
-  heartbeatIntervalMs: 15000,
+  entry: {
+    kind: 'drasi.network/sse-reaction',
+    inputs: TRADING_QUERY_IDS,
+    config: {
+      host: environment('VITE_TRADING_SSE_HOST') ?? '127.0.0.1',
+      port: ssePort,
+      ssePath: '/events',
+      heartbeatIntervalMs: 15000,
+      corsAllowedOrigins: [APP_ORIGIN],
+    },
+  },
+};
+
+/** The components the app merges into the Trading instance's definition. */
+export const TRADING_DEFINITION = {
+  version: 1,
+  transformers: Object.fromEntries(TRADING_QUERIES.map(query => [query.id, tradingQueryEntry(query)])),
+  reactions: { [TRADING_REACTION.id]: TRADING_REACTION.entry },
 };
 
 /** The browser URL is not the reaction's server bind address. */
@@ -72,65 +104,10 @@ export const TRADING_STREAM = {
 };
 
 /**
- * Route aggregation/change payloads that arrive without a query id to the
- * correct continuous query, based on the shape of the row content. This mirrors
- * the original behavior the Trading example relied on; the reusable library is
- * intentionally agnostic to these application-specific shapes.
+ * The SSE reaction sends standard graph changes, each naming its query, and
+ * serves each query's current rows beside its event stream.
  */
-function legacyQueryIds(row: ResultRow): string[] {
-  // Portfolio summary (single aggregation row).
-  if (row.total_value !== undefined && row.total_cost !== undefined) {
-    return ['portfolio-summary-query'];
-  }
-  // Limit-order data.
-  else if (row.order_type !== undefined && row.target_price !== undefined) {
-    return ['active-orders-query'];
-  }
-  // Full portfolio rows, or portfolio delete events that only carry an id.
-  else if (
-    row.id !== undefined ||
-    (row.quantity !== undefined && row.purchase_price !== undefined)
-  ) {
-    return ['portfolio-query'];
-  }
-  // Sector performance aggregation.
-  else if (
-    row.sector !== undefined &&
-    (row.stockCount !== undefined || row.avgChangePercent !== undefined)
-  ) {
-    return ['sector-performance-query'];
-  }
-  // Watchlist rows.
-  else if (row.watchlist_id !== undefined) {
-    return ['watchlist-query'];
-  }
-  // Generic stock price rows feed every price-driven query.
-  else if (row.symbol !== undefined && row.price !== undefined) {
-    return [
-      'watchlist-query',
-      'top-gainers-query',
-      'top-losers-query',
-      'high-volume-query',
-      'price-ticker-query',
-      'price-screener-query',
-    ];
-  }
-  throw new DrasiError('UNROUTABLE_RESULT');
-}
-
-export const routeTradingData: RouteUnidentified = (rows, deliver) => {
-  const routed = new Map<string, ResultRow[]>();
-  // Classify every row before delivery so a mixed batch cannot silently route
-  // an unknown row using its neighbour's identity. Never log arbitrary payloads.
-  for (const row of rows) {
-    for (const queryId of legacyQueryIds(row)) {
-      const selected = routed.get(queryId) ?? [];
-      selected.push(row);
-      routed.set(queryId, selected);
-    }
-  }
-  for (const [queryId, selected] of routed) deliver(queryId, selected);
+export const tradingResultAdapter = nativeGraphResultAdapter;
+export const TRADING_GRAPH_SNAPSHOTS = {
+  url: (queryId: string) => new URL(`/snapshot/${encodeURIComponent(queryId)}`, TRADING_STREAM.endpoint).toString(),
 };
-
-/** Stable callable identity; explicit wire query IDs always bypass app routing. */
-export const tradingResultAdapter = createLegacyResultAdapter({ routeUnidentified: routeTradingData });

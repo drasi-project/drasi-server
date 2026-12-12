@@ -21,14 +21,21 @@ interface PluginInfo {
   libraryGeneration: number;
 }
 
-type PluginFilter = "all" | "source" | "reaction" | "bootstrap";
+type PluginFilter = "all" | "component" | "bootstrapProvider" | "provider";
 
 const FILTERS: { id: PluginFilter; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "source", label: "Source" },
-  { id: "reaction", label: "Reaction" },
-  { id: "bootstrap", label: "Bootstrap" },
+  { id: "component", label: "Components" },
+  { id: "bootstrapProvider", label: "Bootstrap" },
+  { id: "provider", label: "Stores" },
 ];
+
+/** The categories of the providers a definition's stores, secret stores and identity providers use. */
+const PROVIDER_CATEGORIES = new Set(["index", "secretStore", "identity"]);
+
+function matchesFilter(category: string, filter: PluginFilter): boolean {
+  return filter === "provider" ? PROVIDER_CATEGORIES.has(category) : category === filter;
+}
 
 interface PluginsPanelProps {
   onRefreshAction?: React.ReactNode;
@@ -68,7 +75,7 @@ export default function PluginsPanel({ onRefreshAction }: PluginsPanelProps) {
     let result = plugins;
     if (filter !== "all") {
       result = result.filter((p) =>
-        p.kinds.some((k) => k.category.toLowerCase() === filter),
+        p.kinds.some((k) => matchesFilter(k.category, filter)),
       );
     }
     if (searchText.trim()) {

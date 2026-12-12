@@ -4,41 +4,44 @@ export interface ApiResponse<T> {
   error?: string;
 }
 
+/** A refused request: its code, message and, for a definition, each problem at its location. */
+export interface ErrorBody {
+  code?: string;
+  message?: string;
+  issues?: { location: string; message: string }[];
+}
+
+/** A component: its name, its definition entry and its running state. */
 export interface ComponentListItem {
+  /** The component's name. */
   id: string;
-  status: ComponentStatus;
-  error_message?: string;
-  links?: {
-    self: string;
-    full: string;
-  };
-  config?: Record<string, unknown>;
+  status?: ComponentStatus;
+  errorMessage?: string;
+  entry: Record<string, unknown>;
 }
 
 export interface InstanceListItem {
   id: string;
-  sourceCount?: number;
-  queryCount?: number;
-  reactionCount?: number;
-  links?: {
-    self: string;
-    sources: string;
-    queries: string;
-    reactions: string;
-  };
 }
 
+/** An `instances` entry of the Server configuration: the instance's graph definition. */
 export interface CreateInstanceRequest {
-  id: string;
-  persistIndex?: boolean;
-  defaultPriorityQueueCapacity?: number;
-  defaultDispatchBufferCapacity?: number;
+  definition: Record<string, unknown>;
+}
+
+/** The configuration change an apply makes or a preview shows, as the journal records it. */
+export interface ConfigurationChange {
+  revision: number;
+  fromRevision: number;
+  requestId: string;
+  operations: { op: string; record?: Record<string, unknown>; before?: Record<string, unknown> }[];
+  [field: string]: unknown;
 }
 
 export type ComponentType = 'Source' | 'Query' | 'Reaction';
 
 export type ComponentLogType = ComponentType
-  | 'BootstrapProvider' | 'IdentityProvider' | 'Transformer' | 'Sink' | 'Service';
+  | 'BootstrapProvider' | 'IdentityProvider' | 'Transformer' | 'Service';
 
 export type ComponentStatus =
   | 'Stopped'
@@ -46,9 +49,9 @@ export type ComponentStatus =
   | 'Running'
   | 'Stopping'
   | 'Error'
-  | 'Failed'
-  | 'TerminalError'
-  | 'Unknown';
+  | 'Reconfiguring'
+  | 'Added'
+  | 'Removed';
 
 export type LogLevel = 'Trace' | 'Debug' | 'Info' | 'Warn' | 'Error';
 
@@ -66,11 +69,4 @@ export interface LogMessage {
   message: string;
   componentId: string;
   componentType: ComponentLogType;
-}
-
-export interface Resource<TSpec = any> {
-  kind: string;
-  id: string;
-  spec: TSpec;
-  status?: Record<string, unknown>;
 }
