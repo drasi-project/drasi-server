@@ -90,6 +90,7 @@ impl InstanceHost {
             .with_provider_registry(providers)
             .with_management_resources(Arc::new(resources))
             .with_parameters(config.parameters.clone())
+            .with_predictable_component_ids(config.predictable_component_ids)
             .with_host_owner(crate::live_view::LIVE_VIEW_OWNER);
         if let Some(directory) = &config.temporary_directory {
             builder = builder.with_temporary_directory(directory);
@@ -125,5 +126,96 @@ impl InstanceHost {
             .build()
             .await
             .context("Failed to create the DrasiLib instance")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use drasi_lib::definition::{DefinitionError, ExportOptions, GraphDefinitionExt};
+
+    /// A query that keeps data in a persistent store, without an `id`, in
+    /// an instance whose configuration is in memory.
+    fn instance(directory: &std::path::Path, predictable: bool) -> DrasiLibInstanceConfig {
+        let definition = format!(
+            r#"
+version: 1
+storage:
+  main: {{kind: drasi.rocksdb/indexes, config: {{path: '{}'}}}}
+sources:
+  ticks: {{kind: drasi.standard/mock, config: {{dataType: {{type: counter}}}}}}
+transformers:
+  kept:
+    kind: drasi.query/indexed
+    storage: main
+    inputs: [{{from: ticks, pipe: {{kind: qos, storage: main, capacity: 64}}}}]
+    config: {{query: 'MATCH (c:Counter) RETURN c.value AS value'}}
+"#,
+            directory.join("index").display()
+        );
+        DrasiLibInstanceConfig {
+            definition: Some(serde_yaml::from_str(&definition).expect("definition")),
+            predictable_component_ids: predictable,
+            ..DrasiLibInstanceConfig::default()
+        }
+    }
+
+    fn host() -> InstanceHost {
+        InstanceHost::new(
+            Arc::new(RwLock::new(crate::test_support::plugins())),
+            ConfigurationStores::default(),
+        )
+    }
+
+    async fn kept_id(lib: &DrasiLib) -> String {
+        let exported = lib
+            .export_definition(ExportOptions::exact())
+            .await
+            .expect("export");
+        let value: serde_yaml::Value = serde_yaml::from_str(&exported.to_yaml()).expect("yaml");
+        value["transformers"]["kept"]["id"]
+            .as_str()
+            .expect("an id")
+            .to_string()
+    }
+
+    /// A start agrees with `validate`: without predictable component IDs
+    /// the query's data could not be found again and it is refused at its
+    /// storage (M1.i); with them it starts, and the next build gives it
+    /// the same ID.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_start_follows_the_predictable_component_ids_setting() {
+        let directory = tempfile::tempdir().expect("directory");
+        let host = host();
+
+        let error = host
+            .build(&instance(directory.path(), false), Ok)
+            .await
+            .err()
+            .expect("refused");
+        let refused = error
+            .downcast_ref::<drasi_lib::DrasiError>()
+            .and_then(|error| error.downcast_ref::<DefinitionError>())
+            .unwrap_or_else(|| panic!("a refused definition: {error:#}"));
+        let issues: Vec<_> = refused
+            .issues
+            .iter()
+            .map(|issue| (issue.location.as_str(), issue.rule.as_deref()))
+            .collect();
+        assert_eq!(issues, [("transformers.kept.storage", Some("M1.i"))]);
+
+        let lib = host
+            .build(&instance(directory.path(), true), Ok)
+            .await
+            .expect("built");
+        lib.start().await.expect("started");
+        let first = kept_id(&lib).await;
+        lib.shutdown().await.expect("shut down");
+        let again = host
+            .build(&instance(directory.path(), true), Ok)
+            .await
+            .expect("built again");
+        assert_eq!(kept_id(&again).await, first);
+        again.shutdown().await.expect("shut down");
     }
 }

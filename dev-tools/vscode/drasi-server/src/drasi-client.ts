@@ -1,6 +1,6 @@
 import axios, { AxiosResponse } from 'axios';
 import {
-  ApiResponse, ComponentEvent, ComponentListItem, ComponentStatus, ConfigurationChange, CreateInstanceRequest, ErrorBody,
+  ApiResponse, ComponentEvent, ComponentListItem, ComponentStatus, ConfigurationChange, CreateInstanceRequest, DefinitionIssue, ErrorBody,
   InstanceListItem, LogMessage,
 } from './models/common';
 import { ConnectionRegistry } from './sdk/config';
@@ -418,9 +418,9 @@ export class DrasiClient {
 
 /** A refused request, with the problems the Server located. */
 export class DrasiRequestError extends Error {
-  readonly issues: { location: string; message: string }[];
+  readonly issues: DefinitionIssue[];
 
-  constructor(message: string, issues: { location: string; message: string }[] = []) {
+  constructor(message: string, issues: DefinitionIssue[] = []) {
     super(issues.length > 0
       ? `${message}\n${issues.map((issue) => `${issue.location}: ${issue.message}`).join('\n')}`
       : message);

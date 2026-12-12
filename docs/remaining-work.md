@@ -14,7 +14,7 @@ impact on Server deployments.
 
 | Work area | Entries |
 |---|---|
-| Persisted instances | [Update data mode](#sw-01), [native graph write-back](#sw-02), [write-back status](#sw-03), [write coalescing](#sw-04), [idempotent replay](#sw-05), [identity provider validation](#sw-06), [store retention after instance delete](#sw-07), [untested paths](#sw-08) |
+| Persisted instances | [Native graph write-back](#sw-02), [write-back status](#sw-03), [write coalescing](#sw-04), [idempotent replay](#sw-05), [identity provider validation](#sw-06), [store retention after instance delete](#sw-07), [untested paths](#sw-08) |
 | Configuration and plugins | [Stream binding mismatch](#sw-12), [README graph example](#sw-13), [ABI admission rule](#sw-14), [plugin rebuilds and examples](#sw-15), [Pause gating](#sw-16), [plugin documentation check and wiring guide](#sw-29), [secret references](#sw-30), [query recovery after a source outage](#sw-38) |
 | Native workflows and clients | [Server, UI and client workflows](#sw-20), [required examples](#sw-25), [native plugin logs](#sw-32), [custom plugin deployment](#sw-33), [unverified PostgreSQL example setups](#sw-41) |
 | Observability | [OTLP log export](#sw-34), [reaction results metric](#sw-36), [stale observability gates](#sw-37) |
@@ -136,26 +136,6 @@ authoritative, REST changes are journaled definition changes, and with
 `persistConfig` the definition is written back after each durable change. The implementation is in
 `src/managed_configuration.rs` and `src/persistence.rs`. Tests are in
 `src/server/persistence_tests.rs`.
-
-<a id="sw-01"></a>
-
-### Ordinary updates preserve data instead of resetting it (SW-01)
-
-**Kind:** Divergence. **Priority:** Medium.
-
-The persistence plan specifies `{mode: Recreate, data: Reset}` for source and
-reaction updates. Core refuses any data plan other than `Preserve` for ordinary
-updates, so `ServerOrdinaryResolver::plan_update` returns
-`{Recreate, Preserve}` (`src/ordinary_resolver.rs:340-352`).
-
-**Effect:** a PUT that points a source at different upstream data keeps the
-old checkpoints and query state. Under a Strict recovery policy, the next
-start can fail with a recovery error rather than rebootstrap.
-
-**Work:** once Core accepts `Reset` or `Rebootstrap` for ordinary updates (see
-Core [CW-92](../../drasi-core/lib/docs/computation-graph-remaining-work.md#cw-92)),
-return the plan's mode, or choose per change kind. Add a test that a
-configuration change which invalidates data is rebootstrapped.
 
 <a id="sw-02"></a>
 

@@ -4,11 +4,19 @@ export interface ApiResponse<T> {
   error?: string;
 }
 
+/** A problem of a refused definition, at its location. */
+export interface DefinitionIssue {
+  location: string;
+  message: string;
+  /** The compatibility rule that refuses it (`M1.a` … `R7`), when one does. */
+  rule?: string;
+}
+
 /** A refused request: its code, message and, for a definition, each problem at its location. */
 export interface ErrorBody {
   code?: string;
   message?: string;
-  issues?: { location: string; message: string }[];
+  issues?: DefinitionIssue[];
 }
 
 /** A component: its name, its definition entry and its running state. */

@@ -19,7 +19,7 @@ This is the Drasi Server repository - a standalone server wrapper around DrasiLi
 - Run with UI disabled: `cargo run -- --disable-ui`
 - Run with UI enabled (override config): `cargo run -- --enable-ui`
 - Validate config (structure only): `cargo run -- validate --config config/server.yaml`
-- Validate config (with plugins): `cargo run -- validate --config config/server.yaml --plugins-dir ./plugins`; it matches each definition (compatibility check point 1) with the host facts a start of that instance has: its `configurationStore` and `temporaryDirectory`
+- Validate config (with plugins): `cargo run -- validate --config config/server.yaml --plugins-dir ./plugins`; it matches each definition (compatibility check point 1) with the host facts a start of that instance has: its `configurationStore`, `temporaryDirectory` and `predictableComponentIds`; each refused problem gives its location and the rule (`DefinitionIssue::rule`) that refuses it
 - Check compilation: `cargo check`
 
 ### Plugin Loading
@@ -120,8 +120,10 @@ Use the instance's `/runtime`, `/definition`, `/changes` and per-component
 Only Server-wide settings belong at the root. Each entry of `instances` is one
 hosted DrasiLib instance, described by one graph definition: inline
 (`definition`) or in a file (`definitionFile`), with the parameter values of the
-run (`parameters`), its `temporaryDirectory` and an optional
-`configurationStore`. Everything the graph does (components, stores, secret
+run (`parameters`), its `temporaryDirectory`, an optional
+`configurationStore` and `predictableComponentIds` (default `false`; passed to
+`DrasiLibBuilder::with_predictable_component_ids` and to the `HostFacts` of
+`validate`, never stored in the definition). Everything the graph does (components, stores, secret
 stores, identity providers, defaults, instance settings) is in the definition;
 do not add Server fields that restate it. An absent or empty list starts an
 empty Server; do not synthesize a default instance or route component

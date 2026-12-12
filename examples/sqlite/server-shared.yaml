@@ -14,7 +14,11 @@ logLevel: info
 persistConfig: false
 
 instances:
-  - definition:
+  # The source's journal and the queries' persistent indexes are kept under
+  # their component IDs; predictable component IDs give each component the
+  # same ID, and its data, at every start.
+  - predictableComponentIds: true
+    definition:
       version: 1
       parameters:
         SQLITE_DATABASE:

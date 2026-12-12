@@ -118,7 +118,7 @@ pub struct IssueDto {
     pub location: String,
     /// What is wrong.
     pub message: String,
-    /// The compatibility rule the problem names, for example `M1.a` or `R4`;
+    /// The compatibility rule that refuses it, for example `M1.a` or `R4`;
     /// absent for a problem of no rule (a schema or reference problem).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rule: Option<String>,
@@ -130,27 +130,9 @@ impl IssueDto {
         Self {
             location: issue.location.clone(),
             message: issue.message.clone(),
-            rule: rule_of(&issue.message),
+            rule: issue.rule.clone(),
         }
     }
-}
-
-/// The compatibility rule a refusal's message names, as DrasiLib writes it
-/// (`... [M1.a]; ...`): the first rule named, if any.
-pub fn rule_of(message: &str) -> Option<String> {
-    use drasi_contracts::Rule::*;
-    [
-        M1A, M1B, M1C, M1D, M1E, M1F, M1G, M1H, M1I, M1J, M1K, M1L, M1M, M1N, R1, R2, R3, R4, R5,
-        R6, R7,
-    ]
-    .into_iter()
-    .filter_map(|rule| {
-        message
-            .find(&format!("[{rule}]"))
-            .map(|position| (position, rule))
-    })
-    .min_by_key(|(position, _)| *position)
-    .map(|(_, rule)| rule.to_string())
 }
 
 /// Additional error details
@@ -445,7 +427,8 @@ mod tests {
     // ==========================================================================
 
     /// Each problem of a refused definition keeps its location, and one a
-    /// compatibility rule refuses names that rule.
+    /// compatibility rule refuses names that rule: the issue's `rule`, not
+    /// a reading of its message.
     #[test]
     fn refused_definition_issues_carry_their_location_and_rule() {
         use drasi_lib::definition::{DefinitionError, DefinitionIssue};
@@ -457,7 +440,16 @@ mod tests {
                         "`q` keeps data in `main`, which provides `persistence`, and requires \
                      `stableComponentIds` [M1.i]; the configuration store is in memory",
                     ),
-                    DefinitionIssue::new("transformers.q.inputs[0].from", "unknown component `x`"),
+                    DefinitionIssue {
+                        location: "reactions.r.inputs[0].from".into(),
+                        message: "`r` cannot read `q`".into(),
+                        rule: Some("R3".into()),
+                    },
+                    DefinitionIssue {
+                        location: "transformers.q.inputs[0].from".into(),
+                        message: "unknown component `x` [M1.a]".into(),
+                        rule: None,
+                    },
                 ],
             });
         let (status, body) = ErrorResponse::from(error).into_json_response();
@@ -472,28 +464,16 @@ mod tests {
                     "rule": "M1.i",
                 },
                 {
+                    "location": "reactions.r.inputs[0].from",
+                    "message": "`r` cannot read `q`",
+                    "rule": "R3",
+                },
+                {
                     "location": "transformers.q.inputs[0].from",
-                    "message": "unknown component `x`",
+                    "message": "unknown component `x` [M1.a]",
                 },
             ])
         );
-    }
-
-    #[test]
-    fn a_refusal_names_the_first_rule_of_its_message() {
-        for (message, rule) in [
-            (
-                "`r` requires `outputIdentity(durable)` of `q` [M1.c]; ...",
-                Some("M1.c"),
-            ),
-            ("`r` cannot read `q` [R4]: see [M1.a]", Some("R4")),
-            ("the activation wait graph has a cycle [R1]", Some("R1")),
-            ("the plugin refuses it [R7]", Some("R7")),
-            ("an unknown rule [M1.z] or [R8]", None),
-            ("no rule at all", None),
-        ] {
-            assert_eq!(rule_of(message).as_deref(), rule, "{message}");
-        }
     }
 
     #[test]

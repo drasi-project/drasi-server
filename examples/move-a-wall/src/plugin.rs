@@ -1,13 +1,11 @@
 use crate::source::SceneSource;
 use anyhow::Result;
-use drasi_plugin_sdk::contracts::{
-    ComponentDescription, GraphChangeCodec, OutputDescription, ProgressPersistence,
-};
+use drasi_plugin_sdk::contracts::{GraphChangeCodec, InstanceDeclaration};
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
     contracts::definition::DerivedSetting,
     wire::CreateRequest,
-    wire::DescribeRequest,
+    wire::DeclareRequest,
     Component, ControlSender, CreatedComponent, Factory, FactoryMetadata, PluginDefinition,
     ServiceBindings,
 };
@@ -20,11 +18,10 @@ pub const SCENE: &str = "move-a-wall/scene";
 /// computed by the standard `drasi.standard/geometry` transformer.
 struct SceneFactory;
 impl Factory for SceneFactory {
-    fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
-        Ok(
-            request
-                .source_description(OutputDescription::VOLATILE, ProgressPersistence::Undeclared),
-        )
+    /// Declares nothing: the scene numbers its changes again in every
+    /// process and owns no state.
+    fn declare(&self, request: &DeclareRequest) -> Result<InstanceDeclaration> {
+        Ok(request.declaration())
     }
     fn configuration(&self) -> Schema {
         Schema::new([Field::new(

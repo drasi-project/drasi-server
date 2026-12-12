@@ -114,11 +114,13 @@ export class CodeLensProvider implements vscode.CodeLensProvider {
     }
     this.diagnostics.set(document.uri, error.issues.map((issue) => {
       const range = locate(definition, issue.location, base);
-      return new vscode.Diagnostic(
+      const diagnostic = new vscode.Diagnostic(
         new vscode.Range(document.positionAt(range.start), document.positionAt(range.end)),
         `${issue.location}: ${issue.message}`,
         vscode.DiagnosticSeverity.Error,
       );
+      diagnostic.code = issue.rule;
+      return diagnostic;
     }));
     vscode.window.showErrorMessage(`The Server refused the definition: ${error.issues.length} problem(s), shown in the file.`);
   }

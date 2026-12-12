@@ -69,6 +69,14 @@ impl DrasiServerBuilder {
         self
     }
 
+    /// Give the primary instance's new components without an authored `id`
+    /// predictable IDs. Off by default; a setting of the run, never stored.
+    pub fn with_predictable_component_ids(mut self, predictable: bool) -> Self {
+        let builder = self.primary_builder_mut();
+        *builder = std::mem::take(builder).with_predictable_component_ids(predictable);
+        self
+    }
+
     /// Build every instance with the factories of these plugins, the
     /// provider registry they offer and the Host SDK's resource resolver.
     pub fn with_plugin_registry(mut self, plugins: PluginRegistry) -> Self {

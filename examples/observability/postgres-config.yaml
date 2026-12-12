@@ -13,7 +13,11 @@ autoInstallPlugins: false
 
 # Each instance is described by its graph definition.
 instances:
-  - definition:
+  # The PostgreSQL source keeps its replication slot under its component ID;
+  # predictable component IDs give it the same ID, and the same slot, at
+  # every start.
+  - predictableComponentIds: true
+    definition:
       version: 1
       instance:
         id: drasi-demo

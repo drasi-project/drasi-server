@@ -6,33 +6,47 @@
 use std::collections::BTreeSet;
 
 use drasi_lib::definition::{
-    check_configuration, compile, CheckContext, CompileContext, DefinitionError, HostFacts,
-    RoleSection,
+    check_configuration, compile, CheckContext, CompileContext, DefinitionError, DefinitionIssue,
+    HostFacts, RoleSection,
 };
 
 use super::{DrasiLibInstanceConfig, DrasiServerConfig};
 use crate::plugin_registry::PluginRegistry;
 
-/// Every problem of a definition, one per line, each with its location.
+/// Every problem of a definition, one per line, each with its location and
+/// the compatibility rule that refuses it, if any.
 pub fn describe(error: &DefinitionError) -> String {
     match error.issues.as_slice() {
-        [issue] => format!("invalid graph definition: {issue}"),
+        [issue] => format!("invalid graph definition: {}", line(issue)),
         issues => std::iter::once(format!(
             "invalid graph definition ({} problems):",
             issues.len()
         ))
-        .chain(issues.iter().map(|issue| format!("  - {issue}")))
+        .chain(issues.iter().map(|issue| format!("  - {}", line(issue))))
         .collect::<Vec<_>>()
         .join("\n"),
     }
 }
 
+/// One problem: DrasiLib's message names its rule in brackets; a rule the
+/// message does not name is added.
+fn line(issue: &DefinitionIssue) -> String {
+    match &issue.rule {
+        Some(rule) if !issue.message.contains(&format!("[{rule}]")) => {
+            format!("{issue} [{rule}]")
+        }
+        _ => issue.to_string(),
+    }
+}
+
 /// What the Server contributes to the environment of the instance
 /// `instance` describes (5.5), as a start of it would: its configuration
-/// store's claims and its temporary directory. The Server runs no child
-/// instances and supplies no application objects to a configured instance.
+/// store's claims, its temporary directory and whether its components get
+/// predictable IDs. The Server runs no child instances and supplies no
+/// application objects to a configured instance.
 pub fn host_facts(instance: &DrasiLibInstanceConfig) -> HostFacts {
-    let mut host = HostFacts::new();
+    let mut host =
+        HostFacts::new().with_predictable_component_ids(instance.predictable_component_ids);
     if let Some(store) = &instance.configuration_store {
         host = host.with_configuration_store(store.capabilities());
     }
@@ -53,6 +67,9 @@ pub struct DefinitionReport {
     pub components: usize,
     /// Why the definition does not compile, when it does not.
     pub error: Option<String>,
+    /// The problems of a definition that does not compile, each at its
+    /// location and with the compatibility rule that refuses it, if any.
+    pub issues: Vec<DefinitionIssue>,
 }
 
 /// Compiles every instance's definition with the registered plugins and the
@@ -83,6 +100,7 @@ fn check(
         instance_id: None,
         components: 0,
         error: None,
+        issues: Vec::new(),
     };
     let result = (|| -> anyhow::Result<()> {
         let source = instance.definition_source()?;
@@ -107,13 +125,19 @@ fn check(
             .with_parameters(&instance.parameters)
             .with_host_facts(&host)
             .with_host_owners(&owners);
-        let desired =
-            compile(definition, &context).map_err(|error| anyhow::anyhow!(describe(&error)))?;
-        check_configuration(&desired, &CheckContext::new(&factories, &providers, &host))
-            .map_err(|error| anyhow::anyhow!(describe(&error)))?;
+        let desired = compile(definition, &context)?;
+        check_configuration(&desired, &CheckContext::new(&factories, &providers, &host))?;
         Ok(())
     })();
-    report.error = result.err().map(|error| format!("{error:#}"));
+    if let Err(error) = result {
+        match error.downcast::<DefinitionError>() {
+            Ok(refused) => {
+                report.error = Some(describe(&refused));
+                report.issues = refused.issues;
+            }
+            Err(error) => report.error = Some(format!("{error:#}")),
+        }
+    }
     report
 }
 
@@ -172,32 +196,73 @@ transformers:
         let store = serde_json::json!({
             "configurationStore": {"kind": "redb", "path": "./c.redb", "keyFile": "./c.key"},
         });
+        let predictable = serde_json::json!({"predictableComponentIds": true});
+        let unpredictable = serde_json::json!({"predictableComponentIds": false});
         let directory = serde_json::json!({"temporaryDirectory": "./scratch"});
         let none = serde_json::json!({});
         let cases = [
             (
                 none.clone(),
                 PERSISTENT_QUERY,
-                Some("transformers.kept.storage: `kept` keeps data in `main`"),
-                "M1.i",
+                Some(("transformers.kept.storage", "M1.i")),
             ),
-            (store, PERSISTENT_QUERY, None, ""),
-            (none, TEMPORARY_STORE, Some("storage.scratch"), "M1.m"),
-            (directory, TEMPORARY_STORE, None, ""),
+            (
+                unpredictable,
+                PERSISTENT_QUERY,
+                Some(("transformers.kept.storage", "M1.i")),
+            ),
+            (store, PERSISTENT_QUERY, None),
+            (predictable, PERSISTENT_QUERY, None),
+            (
+                none,
+                TEMPORARY_STORE,
+                Some(("storage.scratch.temporary", "M1.m")),
+            ),
+            (directory, TEMPORARY_STORE, None),
         ];
-        for (settings, definition, refused, rule) in cases {
+        for (settings, definition, refused) in cases {
             let report = check(settings.clone(), definition);
             match refused {
-                Some(location) => {
+                Some((location, rule)) => {
+                    let issues: Vec<_> = report
+                        .issues
+                        .iter()
+                        .map(|issue| (issue.location.as_str(), issue.rule.as_deref()))
+                        .collect();
+                    assert_eq!(issues, [(location, Some(rule))], "{settings}");
                     let error = report.error.unwrap_or_default();
-                    assert!(
-                        error.contains(location) && error.contains(&format!("[{rule}]")),
-                        "{settings}: {error}"
-                    );
+                    assert!(error.contains(location), "{settings}: {error}");
                 }
-                None => assert_eq!(report.error, None, "{settings}"),
+                None => {
+                    assert_eq!(report.error, None, "{settings}");
+                    assert!(report.issues.is_empty(), "{settings}");
+                }
             }
         }
+    }
+
+    /// The description names each problem's rule: as DrasiLib's message
+    /// names it, or added when the message does not.
+    #[test]
+    fn a_description_names_each_rule_once() {
+        let error = DefinitionError {
+            issues: vec![
+                DefinitionIssue::new("transformers.q.storage", "`q` keeps data [M1.i]; ..."),
+                DefinitionIssue {
+                    location: "reactions.r.inputs[0].from".into(),
+                    message: "`r` cannot read `q`".into(),
+                    rule: Some("R3".into()),
+                },
+                DefinitionIssue::new("sources.s.kind", "unknown kind"),
+            ],
+        };
+        assert_eq!(
+            describe(&error),
+            "invalid graph definition (3 problems):\n  \
+             - transformers.q.storage: `q` keeps data [M1.i]; ...\n  \
+             - reactions.r.inputs[0].from: `r` cannot read `q` [R3]\n  \
+             - sources.s.kind: unknown kind"
+        );
     }
 
     /// The Server's own components are named `drasi-server.*`; a definition

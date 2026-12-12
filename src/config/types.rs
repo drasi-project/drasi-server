@@ -220,6 +220,12 @@ pub struct DrasiLibInstanceConfig {
     /// configuration is kept in memory and the definition seeds every start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub configuration_store: Option<ConfigurationStoreConfig>,
+    /// Whether DrasiLib gives each new component without an authored `id` a
+    /// predictable ID, derived from its configuration and graph facts, so it
+    /// keeps its ID, and finds its data, across restarts without a
+    /// configuration store. A setting of this run; it is not stored.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub predictable_component_ids: bool,
 }
 
 /// Where an instance's definition comes from.
@@ -498,6 +504,31 @@ mod tests {
                 error.to_string().contains("unknown field"),
                 "{field}: {error}"
             );
+        }
+    }
+
+    /// `predictableComponentIds` is a setting of the instance's run: off
+    /// unless written, read and written back as written.
+    #[test]
+    fn predictable_component_ids_round_trip_and_default_to_off() {
+        for (text, predictable) in [
+            ("instances:\n- predictableComponentIds: true\n", true),
+            ("instances:\n- predictableComponentIds: false\n", false),
+            ("instances:\n- {}\n", false),
+        ] {
+            let config: DrasiServerConfig = serde_yaml::from_str(text).expect(text);
+            assert_eq!(
+                config.instances[0].predictable_component_ids, predictable,
+                "{text}"
+            );
+            let written = serde_yaml::to_value(&config.instances[0]).expect("write");
+            assert_eq!(
+                written.get("predictableComponentIds"),
+                predictable.then_some(&serde_yaml::Value::Bool(true)),
+                "{text}"
+            );
+            let read: DrasiLibInstanceConfig = serde_yaml::from_value(written).expect("read");
+            assert_eq!(read, config.instances[0], "{text}");
         }
     }
 

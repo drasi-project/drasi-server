@@ -237,8 +237,9 @@ drasi-server --disable-ui
 drasi-server init --output config/my-config.yaml
 
 # Validate config file: each instance's definition is checked as a start
-# would check it, with that instance's configurationStore and
-# temporaryDirectory (with --plugins-dir, against the plugins' kinds)
+# would check it, with that instance's configurationStore,
+# temporaryDirectory and predictableComponentIds (with --plugins-dir,
+# against the plugins' kinds); each refusal names its rule, such as [M1.i]
 drasi-server validate --config config/server.yaml
 drasi-server validate --config config/server.yaml --show-resolved
 
@@ -288,6 +289,7 @@ definition documentation and the examples in [examples/configs](examples/configs
 | `parameters` | map | The values of the definition's `parameters` for this run. They are not stored. |
 | `temporaryDirectory` | string | Where the instance creates its `temporary: true` stores. Required only when the definition has one. |
 | `configurationStore` | object | `{kind: redb, path, keyFile}`: a durable store of the instance's configuration. |
+| `predictableComponentIds` | boolean | Default `false`. When `true`, DrasiLib gives each new component without an `id` a predictable ID, derived from its state fingerprint (the settings that decide its stored state), its name, kind, the components it reads and the store it is bound to, so that it gets the same ID at every start. A setting of the run: it is not part of the definition and is not stored. |
 
 The instance's ID is the definition's `instance.id`; without one, the ID of the
 only instance the configuration store holds, else DrasiLib's default
@@ -300,11 +302,15 @@ working directory.
 ### Seeding, restarts and persistence
 
 - **Without a configuration store**, the definition seeds the instance at every
-  start. A component without an `id` is then new at every start, with a new
-  ID, so it does not find what a durable store kept for it (a query's indexes,
-  a reaction's progress, its position in a source's admission journal). An
-  instance whose durable stores must carry its components across a restart
-  needs a configuration store.
+  start. A component without an `id` then gets a new random ID at every
+  start, so it would not find what a persistent store kept for it (a query's
+  indexes, a reaction's progress, its position in a source's admission
+  journal); such a component is refused (rule `M1.i`). It is accepted when it
+  has an `id` of its own, when the instance has a configuration store, or
+  with `predictableComponentIds: true`: the component then gets the same ID
+  at every start for as long as its state fingerprint is unchanged, and a
+  change of the settings that decide its state gives it a new ID and
+  starts its state afresh.
 - **With a configuration store**, the definition seeds the instance only when
   the store holds no configuration for it. Afterwards the stored configuration
   is used and the definition in the Server configuration is ignored; change the
