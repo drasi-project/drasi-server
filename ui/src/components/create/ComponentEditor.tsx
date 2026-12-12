@@ -282,6 +282,11 @@ export default function ComponentEditor({ instanceId, target, components, schema
                   {kinds.find((option) => option.kind === kind)?.description}
                 </p>
               )}
+              {kinds.find((option) => option.kind === kind)?.requirements && (
+                <p className="text-[10px] font-mono text-drasi-text-secondary mt-1">
+                  {kinds.find((option) => option.kind === kind)?.requirements}
+                </p>
+              )}
             </Field>
 
             <Field label="Description" error={fieldError("description")}>

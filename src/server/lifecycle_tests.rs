@@ -672,6 +672,14 @@ impl Component for GatedSource {
         self.inner.description()
     }
 
+    fn claims(&self) -> drasi_contracts::InstanceClaims {
+        self.inner.claims()
+    }
+
+    fn recovery_contract(&self) -> drasi_lib::graph::ComponentRecovery {
+        self.inner.recovery_contract()
+    }
+
     fn configuration(&self) -> Result<serde_json::Value> {
         self.inner.configuration()
     }

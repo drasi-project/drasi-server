@@ -24,6 +24,15 @@ pub enum ConfigurationStoreConfig {
 }
 
 impl ConfigurationStoreConfig {
+    /// What the store provides and requires, without opening it: a redb
+    /// store keeps the configuration across restarts, so it provides
+    /// `configurationPersistence` (and with it stable component IDs).
+    pub fn capabilities(&self) -> drasi_contracts::InstanceClaims {
+        match self {
+            Self::Redb { .. } => drasi_lib::management::persistent_configuration_claims(),
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         let Self::Redb { path, key_file } = self;
         anyhow::ensure!(
@@ -207,4 +216,29 @@ pub(crate) async fn start_instance(core: &drasi_lib::DrasiLib) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use drasi_lib::management::ConfigurationStore;
+
+    use super::{ConfigurationStoreConfig, ConfigurationStores};
+
+    /// What `validate` assumes of a configured store, without opening it, is
+    /// what the store an instance runs with declares.
+    #[tokio::test]
+    async fn a_stores_capabilities_are_known_before_it_is_opened() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let config = ConfigurationStoreConfig::Redb {
+            path: directory.path().join("configuration.redb"),
+            key_file: directory.path().join("configuration.key"),
+        };
+        let opened = ConfigurationStores::default().open(&config).await?;
+        assert_eq!(config.capabilities(), opened.capabilities());
+        assert!(config.capabilities().provides(
+            drasi_contracts::Capability::ConfigurationPersistence,
+            &drasi_contracts::Site::Component,
+        ));
+        Ok(())
+    }
 }

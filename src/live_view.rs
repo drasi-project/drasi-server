@@ -9,7 +9,8 @@
 //! 4.7): it is kept out of the author's definition, never exported, and
 //! changed only by the Server. The Server sets it up when the first view of
 //! an instance opens; it reads the components that have an open view, and an
-//! input is removed a little after its last view closes. Its listener is on
+//! input is removed a little after its last view closes (the reaction itself
+//! once no view is open). Its listener is on
 //! the loopback address, and the Server relays its event stream and
 //! snapshots (`/live/{name}/events`, `/live/{name}/snapshot`), so a browser
 //! reaches it only through the Server, with the Server's access control and
@@ -45,8 +46,12 @@ pub const SSE_REACTION_KIND: &str = "drasi.network/sse-reaction";
 /// the Server supplies it, with the token of this run.
 pub const LIVE_VIEW_SECRETS: &str = "drasi-server.live-view-secrets";
 
-/// The secret of [`LIVE_VIEW_SECRETS`] that holds the token.
-pub const LIVE_VIEW_TOKEN: &str = "token";
+/// The secret of [`LIVE_VIEW_SECRETS`] that holds the token. DrasiLib
+/// declares the reaction at each build with the reference's placeholder
+/// (`${secret:live-view-token}`) in place of the token, so the name keeps
+/// that placeholder within the SSE reaction's token rule (16 or more
+/// characters).
+pub const LIVE_VIEW_TOKEN: &str = "live-view-token";
 
 /// A new random token for the live-view reactions of a run.
 pub fn new_token() -> Arc<str> {
@@ -218,22 +223,28 @@ fn release(state: &mut InstanceViews, component: &str) {
 /// Changes the reaction's inputs to the components with an open view, when
 /// they differ, and waits until the graph has applied the change. A newly
 /// opened view's component is read at once; a closed one's input goes at
-/// the next change.
+/// the next change. With no open view the reaction, which reads at least
+/// one input, is removed; its secret store stays.
 async fn sync(state: &mut InstanceViews, core: &DrasiLib, port: u16) -> Result<()> {
     let wanted: BTreeSet<String> = state.open.keys().cloned().collect();
     if wanted == state.applied {
         return Ok(());
     }
+    let change = if wanted.is_empty() {
+        HostChange {
+            owner: LIVE_VIEW_OWNER.into(),
+            put: GraphDefinition::new(),
+            remove: vec![LIVE_VIEW_REACTION.into()],
+        }
+    } else {
+        HostChange {
+            owner: LIVE_VIEW_OWNER.into(),
+            put: entry(&wanted, port)?,
+            remove: Vec::new(),
+        }
+    };
     let outcome = core
-        .apply_host_change(
-            HostChange {
-                owner: LIVE_VIEW_OWNER.into(),
-                put: entry(&wanted, port)?,
-                remove: Vec::new(),
-            },
-            None,
-            None,
-        )
+        .apply_host_change(change, None, None)
         .await
         .context("the live-view reaction could not be changed")?;
     state.applied = wanted;

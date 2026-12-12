@@ -58,7 +58,7 @@ export default function ComponentsPanel({ schema, onStartCreate }: ComponentsPan
                   <button
                     className="w-full text-left px-2 py-1.5 rounded-lg bg-drasi-card border border-drasi-border hover:border-drasi-text-secondary"
                     onClick={() => onStartCreate(section, option.kind)}
-                    title={option.description}
+                    title={[option.description, option.requirements].filter(Boolean).join("\n") || undefined}
                   >
                     <div className="text-xs text-drasi-text-primary truncate">{option.displayName ?? option.kind}</div>
                     {option.displayName && <div className="text-[10px] font-mono text-drasi-text-secondary truncate">{option.kind}</div>}

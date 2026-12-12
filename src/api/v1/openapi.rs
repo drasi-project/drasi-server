@@ -159,6 +159,8 @@ use crate::config::{DrasiLibInstanceConfig, DrasiServerConfig};
             super::plugin_handlers::PluginKindDto,
             super::plugin_handlers::PluginKindsResponse,
             super::plugin_handlers::KindDto,
+            super::plugin_handlers::KindCapabilitiesDto,
+            super::plugin_handlers::ClaimDto,
             super::plugin_handlers::LoadPluginRequest,
             super::plugin_handlers::InstallPluginRequest,
             // Telemetry inspection DTOs

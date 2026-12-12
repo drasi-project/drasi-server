@@ -26,8 +26,16 @@
 # - Sources
 # - Queries
 # - Reactions
-# - State store (optional)
-# - Index persistence settings
+# - Stores, and where each component keeps its state
+# - Configuration store (optional)
+#
+# `analytics` and `audit` keep their queries' state in RocksDB. A persistent
+# query must be able to resume its input after a restart: the mock source
+# numbers its changes again in each process, so the queries read it through a
+# persistent `qos` channel in the same store. Persistent data is keyed by its
+# owner's ID, so these instances also keep their configuration, with the
+# component IDs, in a persistent configuration store. `monitoring` keeps
+# everything in memory.
 #
 # Use multi-instance when you need:
 # - Multi-tenant architectures
@@ -60,7 +68,11 @@ plugins:
 
 # Each instance is described by its graph definition.
 instances:
-  - definition:
+  - configurationStore:
+      kind: redb
+      path: ./data/analytics/configuration.redb
+      keyFile: ./data/analytics/configuration.key
+    definition:
       version: 1
       instance:
         id: analytics
@@ -83,14 +95,18 @@ instances:
       transformers:
         event-count:
           kind: drasi.query/indexed
-          inputs: [analytics-events]
+          inputs:
+            - from: analytics-events
+              pipe: {kind: qos, storage: indexes, capacity: 10000}
           config:
             query: |
               MATCH (e:Event)
               RETURN count(e) AS TotalEvents
         event-by-type:
           kind: drasi.query/indexed
-          inputs: [analytics-events]
+          inputs:
+            - from: analytics-events
+              pipe: {kind: qos, storage: indexes, capacity: 10000}
           config:
             query: |
               MATCH (e:Event)
@@ -107,7 +123,11 @@ instances:
               event-by-type:
                 updated:
                   template: '[ANALYTICS] Type={{after.EventType}} Count={{after.Count}}'
-  - definition:
+  - configurationStore:
+      kind: redb
+      path: ./data/audit/configuration.redb
+      keyFile: ./data/audit/configuration.key
+    definition:
       version: 1
       instance:
         id: audit
@@ -129,7 +149,9 @@ instances:
       transformers:
         all-audits:
           kind: drasi.query/indexed
-          inputs: [audit-events]
+          inputs:
+            - from: audit-events
+              pipe: {kind: qos, storage: indexes, capacity: 10000}
           config:
             query: |
               MATCH (a:Audit)

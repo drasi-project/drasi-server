@@ -16,23 +16,20 @@
 # Advanced Features - Persistent Storage
 # =============================================================================
 #
-# DrasiServer supports two types of persistence:
+# The queries keep their state in a RocksDB store (`indexes`), so their
+# results survive a restart without being rebuilt:
 #
-# 1. Index Persistence (persistIndex)
-#    - Uses RocksDB for persistent query indexes
-#    - Survives server restarts
-#    - Trades some performance for durability
-#    - Default: false (in-memory)
-#
-# 2. State Store (stateStore)
-#    - Persistent storage for plugin state
-#    - Sources, bootstrap providers, and reactions can store state
-#    - Uses REDB (embedded database)
-#    - Useful for checkpointing, deduplication, etc.
-#
-# When to use each:
-# - persistIndex: When you need query state to survive restarts
-# - stateStore: When plugins need to persist their internal state
+# - `defaults.storage.transformers` puts every transformer's state in
+#   `indexes`.
+# - A persistent query must be able to resume its input after a restart. The
+#   mock source numbers its changes again in each process, so the queries read
+#   it through a persistent `qos` channel in the same store, which keeps a
+#   read position for each of them.
+# - Persistent data is keyed by its owner's ID, so the instance keeps its
+#   configuration, with the component IDs, in a persistent configuration
+#   store (`configurationStore`). The definition seeds it on the first start;
+#   after that the stored configuration is used, and API changes are written
+#   back to this file (`persistConfig`).
 #
 # Run with: cargo run -- --config examples/configs/05-advanced-features/persistent-storage.yaml
 
@@ -42,7 +39,6 @@ port: 8080
 logLevel: info
 persistConfig: true  # Also persist config changes via API
 
-# Enable RocksDB-based index persistence
 autoInstallPlugins: true
 plugins:
   - ref: source/mock
@@ -50,7 +46,11 @@ plugins:
 
 # Each instance is described by its graph definition.
 instances:
-  - definition:
+  - configurationStore:
+      kind: redb
+      path: ./data/persistent-storage-demo/configuration.redb
+      keyFile: ./data/persistent-storage-demo/configuration.key
+    definition:
       version: 1
       instance:
         id: persistent-storage-demo
@@ -72,14 +72,18 @@ instances:
       transformers:
         persisted-query:
           kind: drasi.query/indexed
-          inputs: [persistent-source]
+          inputs:
+            - from: persistent-source
+              pipe: {kind: qos, storage: indexes, capacity: 10000}
           config:
             query: |
               MATCH (n)
               RETURN n.id AS Id, n.value AS Value
         running-totals:
           kind: drasi.query/indexed
-          inputs: [persistent-source]
+          inputs:
+            - from: persistent-source
+              pipe: {kind: qos, storage: indexes, capacity: 10000}
           config:
             query: |
               MATCH (n)

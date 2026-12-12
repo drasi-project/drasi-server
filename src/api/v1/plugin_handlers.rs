@@ -74,6 +74,79 @@ pub struct KindDto {
     /// An icon name, URL or data URI.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// What the kind's instances provide and require, before any instance
+    /// exists.
+    pub capabilities: KindCapabilitiesDto,
+}
+
+/// A kind's four lists: what every instance provides and requires, and what
+/// an instance may provide or require depending on its configuration. A
+/// component kind's lists include what their claims imply by the laws of the
+/// capability set (for example a component that may keep persistent data may
+/// require stable component IDs).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct KindCapabilitiesDto {
+    pub provides: Vec<ClaimDto>,
+    pub may_provide: Vec<ClaimDto>,
+    pub requires: Vec<ClaimDto>,
+    pub may_require: Vec<ClaimDto>,
+}
+
+/// One capability, provided or required at a site of a component.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimDto {
+    /// The capability with its grade, for example `persistence` or
+    /// `outputIdentity(durable)`.
+    pub capability: String,
+    /// What it is asked of: `connection` (a connected producer's output and
+    /// the connection), `binding` (the resource bound to a slot) or `scope`
+    /// (any provider in the component's scope).
+    pub dimension: String,
+    /// Where it is claimed: `component`, `output`, `input`, `anyOutput`,
+    /// `anyInput` or `slot`.
+    pub site: String,
+    /// The port or slot of an `output`, `input` or `slot` site.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl ClaimDto {
+    fn of(claim: &drasi_contracts::Claim) -> Self {
+        use drasi_contracts::{Dimension, Site};
+        let (site, name) = match &claim.site {
+            Site::Component => ("component", None),
+            Site::Output(port) => ("output", Some(port.to_string())),
+            Site::Input(port) => ("input", Some(port.to_string())),
+            Site::AnyOutput => ("anyOutput", None),
+            Site::AnyInput => ("anyInput", None),
+            Site::Slot(slot) => ("slot", Some(slot.clone())),
+        };
+        Self {
+            capability: claim.capability.to_string(),
+            dimension: match claim.capability.dimension() {
+                Dimension::Connection => "connection",
+                Dimension::Binding => "binding",
+                Dimension::Scope => "scope",
+            }
+            .into(),
+            site: site.into(),
+            name,
+        }
+    }
+}
+
+impl From<&drasi_contracts::KindCapabilities> for KindCapabilitiesDto {
+    fn from(lists: &drasi_contracts::KindCapabilities) -> Self {
+        let claims = |claims: &[drasi_contracts::Claim]| claims.iter().map(ClaimDto::of).collect();
+        Self {
+            provides: claims(&lists.provides),
+            may_provide: claims(&lists.may_provide),
+            requires: claims(&lists.requires),
+            may_require: claims(&lists.may_require),
+        }
+    }
 }
 
 /// The kinds the registered plugins provide, under the definition section
@@ -146,10 +219,11 @@ pub async fn get_plugin(
     )
 )]
 /// List every kind the registered plugins provide, grouped by the definition
-/// section its entries are written in.
+/// section its entries are written in, each with its four lists of
+/// capabilities.
 pub async fn list_kinds(
     Extension(orchestrator): Extension<Arc<PluginOrchestrator>>,
-) -> impl IntoResponse {
+) -> Result<Json<PluginKindsResponse>, ErrorResponse> {
     use drasi_host_sdk::PluginCategory;
     use drasi_lib::graph::ComponentRole;
     let registry = orchestrator.registry().read().await;
@@ -161,8 +235,48 @@ pub async fn list_kinds(
             (metadata.implementation.name.to_string(), metadata.role)
         })
         .collect();
+    let lists_error = |error: anyhow::Error| {
+        ErrorResponse::new(
+            error_codes::INTERNAL_ERROR,
+            "The kinds' capabilities could not be read",
+        )
+        .with_details(ErrorDetail {
+            component_type: None,
+            component_id: None,
+            technical_details: Some(format!("{error:#}")),
+        })
+    };
+    let components = registry.factory_registry().map_err(lists_error)?;
+    let providers = registry
+        .provider_registry()
+        .and_then(|providers| providers.definition_registry())
+        .map_err(lists_error)?;
+    let mut lists: std::collections::BTreeMap<(bool, String), KindCapabilitiesDto> = components
+        .kind_capabilities()
+        .iter()
+        .map(|(identity, lists)| {
+            (
+                (false, identity.name.to_string()),
+                (&lists.with_laws()).into(),
+            )
+        })
+        .collect();
+    for descriptor in providers.descriptors() {
+        lists.insert(
+            (true, descriptor.implementation.name.to_string()),
+            (&descriptor.kind_capabilities).into(),
+        );
+    }
     let mut response = PluginKindsResponse::default();
     for entry in registry.kinds() {
+        let provider = !matches!(
+            entry.category,
+            PluginCategory::Component | PluginCategory::BootstrapProvider
+        );
+        let capabilities = lists
+            .get(&(provider, entry.kind.clone()))
+            .cloned()
+            .unwrap_or_default();
         let section = match entry.category {
             PluginCategory::Component => match roles.get(&entry.kind) {
                 Some(ComponentRole::Source) => &mut response.sources,
@@ -184,9 +298,10 @@ pub async fn list_kinds(
             display_name: entry.display_name,
             description: entry.description,
             icon: entry.icon,
+            capabilities,
         });
     }
-    (StatusCode::OK, Json(response))
+    Ok(Json(response))
 }
 
 #[utoipa::path(
@@ -546,10 +661,8 @@ mod tests {
     use super::build_plugin_router;
     use crate::instance_registry::InstanceRegistry;
     use crate::plugin_orchestrator::PluginOrchestrator;
-    /// Each kind is listed under the definition section its entries are
-    /// written in, so a client offers it there.
-    #[tokio::test]
-    async fn kinds_are_grouped_by_definition_section() {
+    /// `GET /api/v1/plugins/kinds` over the test plugins.
+    async fn kinds() -> serde_json::Value {
         let plugins = crate::test_support::plugins();
         let lifecycle = Arc::new(PluginLifecycleManager::new(Arc::new(RwLock::new(plugins))));
         let orchestrator = Arc::new(PluginOrchestrator::new(lifecycle));
@@ -567,9 +680,14 @@ mod tests {
             )
             .await
             .unwrap();
-        let body: serde_json::Value =
-            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
-                .unwrap();
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap()
+    }
+
+    /// Each kind is listed under the definition section its entries are
+    /// written in, so a client offers it there.
+    #[tokio::test]
+    async fn kinds_are_grouped_by_definition_section() {
+        let body = kinds().await;
         let section = |kind: &str| {
             body.as_object()
                 .unwrap()
@@ -592,5 +710,111 @@ mod tests {
         );
         assert_eq!(section("drasi.rocksdb/indexes"), Some("storage"));
         assert!(body["sources"][0].get("role").is_none());
+    }
+
+    /// Each kind shows its four lists before any instance exists: a
+    /// component kind's with what its claims imply by the laws of the
+    /// capability set, a provider kind's as its plugin publishes them; a
+    /// kind that claims nothing shows four empty lists.
+    #[tokio::test]
+    async fn each_kind_shows_its_four_lists() {
+        let body = kinds().await;
+        let lists = |section: &str, kind: &str| {
+            let entry = body[section]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["kind"] == kind)
+                .unwrap_or_else(|| panic!("{kind} is listed under {section}"));
+            let list = |name: &str| -> Vec<String> {
+                entry["capabilities"][name]
+                    .as_array()
+                    .unwrap_or_else(|| panic!("{kind} shows {name}"))
+                    .iter()
+                    .map(|claim| {
+                        let site = match claim.get("name").and_then(|name| name.as_str()) {
+                            Some(name) => format!("{}:{name}", claim["site"].as_str().unwrap()),
+                            None => claim["site"].as_str().unwrap().to_owned(),
+                        };
+                        format!(
+                            "{} {} at {site}",
+                            claim["dimension"].as_str().unwrap(),
+                            claim["capability"].as_str().unwrap()
+                        )
+                    })
+                    .collect()
+            };
+            [
+                list("provides"),
+                list("mayProvide"),
+                list("requires"),
+                list("mayRequire"),
+            ]
+        };
+        let none: Vec<String> = Vec::new();
+        let cases: [(&str, &str, [Vec<&str>; 4]); 4] = [
+            (
+                "transformers",
+                "drasi.query/indexed",
+                [
+                    vec!["connection startingState at output:out"],
+                    vec![
+                        "connection restartableOutput at anyOutput",
+                        "connection outputIdentity(volatile) at anyOutput",
+                        "connection outputIdentity(durable) at anyOutput",
+                        "connection replay at anyOutput",
+                        "connection atomicCommit at anyOutput",
+                        "binding persistence at component",
+                    ],
+                    vec![],
+                    vec![
+                        "connection restartableOutput at anyInput",
+                        "binding persistence at slot:processing",
+                        // Persistent data needs stable component IDs (law).
+                        "scope stableComponentIds at component",
+                    ],
+                ],
+            ),
+            (
+                "sources",
+                "drasi.network/http-source",
+                [
+                    vec!["connection outputIdentity(volatile) at anyOutput"],
+                    vec![
+                        "connection restartableOutput at anyOutput",
+                        "connection outputIdentity(durable) at anyOutput",
+                        "connection replay at anyOutput",
+                        "binding persistence at component",
+                    ],
+                    vec![],
+                    vec!["scope stableComponentIds at component"],
+                ],
+            ),
+            (
+                "storage",
+                "drasi.rocksdb/indexes",
+                [
+                    vec![],
+                    vec!["binding persistence at component"],
+                    vec![],
+                    vec![
+                        "scope stableComponentIds at component",
+                        "scope temporaryStorage at component",
+                    ],
+                ],
+            ),
+            (
+                "sources",
+                "drasi.standard/mock",
+                [vec![], vec![], vec![], vec![]],
+            ),
+        ];
+        for (section, kind, expected) in cases {
+            assert_eq!(lists(section, kind), expected, "{kind}");
+        }
+        assert_eq!(
+            lists("reactions", "drasi.standard/log"),
+            [none.clone(), none.clone(), none.clone(), none]
+        );
     }
 }

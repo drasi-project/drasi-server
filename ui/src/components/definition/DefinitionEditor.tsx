@@ -75,6 +75,7 @@ export default function DefinitionEditor({ instanceId, schema, names, initialTex
       return {
         severity: mounted.monaco.MarkerSeverity.Error,
         message: `${issue.location}: ${issue.message}`,
+        code: issue.rule,
         startLineNumber: start.lineNumber,
         startColumn: start.column,
         endLineNumber: end.lineNumber,

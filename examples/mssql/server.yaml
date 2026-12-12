@@ -11,11 +11,23 @@ port: 8080
 logLevel: info
 persistConfig: false
 
+# The reaction's delivery tracking is kept in a persistent store, so it is
+# found again after a restart: the instance's configuration, with its
+# component IDs, is kept in a persistent configuration store.
 instances:
-  - definition:
+  - configurationStore:
+      kind: redb
+      path: ./data/server-mssql/configuration.redb
+      keyFile: ./data/server-mssql/configuration.key
+    definition:
       version: 1
       instance:
         id: server-mssql
+      storage:
+        main:
+          kind: drasi.rocksdb/indexes
+          config:
+            path: ./data/server-mssql/state
       defaults:
         pipeCapacity: 8
         bootstrapPipeCapacity: 8
@@ -55,6 +67,7 @@ instances:
           kind: drasi.mssql/storedproc
           inputs: [all]
           bootstrap: none
+          storage: main
           delivery:
             maxStreams: 2
             receiptsPerStream: 64

@@ -236,7 +236,9 @@ drasi-server --disable-ui
 # Create new config interactively
 drasi-server init --output config/my-config.yaml
 
-# Validate config file
+# Validate config file: each instance's definition is checked as a start
+# would check it, with that instance's configurationStore and
+# temporaryDirectory (with --plugins-dir, against the plugins' kinds)
 drasi-server validate --config config/server.yaml
 drasi-server validate --config config/server.yaml --show-resolved
 
@@ -732,7 +734,10 @@ request with a directive and no other difference is still a change. A
 removal takes neither `replace` nor `restart`.
 
 A refused body returns `400` with `issues`, each problem at its place in the
-definition (for example `sources.orders.config.port`).
+definition (for example `sources.orders.config.port`). A combination that
+could not work, such as a persistent query reading a source that cannot
+resume, is refused the same way before anything is stored; such a problem also
+names the compatibility rule that refuses it (`rule`, for example `M1.a`).
 
 ```bash
 # Add a query to the instance `main`
@@ -786,7 +791,7 @@ Sources, queries and reactions also have their running routes:
 |----------|-------------|
 | `GET /api/v1/plugins` | Loaded plugins |
 | `GET /api/v1/plugins/{pluginId}` | One plugin |
-| `GET /api/v1/plugins/kinds` | Every registered kind, grouped by the definition section its entries are written in (`sources`, `transformers`, `reactions`, `bootstrapProviders`, `services`, `storage`, `secretStores`, `identityProviders`) |
+| `GET /api/v1/plugins/kinds` | Every registered kind, grouped by the definition section its entries are written in (`sources`, `transformers`, `reactions`, `bootstrapProviders`, `services`, `storage`, `secretStores`, `identityProviders`), each with its four `capabilities` lists: what every instance `provides` and `requires`, and what one `mayProvide` or `mayRequire` depending on its configuration (for example `persistence`, `stableComponentIds`) |
 | `GET /api/v1/plugins/kinds/{kind}/schema` | The `config` schema of a component kind, per version |
 | `POST /api/v1/plugins/load` | Load a library from the plugins directory |
 | `POST /api/v1/plugins/install` | Install a plugin from a registry and load it |
@@ -807,9 +812,14 @@ component, each problem at its location:
 ```json
 {
   "code": "INVALID_REQUEST",
-  "message": "invalid graph definition: sources.orders.confg: unknown field `confg` ...",
+  "message": "invalid graph definition (2 problems): ...",
   "issues": [
-    { "location": "sources.orders.confg", "message": "unknown field `confg` ..." }
+    { "location": "sources.orders.confg", "message": "unknown field `confg` ..." },
+    {
+      "location": "transformers.totals.storage",
+      "message": "`totals` keeps data in `main`, which provides `persistence`, and requires `stableComponentIds` [M1.i]; ...",
+      "rule": "M1.i"
+    }
   ]
 }
 ```

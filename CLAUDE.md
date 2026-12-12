@@ -19,7 +19,7 @@ This is the Drasi Server repository - a standalone server wrapper around DrasiLi
 - Run with UI disabled: `cargo run -- --disable-ui`
 - Run with UI enabled (override config): `cargo run -- --enable-ui`
 - Validate config (structure only): `cargo run -- validate --config config/server.yaml`
-- Validate config (with plugins): `cargo run -- validate --config config/server.yaml --plugins-dir ./plugins`
+- Validate config (with plugins): `cargo run -- validate --config config/server.yaml --plugins-dir ./plugins`; it matches each definition (compatibility check point 1) with the host facts a start of that instance has: its `configurationStore` and `temporaryDirectory`
 - Check compilation: `cargo check`
 
 ### Plugin Loading
@@ -290,7 +290,8 @@ a host-owned component (DrasiLib `apply_host_change`, owner `drasi-server`,
 declared with `with_host_owner` in `src/instance_host.rs`): it is never in the
 definition or its export, and names beginning with `drasi-server.` are refused
 in a definition. Its inputs are the components with an open view; an input goes
-a few seconds after its last view closes. It listens on loopback only and
+a few seconds after its last view closes, and the reaction once no view is
+open (an SSE reaction reads at least one input). It listens on loopback only and
 requires a token, new at every start (`InstanceHost::live_view_token`), held by
 the Server's own `kind: application` secret store `drasi-server.live-view-secrets`
 (also host-owned, supplied to every instance's resolver); the relay
@@ -305,7 +306,7 @@ Plugin endpoints are server-wide (not per-instance) since plugins are shared acr
 - `GET /api/v1/plugins/{pluginId}` - Get plugin details
 - `POST /api/v1/plugins/load` - Load a plugin from disk
 - `POST /api/v1/plugins/install` - Install from remote OCI registry
-- `GET /api/v1/plugins/kinds` - List every registered kind, grouped by the definition section its entries are written in
+- `GET /api/v1/plugins/kinds` - List every registered kind, grouped by the definition section its entries are written in, with its four capability lists (`provides`, `mayProvide`, `requires`, `mayRequire`)
 - `GET /api/v1/plugins/kinds/{kind}/schema` - Get the `config` schema of a component kind
 
 ## Important Patterns
@@ -317,7 +318,7 @@ Drasi Server uses a three-layer error pattern aligned with drasi-lib:
 **Layer 1 — HTTP handlers → `ErrorResponse`:**
 All API error responses use `ErrorResponse` from `src/api/shared/error.rs`, which implements
 `IntoResponse` to automatically set the HTTP status code and serialize a structured
-`{code, message, details?, issues?}` JSON body; `issues` locates each problem of a refused definition or component. Handlers return `Result<Json<ApiResponse<T>>, ErrorResponse>`.
+`{code, message, details?, issues?}` JSON body; `issues` locates each problem of a refused definition or component, and names the compatibility rule (`rule`) of a problem one refuses. Handlers return `Result<Json<ApiResponse<T>>, ErrorResponse>`.
 
 ```rust
 // Good: handler returns ErrorResponse on failure

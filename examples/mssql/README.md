@@ -35,7 +35,11 @@ commits. A sampled CDC maximum alone is not a consistent snapshot boundary. The
 barrier blocks table writers for the bounded snapshot duration.
 
 This example deliberately uses memory indexes: restart reconstructs both queries
-from SQL Server. It does not imply persistent query state, once-only external
+from SQL Server. Only the reaction's delivery tracking is kept in the
+persistent store `main` (under `./data/server-mssql`); because persistent data
+is keyed by its owner's ID, the instance keeps its configuration, with the
+component IDs, in a persistent configuration store (`configurationStore`),
+which the definition seeds on the first start. It does not imply persistent query state, once-only external
 effects, automatic expired-CDC recovery, or cancellation of a running procedure.
 Timeout/failed stop retains SQL work for cleanup; it is not a successful stop.
 An interrupted procedure may already have committed effects and is not retried.

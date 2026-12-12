@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inputProducer, issueField, summarizeChange } from "../src/api/definition.ts";
+import { inputProducer, issueField, kindRequirements, summarizeChange } from "../src/api/definition.ts";
 import { admitReferences, fieldPath, literalSchema, locateIssues, locationRange } from "../src/utils/definitionSchema.ts";
 
 test("an input names a component, or a port of one", () => {
@@ -90,4 +90,23 @@ test("a form reads a setting's type and items from the value schema of a positio
   assert.deepEqual(literal.properties.origins, { type: "array", items: { type: "string", format: "uri" }, description: "Origins" });
   assert.deepEqual(literal.properties.token, served.properties.token);
   assert.deepEqual(literal.properties.routes.additionalProperties.properties.path, { type: "string" });
+});
+
+test("a kind's requirements are summarized from its lists", () => {
+  const claim = (capability, dimension, site, name) => ({ capability, dimension, site, ...(name ? { name } : {}) });
+  assert.equal(
+    kindRequirements({
+      provides: [claim("startingState", "connection", "output", "out")],
+      mayProvide: [claim("persistence", "binding", "component")],
+      requires: [claim("secrets", "scope", "component")],
+      mayRequire: [
+        claim("persistence", "binding", "slot", "processing"),
+        claim("stableComponentIds", "scope", "component"),
+        claim("stableComponentIds", "scope", "component"),
+      ],
+    }),
+    "requires: secrets · may require: persistence (slot processing), stableComponentIds",
+  );
+  assert.equal(kindRequirements({ provides: [], mayProvide: [], requires: [], mayRequire: [] }), "");
+  assert.equal(kindRequirements(undefined), "");
 });

@@ -7,15 +7,28 @@ host: 127.0.0.1
 hotReloadDebounceMs: 2000
 hotReloadPlugins: false
 
-# Each instance is described by its graph definition.
+# Each instance is described by its graph definition. The source's progress
+# and the reaction's delivery tracking are kept in a persistent store, so
+# their data is found again after a restart: the instance's configuration,
+# with its component IDs, is kept in a persistent configuration store.
 instances:
-  - definition:
+  - configurationStore:
+      kind: redb
+      path: ./data/mysql/configuration.redb
+      keyFile: ./data/mysql/configuration.key
+    definition:
       version: 1
       instance:
         id: mysql
+      storage:
+        main:
+          kind: drasi.rocksdb/indexes
+          config:
+            path: ./data/mysql/state
       sources:
         mysql-source:
           kind: drasi.mysql/transactions
+          storage: main
           bootstrap:
             provider: mysql-source-bootstrap
           config:
@@ -48,6 +61,7 @@ instances:
         mysql-procedures:
           kind: drasi.mysql/storedproc
           inputs: [all-items, selected-items]
+          storage: main
           delivery: {maxStreams: 2, receiptsPerStream: 64}
           config:
             database: ${env-json:DRASI_MYSQL_REACTION_DATABASE}
@@ -57,6 +71,9 @@ instances:
             port: ${env-json:DRASI_MYSQL_REACTION_PORT}
             sslMode: ${env-json:DRASI_MYSQL_REACTION_SSL_MODE}
             user: ${env-json:DRASI_MYSQL_REACTION_USER}
+            # The queries keep their state in memory, so their outputs carry
+            # an identity only within one run.
+            deliveryGuarantee: atLeastOnce
 
 logLevel: info
 persistConfig: false

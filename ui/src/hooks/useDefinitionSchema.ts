@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   getDefinitionSchema,
+  kindRequirements,
   listKinds,
   toApiError,
   type KindInfo,
@@ -12,6 +13,8 @@ export interface KindOption {
   kind: string;
   displayName?: string;
   description?: string;
+  /** What the kind requires, always or depending on an instance's configuration (`kindRequirements`). */
+  requirements?: string;
   /** False when no plugin reports the kind (a built-in kind). */
   sectionKnown: boolean;
 }
@@ -87,6 +90,7 @@ export function useDefinitionSchema(instanceId?: string): DefinitionSchema {
         kind,
         displayName: info.get(kind)?.displayName,
         description: info.get(kind)?.description,
+        requirements: kindRequirements(info.get(kind)?.capabilities) || undefined,
         sectionKnown: info.has(kind),
       }));
   }, [kinds, schema]);

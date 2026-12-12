@@ -21,6 +21,7 @@ fn definition(index_directory: &std::path::Path, http_port: u16) -> String {
 version: 1
 instance:
   id: counters
+  allowExternalComponentIds: true
 storage:
   main:
     kind: drasi.rocksdb/indexes
@@ -394,6 +395,47 @@ async fn edits_are_merges_with_idempotency_revisions_and_located_errors() -> Res
     server.stop().await
 }
 
+/// A component that could not work is refused before anything is stored:
+/// each problem at the field that asks for it, naming its rule.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_incompatible_component_is_refused_at_its_fields_with_its_rules() -> Result<()> {
+    let (_directory, server) = start().await?;
+    let before = revision(&server).await?;
+    let (status, refused) = server
+        .request(
+            Method::POST,
+            &format!("{BASE}/queries"),
+            Some("name: kept\nkind: drasi.query/indexed\nbootstrap: none\nstorage: main\ninputs: [ticks]\nconfig: {query: 'MATCH (c:Counter) RETURN c.value AS value'}"),
+        )
+        .await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(refused["code"], "INVALID_REQUEST");
+    let issues: Vec<(&str, &str)> = refused["issues"]
+        .as_array()
+        .context("issues")?
+        .iter()
+        .map(|issue| {
+            (
+                issue["location"].as_str().unwrap_or_default(),
+                issue["rule"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        issues,
+        [
+            // The mock source numbers its changes again in each process.
+            ("transformers.kept.inputs[0].from", "M1.a"),
+            // Its data in `main` would not be found again: the instance's
+            // configuration is in memory and the query has no `id`.
+            ("transformers.kept.storage", "M1.i"),
+        ],
+        "{refused}"
+    );
+    assert_eq!(revision(&server).await?, before);
+    server.stop().await
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn removing_a_component_with_durable_data_asks_for_no_data_decision() -> Result<()> {
     let (_directory, server) = start().await?;
@@ -401,9 +443,19 @@ async fn removing_a_component_with_durable_data_asks_for_no_data_decision() -> R
         .send(
             Method::POST,
             &format!("{BASE}/queries"),
-            "name: kept\nkind: drasi.query/indexed\nbootstrap: none\nstorage: main\ninputs: [ticks]\nconfig: {query: 'MATCH (c:Counter) RETURN c.value AS value'}",
+            // Its data in `main` is found again after a restart: it has an
+            // `id` of its own and reads `ticks` through a persistent channel.
+            "name: kept\nid: 3f0c6d52-8a51-4c4e-9a43-6c1d2b7e9f10\nkind: drasi.query/indexed\nbootstrap: none\nstorage: main\ninputs: [{from: ticks, pipe: {kind: qos, storage: main, capacity: 1024}}]\nconfig: {query: 'MATCH (c:Counter) RETURN c.value AS value'}",
         )
         .await?;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while server.get(&format!("{BASE}/queries/kept/status")).await?["status"] != "Running" {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await
+    .context("the query did not start")??;
     let before = revision(&server).await?;
 
     // Deleting a component always erases what it holds, so no decision
@@ -600,6 +652,26 @@ async fn a_live_view_is_relayed_from_the_servers_own_reaction() -> Result<()> {
     }));
     let reactions = server.get(&format!("{BASE}/reactions")).await?;
     assert_eq!(reactions.as_array().map(Vec::len), Some(1), "{reactions}");
+    // The Server's secret store is in the Server's scope, not the author's:
+    // the author's components cannot read the token.
+    let (status, refused) = server
+        .request(
+            Method::POST,
+            &format!("{BASE}/reactions"),
+            Some(&format!(
+                "name: copy\nkind: drasi.network/sse-reaction\ninputs: [all-ticks]\nconfig: {{host: 127.0.0.1, port: {}, authToken: '${{secret:{}/{}}}'}}",
+                free_port()?,
+                crate::live_view::LIVE_VIEW_SECRETS,
+                crate::live_view::LIVE_VIEW_TOKEN
+            )),
+        )
+        .await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(
+        refused["issues"][0]["location"], "reactions.copy.config.authToken",
+        "{refused}"
+    );
+    assert_eq!(refused["issues"][0]["rule"], "R3", "{refused}");
     let (status, _) = server
         .request(
             Method::GET,
@@ -622,14 +694,17 @@ async fn a_live_view_is_relayed_from_the_servers_own_reaction() -> Result<()> {
     .await??;
     assert!(ended.is_none(), "the first view's stream ends");
     drop(items.chunk().await);
-    let inputs = |core: &drasi_lib::DrasiLib| -> Result<Vec<String>> {
+    // The reaction's inputs; `None` once the reaction is gone.
+    let inputs = |core: &drasi_lib::DrasiLib| -> Result<Option<Vec<String>>> {
         let desired = core.desired_configuration()?.desired;
-        let reaction = desired
+        let Some(reaction) = desired
             .topology
             .components
             .iter()
             .find(|component| component.name.as_str() == crate::live_view::LIVE_VIEW_REACTION)
-            .context("the live-view reaction")?;
+        else {
+            return Ok(None);
+        };
         let mut names: Vec<String> = desired
             .topology
             .relationships
@@ -645,21 +720,31 @@ async fn a_live_view_is_relayed_from_the_servers_own_reaction() -> Result<()> {
             })
             .collect();
         names.sort();
-        Ok(names)
+        Ok(Some(names))
     };
-    assert_eq!(inputs(&core)?, ["all-ticks", "inbox-items"]);
+    assert_eq!(
+        inputs(&core)?,
+        Some(vec!["all-ticks".to_string(), "inbox-items".to_string()])
+    );
 
-    // The inputs follow the views: once they close, they go.
+    // The inputs follow the views: once they all close, the reaction, which
+    // reads at least one input, goes; its secret store stays.
     drop(ticks);
     drop(items);
     tokio::time::timeout(Duration::from_secs(30), async {
-        while !inputs(&core)?.is_empty() {
+        while inputs(&core)?.is_some() {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         anyhow::Ok(())
     })
     .await
-    .context("the inputs of closed views stayed")??;
+    .context("the reaction of closed views stayed")??;
+    assert!(core
+        .desired_configuration()?
+        .desired
+        .providers
+        .iter()
+        .any(|provider| provider.name == crate::live_view::LIVE_VIEW_SECRETS));
     server.stop().await
 }
 

@@ -89,6 +89,8 @@ export interface ConfigurationChange {
 export interface Issue {
   location: string;
   message: string;
+  /** The compatibility rule that refuses it (`M1.a` … `R7`), when one does. */
+  rule?: string;
 }
 
 /** A refused request: the Server's code, message and located problems. */
@@ -272,6 +274,25 @@ export function stopComponent(instanceId: string, collection: string, name: stri
   return call(http.post(instancePath(instanceId, collection, name, "stop")));
 }
 
+/** A capability a kind provides or requires, at a site of its components. */
+export interface Claim {
+  /** The capability with its grade, for example `persistence` or `outputIdentity(durable)`. */
+  capability: string;
+  /** What it is asked of: a connected producer and the connection, a bound resource, or the scope. */
+  dimension: "connection" | "binding" | "scope";
+  site: "component" | "output" | "input" | "anyOutput" | "anyInput" | "slot";
+  /** The port or slot of an `output`, `input` or `slot` site. */
+  name?: string;
+}
+
+/** A kind's four lists: what every instance provides and requires, and what one may. */
+export interface KindCapabilities {
+  provides: Claim[];
+  mayProvide: Claim[];
+  requires: Claim[];
+  mayRequire: Claim[];
+}
+
 /** A kind a plugin provides, with the definition section its entries are written in. */
 export interface KindInfo {
   kind: string;
@@ -279,6 +300,25 @@ export interface KindInfo {
   section: string;
   displayName?: string;
   description?: string;
+  capabilities?: KindCapabilities;
+}
+
+/**
+ * A kind's requirements in a line, for example `requires: secrets · may
+ * require: persistence (slot processing), stableComponentIds`; empty when
+ * the kind requires nothing.
+ */
+export function kindRequirements(capabilities: KindCapabilities | undefined): string {
+  const names = (claims: Claim[] | undefined) =>
+    [...new Set((claims ?? []).map((claim) =>
+      claim.name ? `${claim.capability} (${claim.site} ${claim.name})` : claim.capability))].join(", ");
+  return [
+    ["requires", names(capabilities?.requires)],
+    ["may require", names(capabilities?.mayRequire)],
+  ]
+    .filter(([, list]) => list)
+    .map(([label, list]) => `${label}: ${list}`)
+    .join(" · ");
 }
 
 /** Every registered kind; `GET /plugins/kinds` groups them by section. */

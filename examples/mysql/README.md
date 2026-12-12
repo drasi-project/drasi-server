@@ -9,6 +9,14 @@ definition. The source (`drasi.mysql/transactions`) names its bootstrap provider
 (`mysql-source-bootstrap`, `drasi.mysql/coordinated-bootstrap`), and the
 reaction (`mysql-procedures`, `drasi.mysql/storedproc`) reads both queries.
 
+The source's progress and the reaction's delivery tracking are kept in the
+persistent store `main` (`drasi.rocksdb/indexes`, under `./data/mysql`).
+Persistent data is keyed by its owner's ID, so the instance also has a
+persistent configuration store (`configurationStore`), which keeps the
+component IDs across restarts: the definition seeds it on the first start,
+and the stored configuration is used after that. The queries keep their state
+in memory, so the reaction reads them with `deliveryGuarantee: atLeastOnce`.
+
 ## Build
 
 Use the sibling Core checkout matching this Server. Independently built

@@ -118,6 +118,39 @@ pub struct IssueDto {
     pub location: String,
     /// What is wrong.
     pub message: String,
+    /// The compatibility rule the problem names, for example `M1.a` or `R4`;
+    /// absent for a problem of no rule (a schema or reference problem).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+}
+
+impl IssueDto {
+    /// The problem `issue` of a definition.
+    pub fn of(issue: &drasi_lib::definition::DefinitionIssue) -> Self {
+        Self {
+            location: issue.location.clone(),
+            message: issue.message.clone(),
+            rule: rule_of(&issue.message),
+        }
+    }
+}
+
+/// The compatibility rule a refusal's message names, as DrasiLib writes it
+/// (`... [M1.a]; ...`): the first rule named, if any.
+pub fn rule_of(message: &str) -> Option<String> {
+    use drasi_contracts::Rule::*;
+    [
+        M1A, M1B, M1C, M1D, M1E, M1F, M1G, M1H, M1I, M1J, M1K, M1L, M1M, M1N, R1, R2, R3, R4, R5,
+        R6, R7,
+    ]
+    .into_iter()
+    .filter_map(|rule| {
+        message
+            .find(&format!("[{rule}]"))
+            .map(|position| (position, rule))
+    })
+    .min_by_key(|(position, _)| *position)
+    .map(|(_, rule)| rule.to_string())
 }
 
 /// Additional error details
@@ -152,14 +185,7 @@ impl ErrorResponse {
         error: &drasi_lib::definition::DefinitionError,
     ) -> Self {
         let mut response = Self::new(error_codes::INVALID_REQUEST, message);
-        response.issues = error
-            .issues
-            .iter()
-            .map(|issue| IssueDto {
-                location: issue.location.clone(),
-                message: issue.message.clone(),
-            })
-            .collect();
+        response.issues = error.issues.iter().map(IssueDto::of).collect();
         response
     }
 
@@ -417,6 +443,58 @@ mod tests {
     // ==========================================================================
     // ErrorResponse Tests
     // ==========================================================================
+
+    /// Each problem of a refused definition keeps its location, and one a
+    /// compatibility rule refuses names that rule.
+    #[test]
+    fn refused_definition_issues_carry_their_location_and_rule() {
+        use drasi_lib::definition::{DefinitionError, DefinitionIssue};
+        let error =
+            DrasiError::invalid_config("invalid graph definition").with_cause(DefinitionError {
+                issues: vec![
+                    DefinitionIssue::new(
+                        "transformers.q.storage",
+                        "`q` keeps data in `main`, which provides `persistence`, and requires \
+                     `stableComponentIds` [M1.i]; the configuration store is in memory",
+                    ),
+                    DefinitionIssue::new("transformers.q.inputs[0].from", "unknown component `x`"),
+                ],
+            });
+        let (status, body) = ErrorResponse::from(error).into_json_response();
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body.0["code"], "INVALID_REQUEST");
+        assert_eq!(
+            body.0["issues"],
+            serde_json::json!([
+                {
+                    "location": "transformers.q.storage",
+                    "message": "`q` keeps data in `main`, which provides `persistence`, and requires `stableComponentIds` [M1.i]; the configuration store is in memory",
+                    "rule": "M1.i",
+                },
+                {
+                    "location": "transformers.q.inputs[0].from",
+                    "message": "unknown component `x`",
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn a_refusal_names_the_first_rule_of_its_message() {
+        for (message, rule) in [
+            (
+                "`r` requires `outputIdentity(durable)` of `q` [M1.c]; ...",
+                Some("M1.c"),
+            ),
+            ("`r` cannot read `q` [R4]: see [M1.a]", Some("R4")),
+            ("the activation wait graph has a cycle [R1]", Some("R1")),
+            ("the plugin refuses it [R7]", Some("R7")),
+            ("an unknown rule [M1.z] or [R8]", None),
+            ("no rule at all", None),
+        ] {
+            assert_eq!(rule_of(message).as_deref(), rule, "{message}");
+        }
+    }
 
     #[test]
     fn test_error_response_new() {
