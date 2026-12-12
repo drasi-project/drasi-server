@@ -5,7 +5,9 @@
 
 use std::collections::BTreeSet;
 
-use drasi_lib::definition::{compile, CompileContext, DefinitionError, RoleSection};
+use drasi_lib::definition::{
+    check_plugin_rules, compile, CompileContext, DefinitionError, RoleSection,
+};
 
 use super::{DrasiLibInstanceConfig, DrasiServerConfig};
 use crate::plugin_registry::PluginRegistry;
@@ -39,7 +41,8 @@ pub struct DefinitionReport {
 
 /// Compiles every instance's definition with the registered plugins, the
 /// instance's parameter values and its temporary directory, as a start
-/// would, without building the instance. An instance without a definition
+/// would, and checks each component by its plugin's own rules, without
+/// building the instance. An instance without a definition
 /// has nothing to check.
 pub fn check_definitions(
     config: &DrasiServerConfig,
@@ -88,7 +91,10 @@ fn check(
         if let Some(directory) = &instance.temporary_directory {
             context = context.with_temporary_directory(directory);
         }
-        compile(definition, &context).map_err(|error| anyhow::anyhow!(describe(&error)))?;
+        let desired =
+            compile(definition, &context).map_err(|error| anyhow::anyhow!(describe(&error)))?;
+        check_plugin_rules(&factories, &desired)
+            .map_err(|error| anyhow::anyhow!(describe(&error)))?;
         Ok(())
     })();
     report.error = result.err().map(|error| format!("{error:#}"));

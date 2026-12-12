@@ -51,7 +51,6 @@ instances:
             user: ${env:DB_USER}
             password: ${env:DB_PASSWORD}
             publication: ${env:DB_PUBLICATION}
-            coordinatedSnapshot: true
         webhook-receiver:
           kind: drasi.network/http-source
           config:
@@ -60,8 +59,20 @@ instances:
             host: ${env:WEBHOOK_HOST:-127.0.0.1}
             port: ${env:WEBHOOK_PORT:-9000}
       bootstrapProviders:
+        # A snapshot of the tables read through an ordinary connection. The
+        # coordinated provider (drasi.postgres/coordinated-changes-bootstrap)
+        # would hand over without a gap, but needs `coordinatedSnapshot: true`
+        # and `persistent: true` on the source, with durable query storage.
         my-postgres-db-bootstrap:
-          kind: drasi.postgres/coordinated-changes-bootstrap
+          kind: drasi.postgres/snapshot
+          config:
+            host: ${env:DB_HOST}
+            port: ${env:DB_PORT:-5432}
+            database: ${env:DB_NAME}
+            user: ${env:DB_USER}
+            password: ${env:DB_PASSWORD}
+            # The table the query reads (its label is the table's name).
+            tables: [Order]
       transformers:
         high-value-orders:
           kind: drasi.query/indexed

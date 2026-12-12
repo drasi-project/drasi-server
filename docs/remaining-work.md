@@ -94,11 +94,10 @@ What is left:
   run did not have; they were not run. The move-a-wall checks (`./demo test`,
   `check`, `browser`, `check:about`) passed on 2026-12-09.
 - **Example checks.** `tests/example_configs_validation_test.rs` compiles every
-  example definition against the plugins it names, but cannot see settings
-  written as references or rules a factory applies at construction: the MySQL
-  example named `drasi.mysql/changes` with `startFrom: snapshot`, which only
-  `drasi.mysql/transactions` accepts, and the test passed (fixed in the
-  example). The React example (`dev-tools/react/examples`) still targets the
+  example definition against the plugins it names and checks each component by
+  its plugin's own rules (`check_plugin_rules`), with the environment values in
+  `DEFINITION_ENVIRONMENT` for the references the examples write without a
+  default. The React example (`dev-tools/react/examples`) still targets the
   published registry runtime: its startup scripts and `test/config.test.mjs`
   expect the former configuration template, and it was not run.
 - **Trading live test.** See [SW-40](#sw-40).
