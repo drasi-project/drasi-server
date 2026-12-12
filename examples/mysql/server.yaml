@@ -48,7 +48,7 @@ instances:
         mysql-procedures:
           kind: drasi.mysql/storedproc
           inputs: [all-items, selected-items]
-          delivery: {failureScope: processRestart, maxStreams: 2, receiptsPerStream: 64}
+          delivery: {maxStreams: 2, receiptsPerStream: 64}
           config:
             database: ${env-json:DRASI_MYSQL_REACTION_DATABASE}
             defaultTemplate: ${env-json:DRASI_MYSQL_REACTION_DEFAULT_TEMPLATE}

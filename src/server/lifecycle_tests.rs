@@ -22,7 +22,7 @@ use drasi_lib::{
     management::{
         AcceptanceReceipt, AcceptedComponentCreation, CommittedConfiguration,
         ComponentUpdateCompletion, ConfigurationSession, ConfigurationSnapshotSummary,
-        ConfigurationStore, ConfigurationStoreGuarantees, DesiredInstance,
+        ConfigurationStore, DesiredInstance,
     },
     observability::{
         ComponentLogKey, ComponentLogRuntime, LogLevel, LogMessage, LogPolicy,
@@ -777,8 +777,8 @@ struct PanicAfterCloseStore {
 
 #[async_trait]
 impl ConfigurationStore for PanicAfterCloseStore {
-    fn guarantees(&self) -> ConfigurationStoreGuarantees {
-        self.inner.guarantees()
+    fn capabilities(&self) -> drasi_contracts::InstanceClaims {
+        self.inner.capabilities()
     }
 
     async fn open(&self, instance_id: &str) -> Result<Arc<dyn ConfigurationSession>> {
@@ -1958,8 +1958,8 @@ struct FailingBuilderStore(Arc<BuilderOpenGate>);
 
 #[async_trait]
 impl ConfigurationStore for FailingBuilderStore {
-    fn guarantees(&self) -> ConfigurationStoreGuarantees {
-        ConfigurationStoreGuarantees::MEMORY
+    fn capabilities(&self) -> drasi_contracts::InstanceClaims {
+        drasi_contracts::InstanceClaims::new()
     }
 
     async fn open(&self, _instance_id: &str) -> Result<Arc<dyn ConfigurationSession>> {

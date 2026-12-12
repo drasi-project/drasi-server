@@ -3,10 +3,9 @@
 
 //! Checking each instance's definition against the registered plugins.
 
-use std::collections::BTreeSet;
-
 use drasi_lib::definition::{
-    check_plugin_rules, compile, CompileContext, DefinitionError, RoleSection,
+    check_configuration, compile, CheckContext, CompileContext, DefinitionError, HostFacts,
+    RoleSection,
 };
 
 use super::{DrasiLibInstanceConfig, DrasiServerConfig};
@@ -83,17 +82,21 @@ fn check(
             .instance_id
             .clone()
             .unwrap_or_else(|| "drasi-lib".into());
-        let applications = BTreeSet::new();
-        let mut context = CompileContext::new(&factories, &id)
+        let mut host = HostFacts::new();
+        if instance.configuration_store.is_some() {
+            host = host
+                .with_configuration_store(drasi_lib::management::persistent_configuration_claims());
+        }
+        if let Some(directory) = &instance.temporary_directory {
+            host = host.with_temporary_directory(directory);
+        }
+        let context = CompileContext::new(&factories, &id)
             .with_provider_registry(&providers)
             .with_parameters(&instance.parameters)
-            .with_application_components(&applications);
-        if let Some(directory) = &instance.temporary_directory {
-            context = context.with_temporary_directory(directory);
-        }
+            .with_host_facts(&host);
         let desired =
             compile(definition, &context).map_err(|error| anyhow::anyhow!(describe(&error)))?;
-        check_plugin_rules(&factories, &desired)
+        check_configuration(&desired, &CheckContext::new(&factories, &providers, &host))
             .map_err(|error| anyhow::anyhow!(describe(&error)))?;
         Ok(())
     })();

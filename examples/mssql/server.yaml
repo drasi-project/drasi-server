@@ -56,7 +56,6 @@ instances:
           inputs: [all]
           bootstrap: none
           delivery:
-            failureScope: processRestart
             maxStreams: 2
             receiptsPerStream: 64
           config:
