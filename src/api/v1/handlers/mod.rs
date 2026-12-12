@@ -24,11 +24,13 @@
 mod component_handlers;
 mod definition_handlers;
 mod entry_handlers;
+mod live_view_handlers;
 mod source_push;
 
 pub use component_handlers::*;
 pub use definition_handlers::*;
 pub use entry_handlers::*;
+pub use live_view_handlers::*;
 pub use source_push::*;
 
 use axum::{

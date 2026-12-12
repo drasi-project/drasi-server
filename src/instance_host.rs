@@ -8,6 +8,8 @@
 //! resolver, the parameter values, the temporary directory and, when
 //! configured, the durable configuration store. Everything else is in the
 //! definition, which DrasiLib compiles and stores; the Server keeps no copy.
+//! The Server's own secret store, which holds the live-view token of this
+//! run, is supplied to every instance's resolver (`crate::live_view`).
 
 use std::sync::Arc;
 
@@ -34,11 +36,33 @@ pub fn middleware_registry() -> Arc<drasi_core::middleware::MiddlewareTypeRegist
 pub struct InstanceHost {
     plugins: Arc<RwLock<PluginRegistry>>,
     stores: ConfigurationStores,
+    /// The token of the live-view reactions, new at every start.
+    live_view_token: Arc<str>,
 }
 
 impl InstanceHost {
     pub fn new(plugins: Arc<RwLock<PluginRegistry>>, stores: ConfigurationStores) -> Self {
-        Self { plugins, stores }
+        Self::with_live_view_token(plugins, stores, crate::live_view::new_token())
+    }
+
+    /// A host whose live-view reactions require `token`, which the program
+    /// already gave the instances it built.
+    pub fn with_live_view_token(
+        plugins: Arc<RwLock<PluginRegistry>>,
+        stores: ConfigurationStores,
+        live_view_token: Arc<str>,
+    ) -> Self {
+        Self {
+            plugins,
+            stores,
+            live_view_token,
+        }
+    }
+
+    /// The token the live-view reactions of this run require; the Server's
+    /// relay presents it.
+    pub fn live_view_token(&self) -> Arc<str> {
+        self.live_view_token.clone()
     }
 
     pub fn plugins(&self) -> &Arc<RwLock<PluginRegistry>> {
@@ -55,14 +79,18 @@ impl InstanceHost {
             (
                 plugins.factory_registry()?,
                 plugins.provider_registry()?.definition_registry()?,
-                HostManagementResources::new(&plugins, middleware_registry())?,
+                crate::live_view::with_live_view_secrets(
+                    HostManagementResources::new(&plugins, middleware_registry())?,
+                    &self.live_view_token,
+                )?,
             )
         };
         let mut builder = DrasiLib::builder()
             .with_component_factories(factories)
             .with_provider_registry(providers)
             .with_management_resources(Arc::new(resources))
-            .with_parameters(config.parameters.clone());
+            .with_parameters(config.parameters.clone())
+            .with_host_owner(crate::live_view::LIVE_VIEW_OWNER);
         if let Some(directory) = &config.temporary_directory {
             builder = builder.with_temporary_directory(directory);
         }

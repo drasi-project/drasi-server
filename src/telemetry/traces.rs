@@ -1404,7 +1404,7 @@ mod tests {
         let subscriber = tracing_subscriber::registry()
             .with(tracing_opentelemetry::layer().with_tracer(collection.tracer.clone()));
         let span = tracing::subscriber::with_default(subscriber, || {
-            tracing::info_span!(target: "drasi::telemetry", "sink.handle_batch",
+            tracing::info_span!(target: "drasi::telemetry", "reaction.handle_batch",
                 links_truncated = selected.links_truncated)
         });
         collection.context_adapter.prepare_operation(

@@ -91,6 +91,8 @@ use crate::config::{DrasiLibInstanceConfig, DrasiServerConfig};
         super::handlers::stream_reaction_events,
         super::handlers::get_reaction_logs,
         super::handlers::stream_reaction_logs,
+        super::handlers::stream_live_view,
+        super::handlers::get_live_view_snapshot,
         super::handlers::list_bootstrap_providers,
         super::handlers::create_bootstrap_provider,
         super::handlers::get_bootstrap_provider,
@@ -129,7 +131,6 @@ use crate::config::{DrasiLibInstanceConfig, DrasiServerConfig};
             super::handlers::ApplyModeParam,
             super::handlers::ComponentChange,
             super::handlers::ComponentRuntimeStatus,
-            super::handlers::DataDecision,
             crate::api::shared::IssueDto,
             ApiVersionsResponse,
             ErrorResponse,
@@ -180,13 +181,14 @@ use crate::config::{DrasiLibInstanceConfig, DrasiServerConfig};
         (name = "Reactions", description = "Reactions: their definition entries, status, lifecycle and observability"),
         (name = "Bootstrap providers", description = "Bootstrap providers: their definition entries and status"),
         (name = "Services", description = "Services: their definition entries and status"),
+        (name = "Live views", description = "Live views of components, relayed from the Server's own SSE reaction"),
         (name = "Plugins", description = "Plugin management — load, install, and inspect plugins"),
         (name = "Telemetry", description = "Read-only telemetry inspection; routes exist only when telemetry.inspection.enabled is true"),
     ),
     info(
         title = "Drasi Server API",
         version = "1.0.0",
-        description = "Drasi Server REST API v1.\n\nDrasi Server hosts DrasiLib instances. Each instance is described by one graph definition: its sources, bootstrap providers, transformers (queries included), reactions, services, stores and settings.\n\n## One component at a time\n\nEach component type has a collection: `sources`, `queries` (the query transformers), `transformers`, `reactions`, `bootstrap-providers` and `services`. `GET` lists or reads components, `POST` creates one, `PUT` replaces one, `PATCH` updates one with a JSON merge patch and `DELETE` removes one. A component's body is its definition entry with its `name`: the keys it has under its section of a definition. Every edit is a configuration change: it takes `requestId` and `expectedRevision`, and returns the new revision and the change. A removal of a component with durable data takes `data=keep` or `data=erase`.\n\n## The whole definition\n\n- `GET /api/v1/instances/{instanceId}/definition` exports the instance's current definition.\n- `PUT /api/v1/instances/{instanceId}/definition` applies a definition as the whole desired state (`mode=replace`) or merges it (`mode=merge`).\n- `POST /api/v1/instances/{instanceId}/definition/preview` shows the change an apply would make.\n- `GET /api/v1/instances/{instanceId}/changes?after=N` reads the recorded configuration changes.\n\nA refused definition or component returns `issues`, each problem at its location in the definition.",
+        description = "Drasi Server REST API v1.\n\nDrasi Server hosts DrasiLib instances. Each instance is described by one graph definition: its sources, bootstrap providers, transformers (queries included), reactions, services, stores and settings.\n\n## One component at a time\n\nEach component type has a collection: `sources`, `queries` (the query transformers), `transformers`, `reactions`, `bootstrap-providers` and `services`. `GET` lists or reads components, `POST` creates one, `PUT` replaces one, `PATCH` updates one with a JSON merge patch and `DELETE` removes one. A component's body is its definition entry with its `name`: the keys it has under its section of a definition. Every edit is a configuration change: it takes `requestId` and `expectedRevision`, and returns the new revision and the change. A removal deletes the component with everything it holds.\n\n## The whole definition\n\n- `GET /api/v1/instances/{instanceId}/definition` exports the instance's current definition.\n- `PUT /api/v1/instances/{instanceId}/definition` applies a definition as the whole desired state (`mode=replace`) or merges it (`mode=merge`).\n- `POST /api/v1/instances/{instanceId}/definition/preview` shows the change an apply would make.\n- `GET /api/v1/instances/{instanceId}/changes?after=N` reads the recorded configuration changes.\n\nA refused definition or component returns `issues`, each problem at its location in the definition.",
         contact(
             name = "Drasi Project",
             url = "https://github.com/drasi-project/drasi-server"

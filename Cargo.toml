@@ -128,6 +128,7 @@ drasi-transformer-query = { path = "../drasi-core/components/transformers/query"
 drasi-source-mock = { path = "../drasi-core/components/sources/mock" }
 drasi-source-http = { path = "../drasi-core/components/sources/http" }
 drasi-reaction-log = { path = "../drasi-core/components/reactions/log" }
+drasi-reaction-sse = { path = "../drasi-core/components/reactions/sse" }
 libloading = "=0.8.9"
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "testing"] }
 # Testing utilities

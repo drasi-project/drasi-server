@@ -4,6 +4,7 @@ import {
   InstanceListItem, LogMessage,
 } from './models/common';
 import { ConnectionRegistry } from './sdk/config';
+import { liveViewEndpoint, type LiveViewEndpoint } from './live-view';
 
 const CONTENT_TYPE = 'Content-Type';
 const ACCEPT = 'Accept';
@@ -209,19 +210,9 @@ export class DrasiClient {
     }
   }
 
-  /** The defaults the `config` schema of `kind` publishes, by setting. */
-  async getKindDefaults(kind: string): Promise<Record<string, unknown>> {
-    const res = await this.get<{ versions?: { schema?: { properties?: Record<string, { default?: unknown }> } }[] }>(
-      `${this.apiBase}/plugins/kinds/${kind}/schema`,
-    );
-    if (res.status !== 200) {
-      throw failure(res);
-    }
-    const properties = res.data?.versions?.[0]?.schema?.properties ?? {};
-    return Object.fromEntries(
-      Object.entries(properties).filter(([, property]) => property && 'default' in property)
-        .map(([setting, property]) => [setting, property.default]),
-    );
+  /** The live view of `query` in instance `instanceId`, relayed by the Server. */
+  liveViewEndpoint(instanceId: string, query: string): LiveViewEndpoint {
+    return liveViewEndpoint(this.baseUrl, this.apiBase, instanceId, query);
   }
 
   /** The Server's base URL. */

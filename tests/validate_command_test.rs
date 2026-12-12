@@ -56,7 +56,15 @@ instances:
 fn a_configuration_with_a_definition_is_valid() {
     let directory = TempDir::new().unwrap();
     let config = write(&directory, "config.yaml", MOCK_INSTANCE);
-    let (success, output) = run(&["--config", &config]);
+    // Without a plugins directory the check is of structure only, whatever
+    // lies next to the test binary.
+    let plugins = directory.path().join("no-plugins");
+    let (success, output) = run(&[
+        "--config",
+        &config,
+        "--plugins-dir",
+        plugins.to_str().unwrap(),
+    ]);
     assert!(success, "{output}");
     assert!(
         output.contains("instance 'test-server' (1 component(s), structure only)"),

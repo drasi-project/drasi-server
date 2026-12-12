@@ -6,6 +6,7 @@ import {
   type KindInfo,
   type Section,
 } from "@/api/definition";
+import { literalSchema } from "@/utils/definitionSchema";
 
 export interface KindOption {
   kind: string;
@@ -22,7 +23,7 @@ export interface DefinitionSchema {
   error: string | null;
   /** The kinds a component of `section` can have. */
   kindsFor: (section: Section) => KindOption[];
-  /** The `config` schema of `kind`. */
+  /** The schema of the literal values of `kind`'s `config` (`literalSchema`). */
   configSchema: (kind: string) => Record<string, unknown> | undefined;
 }
 
@@ -90,8 +91,12 @@ export function useDefinitionSchema(instanceId?: string): DefinitionSchema {
       }));
   }, [kinds, schema]);
 
+  // The form edits literal values; a reference is written in Entry YAML.
   const configSchema = useCallback(
-    (kind: string) => kindConfigSchemas(schema).get(kind),
+    (kind: string) => {
+      const config = kindConfigSchemas(schema).get(kind);
+      return config ? literalSchema(config) : undefined;
+    },
     [schema],
   );
 

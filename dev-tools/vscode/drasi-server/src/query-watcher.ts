@@ -2,16 +2,15 @@ import * as vscode from 'vscode';
 import { DrasiClient } from './drasi-client';
 import { queryResultsView } from './webview/query-results-view';
 import { processSseBuffer, sseData } from './query-sse';
-import {
-  SSE_REACTION_KIND, applyChange, frameChanges, liveViewEndpoint, readSnapshot, readsQuery,
-  type LiveRow, type LiveViewEndpoint,
-} from './live-view';
+import { applyChange, frameChanges, readSnapshot, type LiveRow, type LiveViewEndpoint } from './live-view';
 
 /**
- * Shows a query's rows as an SSE reaction that reads it streams them: the
- * reaction's snapshot, then its event stream. The Server serves no query
- * results itself, so a query without such a reaction is offered one, added
- * to the instance's definition like any other reaction.
+ * Shows a query's rows through the Server's live view: the Server's own SSE
+ * reaction reads the query while the view is open, and the Server relays its
+ * snapshot and event stream. The reaction is the Server's, never part of the
+ * instance's definition. A view of another query opening or closing
+ * recreates it: the stream ends, and the watcher reconnects and reloads the
+ * snapshot.
  */
 export class QueryWatcher {
   private log: vscode.OutputChannel;
@@ -33,7 +32,7 @@ export class QueryWatcher {
   async start() {
     let endpoint: LiveViewEndpoint | undefined;
     try {
-      endpoint = await this.chooseEndpoint();
+      endpoint = this.drasiClient.liveViewEndpoint(await this.drasiClient.getCurrentInstanceId(), this.queryId);
     } catch (error) {
       vscode.window.showErrorMessage(`Cannot watch ${this.queryId}: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -49,63 +48,6 @@ export class QueryWatcher {
       this.post({ kind: 'status', status: 'Reconnecting' });
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
-  }
-
-  /** The SSE reaction to read: the only one that reads the query, the one picked, or a new one. */
-  private async chooseEndpoint(): Promise<LiveViewEndpoint | undefined> {
-    const reactions = (await this.drasiClient.listReactions()).filter((reaction) => readsQuery(reaction.entry, this.queryId));
-    let name: string | undefined;
-    let entry: Record<string, unknown> | undefined;
-    if (reactions.length === 0) {
-      const added = await this.addReaction();
-      if (!added) {return undefined;}
-      [name, entry] = added;
-    } else if (reactions.length === 1) {
-      [name, entry] = [reactions[0].id, reactions[0].entry];
-    } else {
-      const picked = await vscode.window.showQuickPick(reactions.map((reaction) => reaction.id), {
-        placeHolder: `Select the SSE reaction to watch ${this.queryId} through`,
-      });
-      const reaction = reactions.find((candidate) => candidate.id === picked);
-      if (!reaction) {return undefined;}
-      [name, entry] = [reaction.id, reaction.entry];
-    }
-    const defaults = await this.drasiClient.getKindDefaults(SSE_REACTION_KIND);
-    const endpoint = liveViewEndpoint(entry, this.queryId, this.drasiClient.serverUrl, (setting) => defaults[setting]);
-    if (typeof endpoint === 'string') {
-      throw new Error(`the reaction ${name} cannot be read here: ${endpoint}`);
-    }
-    return endpoint;
-  }
-
-  /** Proposes an SSE reaction that reads the query and adds it once the user accepts. */
-  private async addReaction(): Promise<[string, Record<string, unknown>] | undefined> {
-    const choice = await vscode.window.showInformationMessage(
-      `${this.queryId} has no SSE reaction. Query results are read through a reaction: add one to the instance's definition?`,
-      'Add SSE reaction',
-    );
-    if (choice !== 'Add SSE reaction') {return undefined;}
-    const name = await vscode.window.showInputBox({
-      prompt: 'Name of the new SSE reaction',
-      value: `${this.queryId}-live-view`,
-      validateInput: (value) => (value.trim() ? undefined : 'A name is required'),
-    });
-    if (!name) {return undefined;}
-    const port = await vscode.window.showInputBox({
-      prompt: `Port the reaction listens on (on loopback, 127.0.0.1)`,
-      validateInput: (value) => (/^\d+$/.test(value) && Number(value) > 0 && Number(value) < 65536 ? undefined : 'A port from 1 to 65535'),
-    });
-    if (!port) {return undefined;}
-    const entry = {
-      kind: SSE_REACTION_KIND,
-      description: `Live view of ${this.queryId}`,
-      inputs: [this.queryId],
-      config: { host: '127.0.0.1', port: Number(port) },
-    };
-    const instanceId = await this.drasiClient.getCurrentInstanceId();
-    await this.drasiClient.applyEntry(instanceId, 'reactions', name.trim(), entry);
-    vscode.commands.executeCommand('drasi.refresh');
-    return [name.trim(), entry];
   }
 
   private post(message: unknown) {
@@ -154,7 +96,7 @@ export class QueryWatcher {
         signal: controller.signal,
       });
       if (!response.ok || !response.body) {
-        throw new Error(`the reaction answered ${response.status} ${response.statusText} for ${endpoint.events}`);
+        throw new Error(`the Server answered ${response.status} ${response.statusText} for ${endpoint.events}`);
       }
       this.post({ kind: 'status', status: 'Loading snapshot' });
       reader = response.body.getReader();
@@ -203,14 +145,14 @@ export class QueryWatcher {
         continue;
       }
       if (!response.ok) {
-        throw new Error(`the reaction answered ${response.status} for its snapshot of ${endpoint.alias}`);
+        throw new Error(`the Server answered ${response.status} for the snapshot of ${endpoint.alias}`);
       }
       return readSnapshot(await response.json());
     }
     return undefined;
   }
 
-  /** Reports a failure; only an unreachable reaction (a network error) is retried. */
+  /** Reports a failure; only an unreachable Server (a network error) is retried. */
   private fail(error: unknown, controller: AbortController) {
     if (controller.signal.aborted || this.stopped) {return;}
     if (!(error instanceof TypeError)) {this.ended = true;}

@@ -52,7 +52,7 @@ While changes flow through the pipeline, you can examine:
 
 | Telemetry | What you see | Where |
 |---|---|---|
-| Traces | One trace per change and query: `source.publish` → `query.process` → `sink.handle` | Jaeger and Grafana, or any OTLP/HTTP trace receiver |
+| Traces | One trace per change and query: `source.publish` → `query.process` → `reaction.handle` | Jaeger and Grafana, or any OTLP/HTTP trace receiver |
 | Pipeline metrics | `drasi_*` families: events dispatched and processed, results emitted, query engine duration, queue depth | Prometheus and Grafana, or any OTLP/HTTP metrics receiver |
 | Process metrics | `process_*` families: CPU, memory, threads, file descriptors, start time | Same as pipeline metrics |
 | Inspection API | The active telemetry settings, without endpoints or credentials | `GET /api/v1/telemetry` on Server's management port |
@@ -254,7 +254,7 @@ query, and the per-query panels show one line for each query.
 | Source events dispatched | Events per second that the source handed to the pipeline: one per change and query, so with two queries about twice the input rate | `drasi_source_events_dispatched` |
 | Query events processed | Changes per second that each query finished processing | `drasi_query_events_processed` |
 | Query results emitted | Changes per second to each query's result, by `change_kind`: `add` (a new row), `update` (a changed row) or `delete` (a removed row) | `drasi_query_results_emitted` |
-| Reaction results and deliveries | Results per second delivered to the reaction, from both queries | `drasi_component_inputs_processed` for the pipeline's reaction (`component_kind="sink"`, Core's label for it; `completion="handled"`), and `drasi_reaction_results_processed` |
+| Reaction results and deliveries | Results per second delivered to the reaction, from both queries | `drasi_component_inputs_processed` for the pipeline's reaction (`component_kind="reaction"`, `completion="handled"`), and `drasi_reaction_results_processed` |
 | Query engine duration | How long the query engine took to evaluate one change, as p50 and p95 for each query | `drasi_query_engine_duration` histogram, in seconds |
 | Queue depth: pending | Changes waiting in each queue right now | `drasi_queue_depth` |
 | Queue depth: peak | The most changes each queue has held since it was created | `drasi_queue_depth_max` |
@@ -320,7 +320,7 @@ Things that look odd but are expected:
 
 - `drasi_reaction_results_processed` stays 0: the log reaction does not report
   its work through Core's reaction worker. The pipeline's deliveries to the
-  reaction (`sink.handle`) move instead.
+  reaction (`reaction.handle`) move instead.
 - Drasi counter panels show an info icon, "metric might not be a counter":
   Prometheus 3 expects counter names to end in `_total`. The rates are correct.
 - Grafana's bundled Jaeger data source opens traces by ID, but it cannot search
@@ -338,8 +338,8 @@ two queries every change appears twice. A trace contains:
 - `source.publish`: the source hands the change to that query.
 - `query.process`: the query processes the change. With the `debug` profile,
   child spans show its phases, such as `query.evaluate` and `query.commit`.
-- `sink.handle`, twice, when the change altered the query's result: once for the
-  query's output sink and once for the log reaction. When the result did not
+- `reaction.handle`, twice, when the change altered the query's result: once for the
+  query's results outlet and once for the log reaction. When the result did not
   change, for example a `high-readings` update that stays below 30, the trace
   ends at `query.process`.
 
@@ -912,7 +912,7 @@ curl --noproxy '*' -s http://127.0.0.1:8889/metrics | grep '^process_cpu_seconds
   (`service.name=drasi-server-observability`, `service.version`,
   `process.pid`, `service.instance.id`), then the `drasi.server.process`,
   `drasi.core` and `drasi.progress` scopes. Traces log the `drasi.core` scope
-  with `source.publish`, `query.process` and `sink.handle` spans.
+  with `source.publish`, `query.process` and `reaction.handle` spans.
 - **In your own tool:** point a Prometheus-compatible scraper at
   `http://127.0.0.1:8889/metrics`, or set the two endpoint variables to your
   tool's OTLP/HTTP protobuf URLs to export to it directly.

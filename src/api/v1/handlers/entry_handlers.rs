@@ -20,7 +20,7 @@ use axum::{
     http::StatusCode,
     response::Json,
 };
-use drasi_contracts::configuration_change::{ConfigurationChange, DataTarget, Directive};
+use drasi_contracts::configuration_change::{ConfigurationChange, Directive};
 use drasi_lib::definition::{
     ComponentEntry, DefinitionError, ExportOptions, GraphDefinition, GraphDefinitionExt,
     RoleSection,
@@ -105,16 +105,6 @@ fn section_noun(section: RoleSection) -> &'static str {
     }
 }
 
-/// What to do with the durable data of a component a request removes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum DataDecision {
-    /// Leave the data where it is (`keepData`).
-    Keep,
-    /// Erase the data (`eraseData`).
-    Erase,
-}
-
 /// The options of a component read.
 #[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -133,10 +123,6 @@ pub struct ComponentWriteQuery {
     pub request_id: Option<String>,
     /// Refuse the request unless the configuration is at this revision.
     pub expected_revision: Option<u64>,
-    /// `keep` or `erase`: the durable data of a component the request
-    /// removes. Required to remove a component that holds durable data, and
-    /// to change a component's `kind`, which replaces it.
-    pub data: Option<DataDecision>,
     /// Authorise retiring the recovery state of what the request removes or
     /// replaces (`retire`). Required to remove a component whose recovery
     /// state is kept in a durable store.
@@ -144,20 +130,17 @@ pub struct ComponentWriteQuery {
 }
 
 impl ComponentWriteQuery {
-    fn options(&self, mode: ApplyMode, name: &str, expected_revision: Option<u64>) -> ApplyOptions {
-        let target = || vec![DataTarget::Component(name.to_string())];
+    fn options(&self, mode: ApplyMode, expected_revision: Option<u64>) -> ApplyOptions {
         ApplyOptions {
             mode,
             request_id: self.request_id.clone(),
             expected_revision,
-            directives: match self.data {
-                Some(DataDecision::Keep) => vec![Directive::KeepData(target())],
-                Some(DataDecision::Erase) => vec![Directive::EraseData(target())],
-                None => Vec::new(),
-            }
-            .into_iter()
-            .chain(self.retire.unwrap_or(false).then_some(Directive::Retire))
-            .collect(),
+            directives: self
+                .retire
+                .unwrap_or(false)
+                .then_some(Directive::Retire)
+                .into_iter()
+                .collect(),
         }
     }
 }
@@ -201,6 +184,11 @@ pub struct ComponentRuntimeStatus {
     /// The last error, for a component in error.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
+    /// The host that owns the component, for a component a host added and
+    /// the definition does not hold: `drasi-server` for the Server's
+    /// live-view reaction.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
 }
 
 /// The resource of one component: its entry, with its name.
@@ -436,7 +424,7 @@ async fn merge_entry(
     let outcome = core
         .apply_definition(
             &definition,
-            query.options(ApplyMode::Merge, name, query.expected_revision),
+            query.options(ApplyMode::Merge, query.expected_revision),
         )
         .await?;
     Ok(outcome.change)
@@ -694,22 +682,12 @@ pub(crate) async fn remove(
     let applied = core
         .apply_definition(
             &definition,
-            query.options(ApplyMode::Replace, &name, Some(revision)),
+            query.options(ApplyMode::Replace, Some(revision)),
         )
         .await
         .map_err(|error| {
             let mut response = ErrorResponse::from(error);
-            if response
-                .issues
-                .iter()
-                .any(|issue| issue.message.contains("holds durable data"))
-            {
-                response.message = format!(
-                    "Removing {} '{name}' needs a decision about its durable data: repeat the request with `?data=keep` or `?data=erase`. {}",
-                    collection.noun(),
-                    response.message
-                );
-            } else if response.code == error_codes::CONFIGURATION_TRANSITION_REQUIRED {
+            if response.code == error_codes::CONFIGURATION_TRANSITION_REQUIRED {
                 response.message = if query.retire.unwrap_or(false) {
                     format!(
                         "Removing {} '{name}' changes the recovery domain of its durable store, which DrasiLib retires only as a whole: the request must remove the store and every component that uses it, from a stopped instance with a durable configuration store. {}",
@@ -759,6 +737,7 @@ pub(crate) async fn status(
             role: None,
             status: None,
             error_message: None,
+            owner: None,
         });
     if status.error_message.is_none() && matches!(status.status, Some(ComponentStatus::Error)) {
         if let Ok(component) = drasi_lib::ComponentName::try_new(name.as_str()) {
@@ -790,21 +769,23 @@ pub(crate) async fn runtime_status(
     core: &DrasiLib,
 ) -> Result<Vec<ComponentRuntimeStatus>, ErrorResponse> {
     let snapshot = core.graph().await?;
+    let configuration = core.desired_configuration()?.desired.configuration;
     let mut statuses: Vec<_> = snapshot
         .nodes
         .iter()
         .filter_map(|node| {
             let name = node.name.as_ref()?;
             let id = match &node.id {
-                drasi_lib::graph::GraphEntityId::Component(id) => Some(id.to_string()),
+                drasi_lib::graph::GraphEntityId::Component(id) => Some(id),
                 _ => None,
             };
             Some(ComponentRuntimeStatus {
                 name: name.to_string(),
-                id,
+                id: id.map(ToString::to_string),
                 role: node.kind.map(|kind| kind.as_str().to_string()),
                 status: Some(node.status),
                 error_message: None,
+                owner: id.and_then(|id| configuration.owner(id)).map(str::to_owned),
             })
         })
         .collect();
@@ -909,7 +890,7 @@ macro_rules! component_collection {
             get(&registry, &host, path, $collection, read).await
         }
 
-        #[doc = concat!("Replace a ", $noun, "\n\nThe body is the ", $noun, "'s whole definition entry (its `name` is optional and must match the path): a field it omits takes its default. A ", $noun, " that does not exist is created. Changing `kind` replaces the component and needs `data`.")]
+        #[doc = concat!("Replace a ", $noun, "\n\nThe body is the ", $noun, "'s whole definition entry (its `name` is optional and must match the path): a field it omits takes its default. A ", $noun, " that does not exist is created. Changing `kind` replaces the component, erasing everything the old one held.")]
         #[utoipa::path(
             put,
             path = $item_path,
@@ -963,7 +944,7 @@ macro_rules! component_collection {
             replace(context, path, $collection, query, body, true).await
         }
 
-        #[doc = concat!("Remove a ", $noun, "\n\nApplies the instance's definition without the ", $noun, ". A ", $noun, " that holds durable data needs `data=keep` or `data=erase`, and one whose recovery state is durable needs `retire=true`; without them the request is refused and says what is missing (`issues` lists what holds data). A ", $noun, " other components read is refused, each reader listed.")]
+        #[doc = concat!("Remove a ", $noun, "\n\nApplies the instance's definition without the ", $noun, ", erasing everything it holds. A ", $noun, " whose recovery state is durable needs `retire=true`; without it the request is refused and says what is missing. A ", $noun, " other components read is refused, each reader listed.")]
         #[utoipa::path(
             delete,
             path = $item_path,

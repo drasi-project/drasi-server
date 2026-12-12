@@ -19,6 +19,7 @@ pub mod config;
 pub mod dynamic_loading;
 pub mod instance_host;
 pub mod instance_registry;
+pub mod live_view;
 pub mod managed_configuration;
 pub mod persistence;
 pub mod plugin_install;

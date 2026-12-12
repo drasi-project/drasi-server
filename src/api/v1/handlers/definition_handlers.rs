@@ -9,7 +9,7 @@ use axum::{
     http::{header, HeaderMap},
     response::{IntoResponse, Json, Response},
 };
-use drasi_contracts::configuration_change::{ConfigurationChange, DataTarget, Directive};
+use drasi_contracts::configuration_change::{ConfigurationChange, Directive};
 use drasi_lib::definition::{ExportOptions, GraphDefinition, GraphDefinitionExt};
 use drasi_lib::management::{ApplyMode, ApplyOptions};
 use serde::Deserialize;
@@ -45,34 +45,17 @@ pub struct ApplyQuery {
     pub request_id: Option<String>,
     /// Refuse the request unless the configuration is at this revision.
     pub expected_revision: Option<u64>,
-    /// Comma-separated names of removed components whose durable data is
-    /// erased (`eraseData`).
-    pub erase_data: Option<String>,
-    /// Comma-separated names of removed components whose durable data is
-    /// kept (`keepData`).
-    pub keep_data: Option<String>,
     /// Authorise retiring the recovery state the request removes (`retire`).
     pub retire: Option<bool>,
 }
 
-fn data_targets(names: &Option<String>) -> Option<Vec<DataTarget>> {
-    let targets: Vec<_> = names
-        .iter()
-        .flat_map(|names| names.split(','))
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .map(|name| DataTarget::Component(name.to_string()))
-        .collect();
-    (!targets.is_empty()).then_some(targets)
-}
-
 impl ApplyQuery {
     fn options(self) -> ApplyOptions {
-        let directives = data_targets(&self.erase_data)
-            .map(Directive::EraseData)
+        let directives = self
+            .retire
+            .unwrap_or(false)
+            .then_some(Directive::Retire)
             .into_iter()
-            .chain(data_targets(&self.keep_data).map(Directive::KeepData))
-            .chain(self.retire.unwrap_or(false).then_some(Directive::Retire))
             .collect();
         ApplyOptions {
             mode: match self.mode.unwrap_or_default() {

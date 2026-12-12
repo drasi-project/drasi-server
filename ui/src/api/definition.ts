@@ -166,14 +166,14 @@ export interface AppliedChange {
 
 /**
  * Applies `definition`, refused unless the instance is still at
- * `expectedRevision`. `keepData` and `eraseData` name removed components
- * (comma-separated) whose durable data is kept or erased; `retire`
- * authorises retiring the recovery state the change removes.
+ * `expectedRevision`. A component the definition omits is deleted with
+ * everything it holds; `retire` authorises retiring the recovery state the
+ * change removes.
  */
 export function applyDefinition(
   instanceId: string,
   definition: string,
-  options: { mode: ApplyMode; expectedRevision?: number; keepData?: string; eraseData?: string; retire?: boolean },
+  options: { mode: ApplyMode; expectedRevision?: number; retire?: boolean },
 ): Promise<AppliedChange> {
   return call(http.put(instancePath(instanceId, "definition"), definition, {
     params: options,
@@ -217,19 +217,17 @@ export function replaceComponent(
   section: Section,
   name: string,
   entry: ComponentEntry,
-  options: { expectedRevision?: number; data?: DataDecision } = {},
+  options: { expectedRevision?: number } = {},
 ): Promise<ComponentChange> {
   return call(http.put(instancePath(instanceId, COLLECTION[section], name), entry, { params: options }));
 }
 
-export type DataDecision = "keep" | "erase";
-
-/** Removes a component; `data` decides what happens to durable data it holds. */
+/** Removes a component, erasing everything it holds. */
 export function removeComponent(
   instanceId: string,
   section: Section,
   name: string,
-  options: { data?: DataDecision; retire?: boolean } = {},
+  options: { retire?: boolean } = {},
 ): Promise<ComponentChange> {
   return call(http.delete(instancePath(instanceId, COLLECTION[section], name), { params: options }));
 }
@@ -257,20 +255,6 @@ export interface KindInfo {
   section: string;
   displayName?: string;
   description?: string;
-}
-
-/** The defaults the `config` schema of `kind` publishes, by setting. */
-export async function kindDefaults(kind: string): Promise<Record<string, unknown>> {
-  try {
-    const response = await http.get(`/plugins/kinds/${kind}/schema`);
-    const properties = (response.data?.versions?.[0]?.schema?.properties ?? {}) as Record<string, { default?: unknown }>;
-    return Object.fromEntries(
-      Object.entries(properties).filter(([, property]) => property && "default" in property)
-        .map(([setting, property]) => [setting, property.default]),
-    );
-  } catch (error) {
-    throw toApiError(error);
-  }
 }
 
 /** Every registered kind; `GET /plugins/kinds` groups them by section. */

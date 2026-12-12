@@ -51,7 +51,7 @@ transformers:
 pub(super) struct Running {
     pub(super) base: String,
     client: reqwest::Client,
-    instances: crate::instance_registry::InstanceRegistry,
+    pub(super) instances: crate::instance_registry::InstanceRegistry,
     cleanup: super::ServerCleanupHandle,
     run: tokio::task::JoinHandle<Result<()>>,
 }

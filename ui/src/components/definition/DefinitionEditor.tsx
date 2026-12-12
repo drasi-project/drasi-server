@@ -41,8 +41,6 @@ export default function DefinitionEditor({ instanceId, schema, names, initialTex
   const [preview, setPreview] = useState<{ text: string; mode: ApplyMode; change: ConfigurationChange } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ message: string; issues: Issue[]; decisions: boolean } | null>(null);
-  const [keepData, setKeepData] = useState("");
-  const [eraseData, setEraseData] = useState("");
   const [retire, setRetire] = useState(false);
   const editor = useRef<{ editor: Editor; monaco: Monaco } | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -91,7 +89,7 @@ export default function DefinitionEditor({ instanceId, schema, names, initialTex
     setFailure({
       message: apiError.message,
       issues: apiError.issues,
-      decisions: /durable data|retire/.test(apiError.message),
+      decisions: /retire/.test(apiError.message),
     });
   };
 
@@ -119,8 +117,6 @@ export default function DefinitionEditor({ instanceId, schema, names, initialTex
       const result = await applyDefinition(instanceId, text, {
         mode,
         expectedRevision: current.fromRevision,
-        keepData: keepData.trim() || undefined,
-        eraseData: eraseData.trim() || undefined,
         retire: retire || undefined,
       });
       onApplied(`Applied the definition (${mode}): revision ${result.change.revision}${result.writeBackError ? `; the Server configuration file was not written: ${result.writeBackError}` : ""}`);
@@ -260,11 +256,9 @@ export default function DefinitionEditor({ instanceId, schema, names, initialTex
             </div>
           )}
 
-          {(failure?.decisions || keepData || eraseData || retire) && (
+          {(failure?.decisions || retire) && (
             <div className="space-y-2">
-              <div className="text-[10px] font-semibold text-drasi-text-secondary uppercase tracking-wider">Removed components' data</div>
-              <input className="field-input !py-1 text-xs" placeholder="Keep the data of (names, comma-separated)" value={keepData} onChange={(event) => setKeepData(event.target.value)} />
-              <input className="field-input !py-1 text-xs" placeholder="Erase the data of (names, comma-separated)" value={eraseData} onChange={(event) => setEraseData(event.target.value)} />
+              <div className="text-[10px] font-semibold text-drasi-text-secondary uppercase tracking-wider">Recovery state</div>
               <label className="flex items-center gap-2 text-xs text-drasi-text-primary">
                 <input type="checkbox" checked={retire} onChange={(event) => setRetire(event.target.checked)} />
                 Retire the recovery state this change removes

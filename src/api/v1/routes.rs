@@ -52,6 +52,9 @@ pub fn build_v1_router(
         .layer(Extension(registry.clone()))
         .layer(Extension(read_only))
         .layer(Extension(config_persistence))
+        .layer(Extension(crate::live_view::LiveViews::new(
+            host.live_view_token(),
+        )))
         .layer(Extension(host))
         .layer(Extension(handlers::ApiPrefix(
             ApiVersion::V1.path_prefix().to_string(),
@@ -102,6 +105,11 @@ fn build_dynamic_instance_router() -> Router {
         .route("/changes", get(handlers::list_configuration_changes))
         .route("/clone", post(handlers::clone_instance))
         .route("/events", get(handlers::stream_all_component_events))
+        .route("/live/:name/events", get(handlers::stream_live_view))
+        .route(
+            "/live/:name/snapshot",
+            get(handlers::get_live_view_snapshot),
+        )
         // Sources
         .route(
             "/sources",

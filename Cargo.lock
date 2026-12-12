@@ -1546,6 +1546,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-reaction-common"
+version = "0.11.3"
+dependencies = [
+ "drasi-contracts",
+ "serde",
+]
+
+[[package]]
 name = "drasi-reaction-log"
 version = "0.11.3"
 dependencies = [
@@ -1557,6 +1565,27 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "drasi-reaction-sse"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "async-trait",
+ "axum 0.8.9",
+ "chrono",
+ "drasi-network-common",
+ "drasi-plugin-sdk",
+ "drasi-reaction-common",
+ "drasi-template-common",
+ "futures",
+ "log",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -1583,6 +1612,7 @@ dependencies = [
  "drasi-middleware",
  "drasi-plugin-sdk",
  "drasi-reaction-log",
+ "drasi-reaction-sse",
  "drasi-source-http",
  "drasi-source-mock",
  "drasi-transformer-query",

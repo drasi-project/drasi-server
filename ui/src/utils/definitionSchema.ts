@@ -35,6 +35,47 @@ export function admitReferences(schema: Schema): Schema {
   return result;
 }
 
+/**
+ * The schema of the literal values of a kind's `config`, which a form
+ * edits. The served schema writes a position that takes a reference as
+ * `if <reference> then <reference text> else <value>`, with the position's
+ * annotations (title, description, default, `x-ui:*`) beside them: this
+ * takes the `else` schema there, with those annotations, at every depth, so
+ * that `type`, `items` and `properties` are where a form reads them. A
+ * reference is written in the entry's YAML.
+ */
+export function literalSchema(schema: Schema): Schema {
+  let result: Schema = { ...schema };
+  const condition = result.if as Schema | undefined;
+  if (condition && typeof condition === "object" && condition.type === "string" &&
+      typeof condition.pattern === "string" && result.else && typeof result.else === "object") {
+    const { if: _if, then: _then, else: value, ...annotations } = result;
+    result = { ...(value as Schema), ...annotations };
+  }
+  const literal = (sub: unknown) =>
+    sub && typeof sub === "object" && !Array.isArray(sub) ? literalSchema(sub as Schema) : sub;
+  for (const key of ["properties", "patternProperties"]) {
+    if (result[key] && typeof result[key] === "object") {
+      result[key] = Object.fromEntries(
+        Object.entries(result[key] as Schema).map(([name, sub]) => [name, literal(sub)]),
+      );
+    }
+  }
+  if (Array.isArray(result.items)) {
+    result.items = (result.items as unknown[]).map(literal);
+  } else {
+    result.items = literal(result.items);
+  }
+  result.additionalProperties = literal(result.additionalProperties);
+  for (const key of ["anyOf", "oneOf", "allOf"]) {
+    if (Array.isArray(result[key])) result[key] = (result[key] as unknown[]).map(literal);
+  }
+  for (const key of ["items", "additionalProperties"]) {
+    if (result[key] === undefined) delete result[key];
+  }
+  return result;
+}
+
 /** The definition schema, with references admitted in every kind's `config`. */
 export function editorDefinitionSchema(schema: Schema): Schema {
   const copy = JSON.parse(JSON.stringify(schema)) as Schema;

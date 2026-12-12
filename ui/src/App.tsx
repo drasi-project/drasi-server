@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import { FileCode, LayoutGrid, RefreshCw } from "lucide-react";
 import AppLayout from "@/layouts/AppLayout";
 import FlowCanvas from "@/components/canvas/FlowCanvas";
-import { LiveViewContext, type LiveViewSupport } from "@/components/canvas/LiveViewContext";
 import type { EventEntry } from "@/components/events/EventPanel";
 import LeftPanel from "@/components/sidebar/LeftPanel";
 import IconRail, { type SidebarTab } from "@/components/sidebar/IconRail";
@@ -27,8 +26,7 @@ import { useConnectionState } from "@/hooks/useConnectionState";
 import { useComponentEventLog } from "@/hooks/useComponentEventLog";
 import { useTheme } from "@/hooks/useTheme";
 import { removeNodeFromPersistedState } from "@/hooks/useCanvasPersistence";
-import { SSE_REACTION_KIND, liveViewEntry } from "@/api/live-view";
-import { kindDefaults, removeComponent, toApiError, type Section } from "@/api/definition";
+import { removeComponent, toApiError, type Section } from "@/api/definition";
 import type { PipelineData } from "@/utils/graph";
 
 export default function App() {
@@ -55,29 +53,6 @@ export default function App() {
 
   const [selected, setSelected] = useState<string | null>(null);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
-  const [sseDefaults, setSseDefaults] = useState<Record<string, unknown>>({});
-  const hasSseReaction = Object.values(graph.definition?.reactions ?? {}).some((entry) => entry.kind === SSE_REACTION_KIND);
-  useEffect(() => {
-    if (!hasSseReaction) return;
-    let active = true;
-    kindDefaults(SSE_REACTION_KIND).then((defaults) => { if (active) setSseDefaults(defaults); }, () => undefined);
-    return () => { active = false; };
-  }, [hasSseReaction]);
-  const liveViews = useMemo<LiveViewSupport>(() => ({
-    reactions: graph.definition?.reactions ?? {},
-    names: new Set(graph.components.map((component) => component.name)),
-    defaults: sseDefaults,
-    addLiveView: (query) => setEditor({
-      mode: "create",
-      section: "reactions",
-      name: `${query}-live-view`,
-      entry: liveViewEntry(query, window.location),
-      settings: ["host", "port"],
-      note: `A live view is an SSE reaction that reads ${query}; this page loads its snapshot and follows its event stream. ` +
-        "Choose a free port for its listener. Its corsAllowedOrigins lets this page read it. " +
-        "It is part of the definition: remove it like any other reaction.",
-    }),
-  }), [graph.definition, graph.components, sseDefaults]);
   const [definitionEditor, setDefinitionEditor] = useState<{ text?: string } | null>(null);
   const [events, setEvents] = useState<EventEntry[]>([]);
   useEffect(() => {
@@ -370,16 +345,14 @@ export default function App() {
             </div>
           ) : (
             <div className="flex-1 min-h-0">
-              <LiveViewContext.Provider value={liveViews}>
-                <FlowCanvas
-                  key={selectedInstanceId}
-                  data={pipelineData}
-                  instanceId={selectedInstanceId}
-                  onNodeClick={handleNodeClick}
-                  onPaneClick={handlePaneClick}
-                  onDeleteNodes={(components) => void handleDeleteNodes(components)}
-                />
-              </LiveViewContext.Provider>
+              <FlowCanvas
+                key={selectedInstanceId}
+                data={pipelineData}
+                instanceId={selectedInstanceId}
+                onNodeClick={handleNodeClick}
+                onPaneClick={handlePaneClick}
+                onDeleteNodes={(components) => void handleDeleteNodes(components)}
+              />
             </div>
           )}
         </div>

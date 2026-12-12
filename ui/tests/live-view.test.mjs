@@ -1,56 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { liveViewEntry, liveViewsOf, subscribeLiveView } from "../src/api/live-view.ts";
+import { liveViewEndpoint, subscribeLiveView } from "../src/api/live-view.ts";
 
-const page = { origin: "http://localhost:8080", hostname: "localhost" };
-const defaults = { host: "127.0.0.1", port: 8080, ssePath: "/events", corsAllowedOrigins: [] };
-const setting = (key) => defaults[key];
-const names = new Set(["orders", "big-orders", "view", "other"]);
-const sse = (config, inputs = ["orders"]) => ({ kind: "drasi.network/sse-reaction", inputs, config });
-
-test("a query's live views are the SSE reactions that read it", () => {
-  const views = liveViewsOf({
-    view: sse({ port: 9001, corsAllowedOrigins: [page.origin] }),
-    other: sse({ port: 9002 }, ["big-orders"]),
-    logger: { kind: "drasi.standard/log", inputs: ["orders"] },
-  }, "orders", names, page, setting);
-  assert.deepEqual(views, [{
-    reaction: "view",
-    endpoint: {
-      events: "http://127.0.0.1:9001/events",
-      snapshot: "http://127.0.0.1:9001/snapshot/orders",
-      alias: "orders",
-    },
-  }]);
-});
-
-test("an unspecified listener address is reached at the page's host, under the reaction's alias", () => {
-  const [view] = liveViewsOf({
-    view: sse({ host: "0.0.0.0", allowUnauthenticated: true, port: 9001, ssePath: "/live",
-      corsAllowedOrigins: ["*"], outputs: { mine: { component: "orders" } } }),
-  }, "orders", names, page, setting);
-  assert.deepEqual(view.endpoint, {
-    events: "http://localhost:9001/live",
-    snapshot: "http://localhost:9001/snapshot/mine",
-    alias: "mine",
+test("a live view is relayed through the Server's API", () => {
+  assert.deepEqual(liveViewEndpoint("prod", "big orders"), {
+    events: "/api/v1/instances/prod/live/big%20orders/events",
+    snapshot: "/api/v1/instances/prod/live/big%20orders/snapshot",
+    alias: "big orders",
   });
-});
-
-test("a reaction this page cannot read says why", () => {
-  const problem = (config) => liveViewsOf({ view: sse(config) }, "orders", names, page, setting)[0].problem;
-  assert.match(problem({ port: 9001 }), /corsAllowedOrigins does not include this page's origin/);
-  assert.match(problem({ port: "${env:PORT}", corsAllowedOrigins: ["*"] }), /port is a configuration reference/);
-  assert.match(problem({ authToken: "x".repeat(16), corsAllowedOrigins: ["*"] }), /requires a token/);
-  assert.match(problem({ corsAllowedOrigins: ["*"], defaultTemplate: { added: { template: "{{after}}" } } }), /templates/);
-});
-
-test("the proposed live view reads the query and admits this page", () => {
-  assert.deepEqual(liveViewEntry("orders", page), {
-    kind: "drasi.network/sse-reaction",
-    description: "Live view of orders for the Web UI",
-    inputs: ["orders"],
-    config: { corsAllowedOrigins: [page.origin] },
-  });
+  assert.throws(() => liveViewEndpoint("prod", ".."), /Invalid/);
 });
 
 function fixture(t, snapshots) {
@@ -71,7 +29,7 @@ function fixture(t, snapshots) {
   const rows = [];
   const statuses = [];
   const close = subscribeLiveView(
-    { events: "http://127.0.0.1:9001/events", snapshot: "http://127.0.0.1:9001/snapshot/orders", alias: "orders" },
+    liveViewEndpoint("prod", "orders"),
     { onRows: (value) => rows.push(value), onStatus: (value) => statuses.push(value) },
     fetcher,
   );
@@ -89,7 +47,7 @@ test("the snapshot is loaded once the stream opens, then frames for the alias ap
   let release;
   const f = fixture(t, [new Promise((resolve) => { release = resolve; })]);
   f.source().onopen();
-  assert.deepEqual(f.requests, ["http://127.0.0.1:9001/snapshot/orders"]);
+  assert.deepEqual(f.requests, ["/api/v1/instances/prod/live/orders/snapshot"]);
   f.frame([add("b", { n: 2 })]);
   f.frame([add("x", { n: 9 })], "other");
   release({ ok: true, status: 200, json: async () => [add("a", { n: 1 })] });

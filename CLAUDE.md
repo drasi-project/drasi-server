@@ -249,7 +249,7 @@ The server exposes a versioned REST API on port 8080 by default. All API endpoin
 ### Definitions
 
 - `GET /api/v1/instances/{instanceId}/definition` - Export (`?exact=true`; `Accept: application/yaml` for YAML)
-- `PUT /api/v1/instances/{instanceId}/definition` - Apply (`?mode=replace|merge&requestId=&expectedRevision=&eraseData=&keepData=&retire=`); returns the receipt and the recorded change
+- `PUT /api/v1/instances/{instanceId}/definition` - Apply (`?mode=replace|merge&requestId=&expectedRevision=&retire=`); returns the receipt and the recorded change
 - `POST /api/v1/instances/{instanceId}/definition/preview` - The change an apply would make
 - `GET /api/v1/instances/{instanceId}/definition/schema` - The definition schema of the registered kinds
 - `GET /api/v1/instances/{instanceId}/changes?after=N` - The journal of configuration changes
@@ -265,15 +265,33 @@ create, get, `PUT` replace, `PATCH` (JSON merge patch), `DELETE` and
 Create, replace and update merge that one entry (`ApplyMode::Merge`); a
 removal applies the exported definition without it (`ApplyMode::Replace`) at
 the revision it was exported from. Every edit takes `requestId` and
-`expectedRevision`, a removal `data=keep|erase` and `retire=true`, and returns
-the revision and the change. `sources`, `queries` and `reactions` also have
+`expectedRevision`, a removal `retire=true`, and returns the revision and the
+change. A removal deletes the component with everything it holds. `sources`, `queries` and `reactions` also have
 `start`, `stop`, `events`, `events/stream`, `logs`, `logs/stream`; sources
 have `push`, a proxy to a
 `drasi.network/http-source` listener (`source_push.rs`). Refused bodies
 return `issues`, each at its location in the definition. The Server serves no
-query results: a client reads them from a reaction in the definition (for a
-browser or program, a `drasi.network/sse-reaction` and its `/events` and
-`/snapshot/{alias}` routes).
+query results: a client reads them from a reaction (for a browser or program,
+a `drasi.network/sse-reaction` and its `/events` and `/snapshot/{alias}`
+routes).
+
+### Live views (Instance-Specific)
+
+- `GET /api/v1/instances/{instanceId}/live/{name}/events` - Opens a view of a component and relays the event stream of the Server's own live-view reaction for it
+- `GET /api/v1/instances/{instanceId}/live/{name}/snapshot` - The component's current rows, relayed from the same reaction
+
+`src/live_view.rs` keeps one SSE reaction per instance, `drasi-server.live-view`,
+a host-owned component (DrasiLib `apply_host_change`, owner `drasi-server`,
+declared with `with_host_owner` in `src/instance_host.rs`): it is never in the
+definition or its export, and names beginning with `drasi-server.` are refused
+in a definition. Its inputs are the components with an open view; an input goes
+a few seconds after its last view closes. It listens on loopback only and
+requires a token, new at every start (`InstanceHost::live_view_token`), held by
+the Server's own `kind: application` secret store `drasi-server.live-view-secrets`
+(also host-owned, supplied to every instance's resolver); the relay
+(`src/api/v1/handlers/live_view_handlers.rs`) presents it and is the only way a
+browser reaches the reaction. Each change of its inputs recreates it (CW-94), which ends every
+open stream; clients reconnect and reload the snapshot.
 
 ### Plugin Management (Server-Wide)
 

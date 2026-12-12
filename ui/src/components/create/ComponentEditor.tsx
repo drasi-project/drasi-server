@@ -8,7 +8,6 @@ import {
   replaceComponent,
   toApiError,
   type ComponentEntry,
-  type DataDecision,
   type InputEntry,
   type Issue,
   type Section,
@@ -82,7 +81,7 @@ export default function ComponentEditor({ instanceId, target, components, schema
   const [newInput, setNewInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [issues, setIssues] = useState<Issue[]>([]);
-  const [failure, setFailure] = useState<{ message: string; needsData: boolean } | null>(null);
+  const [failure, setFailure] = useState<{ message: string } | null>(null);
 
   const kinds = schema.kindsFor(section);
   // The form edits literal values; a reference (`${env:...}`) is written in Entry YAML.
@@ -156,7 +155,7 @@ export default function ComponentEditor({ instanceId, target, components, schema
     setMode(next);
   };
 
-  const save = async (data?: DataDecision) => {
+  const save = async () => {
     const value = mode === "yaml" ? fromYaml(entryYaml) : entry();
     if (!value) return;
     if (!name.trim()) {
@@ -168,16 +167,13 @@ export default function ComponentEditor({ instanceId, target, components, schema
     setFailure(null);
     try {
       const result = existing
-        ? await replaceComponent(instanceId, section, name, value, { data })
+        ? await replaceComponent(instanceId, section, name, value)
         : await createComponent(instanceId, section, name.trim(), value);
       onSaved(`${existing ? "Updated" : "Created"} ${SECTION_NOUN[section]} ${name} (revision ${result.revision})`);
     } catch (error) {
       const apiError = toApiError(error);
       setIssues(apiError.issues);
-      setFailure({
-        message: apiError.message,
-        needsData: /\bdata\b/.test(apiError.message) && /keep|erase/.test(apiError.message),
-      });
+      setFailure({ message: apiError.message });
     } finally {
       setSaving(false);
     }
@@ -399,12 +395,6 @@ export default function ComponentEditor({ instanceId, target, components, schema
                   <li key={index}><span className="font-mono text-drasi-text-secondary">{issue.location}</span>: {issue.message}</li>
                 ))}
               </ul>
-            )}
-            {failure.needsData && existing && (
-              <div className="flex gap-2">
-                <button className="action-btn-ghost text-xs" onClick={() => void save("keep")}>Keep its data and save</button>
-                <button className="action-btn-danger text-xs" onClick={() => void save("erase")}>Erase its data and save</button>
-              </div>
             )}
           </div>
         )}

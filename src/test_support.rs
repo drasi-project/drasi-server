@@ -16,7 +16,7 @@ use drasi_lib::DrasiLibBuilder;
 use crate::plugin_registry::PluginRegistry;
 
 /// A registry with the RocksDB store and the query, mock source, HTTP
-/// source and log reaction plugins.
+/// source, log reaction and SSE reaction plugins.
 pub(crate) fn plugins() -> PluginRegistry {
     let mut plugins = PluginRegistry::new();
     crate::plugin_registry::register_core_plugins(&mut plugins).expect("core plugins");
@@ -25,6 +25,7 @@ pub(crate) fn plugins() -> PluginRegistry {
         drasi_source_mock::plugin(),
         drasi_source_http::plugin(),
         drasi_reaction_log::plugin(),
+        drasi_reaction_sse::plugin(),
     ] {
         let library = PluginLibrary::from_definition(definition.expect("plugin definition"))
             .expect("plugin library");

@@ -50,11 +50,11 @@ example READMEs.
 
 Query results come only through reactions: the Server has no
 `/queries/{name}/results` or `/attach` route. A client that shows results
-reads an SSE reaction in the definition (its `/snapshot/{alias}` and event
-stream). The Web UI's query node shows a live view through an SSE reaction
-that reads the query, and its **Add a live view** proposes one (with the UI's
-origin in `corsAllowedOrigins`) for the user to review and add; the VS Code
-extension's Watch offers the same. The React client reads each snapshot from
+reads an SSE reaction (its `/snapshot/{alias}` and event stream). The Web
+UI's query node and the VS Code extension's Watch show a live view through
+the Server's own SSE reaction (`drasi-server.live-view`, a host-owned
+component outside the definition), which the Server relays on its API port
+(`/live/{name}/events` and `/live/{name}/snapshot`). The React client reads each snapshot from
 the reaction (`/snapshot/:outputId` at the origin of `reaction.endpoint`, or
 `graphSnapshots.url`) and defaults to the reaction's own frames
 (`nativeGraphResultAdapter`). `GET /plugins/kinds` groups kinds by the
@@ -63,31 +63,23 @@ definition section their entries are written in, with no `role` field.
 What is left:
 
 - **Configuration references in the definition schema.** A kind's `config`
-  schema in `GET /definition/schema` does not admit `${...}` references
-  where specification 3.10 allows them, and drops the settings' published
-  `default`s and some array `items` (the Web UI form cannot render the SSE
-  reaction's `corsAllowedOrigins`; it keeps the value). The VS Code extension
-  and the Web UI relax references locally; the Web UI reads defaults from
-  `GET /plugins/kinds/{kind}/schema`.
-- **Removal decisions.** Deleting a component will always erase what it
-  holds once DrasiLib drops `keepData`/`eraseData`. Until then the Server
-  still takes `?data=keep|erase` on a removal and `?keepData=`/`?eraseData=`
-  on a definition apply: `src/api/v1/handlers/entry_handlers.rs`
-  (`DataDecision`, its query field, the refusal message and the removal
-  doc), `src/api/v1/handlers/definition_handlers.rs` (`erase_data`,
-  `keep_data`), `src/api/v1/openapi.rs` (`DataDecision`),
-  `src/server/component_api_tests.rs` (the kept/erased removal test), the Web
-  UI (`ui/src/api/definition.ts`, `components/definition/DefinitionEditor.tsx`,
-  `components/create/ComponentEditor.tsx`, `components/sidebar/ComponentPanel.tsx`),
-  `README.md` and `CLAUDE.md`.
+  schema in `GET /definition/schema` admits `${...}` references: a position
+  that takes one is written `if <reference> then <reference text> else
+  <value>`, with its published `default`s and `items` kept. The Web UI form
+  edits literal values from the `else` schemas (`literalSchema`); the VS Code
+  extension and the Web UI's YAML editors still relax references locally,
+  which the served schema no longer needs.
+- **Live-view reaction.** Its port is chosen when an instance's first view
+  opens and kept with its configuration (a durable configuration store keeps
+  it across restarts); if another process has taken that port, the reaction
+  fails and the Server does not choose another. Instances a program builds
+  itself and hands to `DrasiServer::from_core`/`from_cores` have no live
+  views: the Server did not give them its host or its secret store.
 - **GPU cluster lab.** `examples/gpu-cluster-lab` embeds Server with its own
   native graph and computation SDK crates that no longer exist; it is marked
   not runnable. Moving it to a definition needs its native plugins ported to
   the plugin SDK and a reaction with two input ports for its diagnostics
   recorder.
-- **Telemetry names.** Core names reaction spans `sink.handle` and labels
-  reactions `component_kind="sink"`; the observability example and dashboard
-  show those names.
 - **Unverified runs.** `examples/postgres/qualify.py`, `examples/mysql/qualify.py`,
   the Getting Started and GitHub webhooks scripts, the integration scripts
   under `tests/integration`, the move-a-wall checks, the React examples'

@@ -723,6 +723,7 @@ impl DrasiServer {
             cleanup,
             false,
             None,
+            None,
         )
     }
 
@@ -737,6 +738,7 @@ impl DrasiServer {
         cleanup: ServerCleanupHandle,
         new_telemetry: bool,
         registry: InstanceRegistry,
+        live_view_token: Option<Arc<str>>,
     ) -> Self {
         let cores = cores
             .into_iter()
@@ -755,6 +757,7 @@ impl DrasiServer {
             cleanup,
             new_telemetry,
             Some(registry),
+            live_view_token,
         )
     }
 
@@ -769,6 +772,7 @@ impl DrasiServer {
         cleanup: ServerCleanupHandle,
         new_telemetry: bool,
         registry: Option<InstanceRegistry>,
+        live_view_token: Option<Arc<str>>,
     ) -> Self {
         let instances = cores
             .into_iter()
@@ -783,7 +787,13 @@ impl DrasiServer {
         let plugin_registry = Arc::new(RwLock::new(PluginRegistry::new()));
         let lifecycle = Arc::new(PluginLifecycleManager::new(plugin_registry.clone()));
         let plugin_orchestrator = Arc::new(PluginOrchestrator::new(lifecycle));
-        let instance_host = InstanceHost::new(plugin_registry.clone(), Default::default());
+        // Instances the program built get live views only when the Server's
+        // builder gave them its host and secret store (`live_view_token`).
+        let instance_host = InstanceHost::with_live_view_token(
+            plugin_registry.clone(),
+            Default::default(),
+            live_view_token.unwrap_or_else(crate::live_view::new_token),
+        );
         let instance_registry = registry.unwrap_or_else(|| match cleanup.bindings() {
             Some(bindings) => {
                 InstanceRegistry::new().with_runtime_context(bindings, cleanup.clone())
@@ -919,6 +929,7 @@ impl DrasiServer {
                     owner,
                     true,
                     registry,
+                    None,
                 ))
             })
         })();

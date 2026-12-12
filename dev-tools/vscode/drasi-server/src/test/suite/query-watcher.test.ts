@@ -1,6 +1,6 @@
 import * as assert from 'assert';
 import { processSseBuffer, sseData } from '../../query-sse';
-import { SSE_REACTION_KIND, applyChange, frameChanges, liveViewEndpoint, readSnapshot, readsQuery } from '../../live-view';
+import { applyChange, frameChanges, liveViewEndpoint, readSnapshot } from '../../live-view';
 
 suite('QueryWatcher SSE data', () => {
   test('joins data lines and ignores comments, ids and event names', () => {
@@ -18,18 +18,12 @@ suite('QueryWatcher SSE data', () => {
 });
 
 suite('QueryWatcher live view', () => {
-  const defaults = (setting: string) => ({ host: '127.0.0.1', port: 8080, ssePath: '/events' } as Record<string, unknown>)[setting];
-
-  test('reads a query through an SSE reaction that reads it', () => {
-    const entry = { kind: SSE_REACTION_KIND, inputs: ['orders'], config: { host: '0.0.0.0', port: 9001, outputs: { mine: { component: 'orders' } } } };
-    assert.ok(readsQuery(entry, 'orders'));
-    assert.ok(!readsQuery({ ...entry, kind: 'drasi.standard/log' }, 'orders'));
-    assert.deepStrictEqual(liveViewEndpoint(entry, 'orders', 'http://drasi.example:8080', defaults), {
-      events: 'http://drasi.example:9001/events',
-      snapshot: 'http://drasi.example:9001/snapshot/mine',
-      alias: 'mine',
+  test('reads a query through the Server, which relays its own live-view reaction', () => {
+    assert.deepStrictEqual(liveViewEndpoint('http://drasi.example:8080/', '/api/v1', 'prod', 'big orders'), {
+      events: 'http://drasi.example:8080/api/v1/instances/prod/live/big%20orders/events',
+      snapshot: 'http://drasi.example:8080/api/v1/instances/prod/live/big%20orders/snapshot',
+      alias: 'big orders',
     });
-    assert.match(String(liveViewEndpoint({ ...entry, config: { authToken: 'x' } }, 'orders', 'http://h', defaults)), /token/);
   });
 
   test('applies a snapshot and graph changes by canonical identity', () => {

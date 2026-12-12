@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { inputProducer, issueField, summarizeChange } from "../src/api/definition.ts";
-import { admitReferences, fieldPath, locateIssues, locationRange } from "../src/utils/definitionSchema.ts";
+import { admitReferences, fieldPath, literalSchema, locateIssues, locationRange } from "../src/utils/definitionSchema.ts";
 
 test("an input names a component, or a port of one", () => {
   const names = new Set(["orders", "a.b"]);
@@ -63,4 +63,31 @@ test("a change names its components and connections", () => {
     "Changed source orders (drasi.standard/mock)",
     "Removed 1 derived resource",
   ]);
+});
+
+test("a form reads a setting's type and items from the value schema of a position that takes a reference", () => {
+  const reference = { type: "string", pattern: "\\$\\{" };
+  const served = {
+    type: "object",
+    properties: {
+      port: { description: "Port", default: 8080, "x-ui:group": "Network", if: reference, then: { type: "string" }, else: { type: "integer", minimum: 0 } },
+      origins: {
+        description: "Origins",
+        if: reference,
+        then: { type: "string" },
+        else: { type: "array", items: { if: reference, then: { type: "string" }, else: { type: "string", format: "uri" } } },
+      },
+      token: { type: "string", writeOnly: true, pattern: "^\\$\\{secret:" },
+      routes: {
+        if: reference,
+        then: { type: "string" },
+        else: { type: "object", additionalProperties: { if: reference, then: { type: "string" }, else: { type: "object", properties: { path: { if: reference, then: { type: "string" }, else: { type: "string" } } } } } },
+      },
+    },
+  };
+  const literal = literalSchema(served);
+  assert.deepEqual(literal.properties.port, { type: "integer", minimum: 0, description: "Port", default: 8080, "x-ui:group": "Network" });
+  assert.deepEqual(literal.properties.origins, { type: "array", items: { type: "string", format: "uri" }, description: "Origins" });
+  assert.deepEqual(literal.properties.token, served.properties.token);
+  assert.deepEqual(literal.properties.routes.additionalProperties.properties.path, { type: "string" });
 });

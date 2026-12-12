@@ -12,7 +12,6 @@ import {
   startComponent,
   stopComponent,
   toApiError,
-  type DataDecision,
 } from "@/api/definition";
 import type { GraphComponent } from "@/hooks/useGraph";
 import { bootstrapProvider, componentColor, componentInputs, queryText } from "@/utils/graph";
@@ -27,7 +26,7 @@ interface ComponentPanelProps {
   onChanged: (message: string, type?: "success" | "error") => void;
 }
 
-type Pending = { message: string; data: boolean; retire: boolean } | null;
+type Pending = { message: string } | null;
 
 /** The selected component: its state, what it reads and what reads it, and its definition entry. */
 export default function ComponentPanel({ instanceId, component, components, onNavigate, onEdit, onChanged }: ComponentPanelProps) {
@@ -65,17 +64,15 @@ export default function ComponentPanel({ instanceId, component, components, onNa
     }
   };
 
-  const remove = async (options: { data?: DataDecision; retire?: boolean } = {}) => {
+  const remove = async (options: { retire?: boolean } = {}) => {
     try {
       const result = await removeComponent(instanceId, component.section, component.name, options);
       setPending(null);
       onChanged(`Removed ${SECTION_NOUN[component.section]} ${component.name} (revision ${result.revision})`);
     } catch (error) {
       const failure = toApiError(error);
-      const data = failure.message.includes("data=keep");
-      const retire = failure.message.includes("retire=true");
-      if (data || retire) {
-        setPending({ message: failure.message, data, retire });
+      if (failure.message.includes("retire=true")) {
+        setPending({ message: failure.message });
       } else {
         setPending(null);
         onChanged(`Failed to remove ${component.name}: ${failure.message}`, "error");
@@ -135,15 +132,7 @@ export default function ComponentPanel({ instanceId, component, components, onNa
         <div role="alert" className="p-3 border-b border-[var(--drasi-border)] bg-drasi-warning/10 space-y-2">
           <p className="text-xs text-drasi-text-primary">{pending.message}</p>
           <div className="flex flex-wrap gap-2">
-            {pending.data && (
-              <>
-                <button className="action-btn-ghost text-xs" onClick={() => void remove({ data: "keep", retire: pending.retire || undefined })}>Remove and keep its data</button>
-                <button className="action-btn-danger text-xs" onClick={() => void remove({ data: "erase", retire: pending.retire || undefined })}>Remove and erase its data</button>
-              </>
-            )}
-            {!pending.data && pending.retire && (
-              <button className="action-btn-danger text-xs" onClick={() => void remove({ retire: true })}>Remove and retire its recovery state</button>
-            )}
+            <button className="action-btn-danger text-xs" onClick={() => void remove({ retire: true })}>Remove and retire its recovery state</button>
             <button className="action-btn-ghost text-xs" onClick={() => setPending(null)}>Cancel</button>
           </div>
         </div>

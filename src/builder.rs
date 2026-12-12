@@ -386,6 +386,7 @@ impl DrasiServerBuilder {
         if only_primary {
             self.core_builders.truncate(1);
         }
+        let live_view_token = crate::live_view::new_token();
         let plugins = self
             .plugins
             .as_ref()
@@ -393,9 +394,12 @@ impl DrasiServerBuilder {
                 Ok((
                     plugins.factory_registry()?,
                     plugins.provider_registry()?.definition_registry()?,
-                    Arc::new(drasi_host_sdk::management::HostManagementResources::new(
-                        plugins,
-                        crate::instance_host::middleware_registry(),
+                    Arc::new(crate::live_view::with_live_view_secrets(
+                        drasi_host_sdk::management::HostManagementResources::new(
+                            plugins,
+                            crate::instance_host::middleware_registry(),
+                        )?,
+                        &live_view_token,
                     )?),
                 ))
             })
@@ -408,7 +412,8 @@ impl DrasiServerBuilder {
                     Some((factories, providers, resources)) => builder
                         .with_component_factories(factories.clone())
                         .with_provider_registry(providers.clone())
-                        .with_management_resources(resources.clone()),
+                        .with_management_resources(resources.clone())
+                        .with_host_owner(crate::live_view::LIVE_VIEW_OWNER),
                     None => builder,
                 };
                 if let Some(bindings) = &bindings {
@@ -467,6 +472,7 @@ impl DrasiServerBuilder {
             registry,
             prometheus,
             inspection,
+            live_view_token,
         })
     }
 }
@@ -483,6 +489,8 @@ struct BuiltCores {
     registry: InstanceRegistry,
     prometheus: Option<crate::telemetry::prometheus::PreparedPrometheus>,
     inspection: Option<Arc<crate::api::v1::telemetry_handlers::TelemetryInspection>>,
+    /// The token of the live-view reactions of the instances built here.
+    live_view_token: Arc<str>,
 }
 
 impl BuiltCores {
@@ -504,6 +512,7 @@ impl BuiltCores {
             cleanup,
             self.new_telemetry,
             self.registry,
+            Some(self.live_view_token),
         )
         .with_prepared_prometheus(self.prometheus)
         .with_prepared_inspection(self.inspection)

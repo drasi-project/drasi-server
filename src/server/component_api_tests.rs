@@ -395,7 +395,7 @@ async fn edits_are_merges_with_idempotency_revisions_and_located_errors() -> Res
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn removing_a_component_with_durable_data_needs_its_decisions() -> Result<()> {
+async fn removing_a_component_with_durable_data_asks_for_no_data_decision() -> Result<()> {
     let (_directory, server) = start().await?;
     server
         .send(
@@ -406,38 +406,18 @@ async fn removing_a_component_with_durable_data_needs_its_decisions() -> Result<
         .await?;
     let before = revision(&server).await?;
 
+    // Deleting a component always erases what it holds, so no decision
+    // about its data is asked for. The removal reaches the recovery domain
+    // of the store, which DrasiLib does not retire in part while running.
     let (status, refused) = server
         .request(Method::DELETE, &format!("{BASE}/queries/kept"), None)
-        .await?;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
-    assert!(
-        refused["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("?data=keep")),
-        "{refused}"
-    );
-    assert_eq!(refused["issues"][0]["location"], "transformers.kept");
-    assert_eq!(
-        revision(&server).await?,
-        before,
-        "a refusal changes nothing"
-    );
-
-    // With the decision made, the removal reaches the recovery domain of
-    // the store, which DrasiLib does not retire in part while running.
-    let (status, refused) = server
-        .request(
-            Method::DELETE,
-            &format!("{BASE}/queries/kept?data=erase"),
-            None,
-        )
         .await?;
     assert_eq!(status, StatusCode::CONFLICT, "{refused}");
     assert_eq!(refused["code"], "CONFIGURATION_TRANSITION_REQUIRED");
     assert!(
         refused["message"]
             .as_str()
-            .is_some_and(|message| message.contains("?retire=true")),
+            .is_some_and(|message| message.contains("?retire=true") && !message.contains("data")),
         "{refused}"
     );
     assert_eq!(revision(&server).await?, before);
@@ -497,5 +477,188 @@ async fn the_server_serves_no_query_results() -> Result<()> {
             .await?;
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
     }
+    server.stop().await
+}
+
+/// Reads `response`, a server-sent event stream, until a data frame that
+/// `accept` takes, or until the stream ends (`None`).
+async fn next_frame(
+    response: &mut reqwest::Response,
+    buffer: &mut String,
+    accept: impl Fn(&Value) -> bool,
+) -> Result<Option<Value>> {
+    loop {
+        while let Some(end) = buffer.find("\n\n") {
+            let event: String = buffer.drain(..end + 2).collect();
+            for line in event.lines() {
+                if let Some(data) = line.strip_prefix("data:") {
+                    let frame: Value = serde_json::from_str(data.trim())?;
+                    if accept(&frame) {
+                        return Ok(Some(frame));
+                    }
+                }
+            }
+        }
+        match response.chunk().await? {
+            Some(chunk) => buffer.push_str(&String::from_utf8_lossy(&chunk)),
+            None => return Ok(None),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_live_view_is_relayed_from_the_servers_own_reaction() -> Result<()> {
+    let (_directory, server) = start().await?;
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let before = revision(&server).await?;
+    let open = |name: &str| {
+        let request = client.get(format!("{}{BASE}/live/{name}/events", server.base));
+        async move {
+            let response = request.send().await?;
+            let status = response.status();
+            anyhow::ensure!(status.is_success(), "{status}: {}", response.text().await?);
+            anyhow::Ok(response)
+        }
+    };
+
+    // The first view sets up the Server's reaction, which reads the query.
+    let mut ticks = open("all-ticks").await?;
+    assert_eq!(ticks.headers()["content-type"], "text/event-stream");
+    let mut buffer = String::new();
+    let frame = tokio::time::timeout(
+        Duration::from_secs(30),
+        next_frame(&mut ticks, &mut buffer, |frame| {
+            frame.get("changes").is_some()
+        }),
+    )
+    .await??
+    .context("a frame of the view")?;
+    assert_eq!(frame["output"]["alias"], "all-ticks");
+    let snapshot = client
+        .get(format!("{}{BASE}/live/all-ticks/snapshot", server.base))
+        .send()
+        .await?;
+    assert_eq!(snapshot.status(), StatusCode::OK);
+    assert!(snapshot.headers().contains_key("x-drasi-output-epoch"));
+    let rows: Value = snapshot.json().await?;
+    assert!(
+        rows.as_array().is_some_and(|rows| !rows.is_empty()),
+        "{rows}"
+    );
+
+    // The reaction is the Server's own: shown with its owner at runtime,
+    // journaled with it, and never part of the definition.
+    let runtime = server.get(&format!("{BASE}/runtime")).await?;
+    let reaction = runtime["components"]
+        .as_array()
+        .context("components")?
+        .iter()
+        .find(|component| component["name"] == crate::live_view::LIVE_VIEW_REACTION)
+        .cloned()
+        .context("the live-view reaction")?;
+    assert_eq!(reaction["owner"], "drasi-server");
+    let journal = server
+        .get(&format!("{BASE}/changes?after={before}"))
+        .await?;
+    assert_eq!(journal[0]["owner"], "drasi-server", "{journal}");
+    let exported = server.get(&format!("{BASE}/definition")).await?;
+    assert!(exported["reactions"]
+        .get(crate::live_view::LIVE_VIEW_REACTION)
+        .is_none());
+    assert!(exported.get("secretStores").is_none(), "{exported}");
+
+    // The reaction requires the token of this run, which only the relay
+    // presents: another local process cannot read it.
+    let core = server
+        .instances
+        .get("counters")
+        .await
+        .context("the instance")?;
+    let desired = core.desired_configuration()?.desired;
+    let port = desired
+        .topology
+        .components
+        .iter()
+        .find(|component| component.name.as_str() == crate::live_view::LIVE_VIEW_REACTION)
+        .and_then(|component| match &component.construction {
+            drasi_lib::graph::ComponentConstruction::Factory(specification) => specification
+                .configuration
+                .get("port")
+                .and_then(drasi_lib::graph::ConfigurationValue::literal)
+                .and_then(|port| port.as_u64()),
+            _ => None,
+        })
+        .context("the reaction's port")?;
+    let direct = client
+        .get(format!("http://127.0.0.1:{port}/events"))
+        .send()
+        .await?;
+    assert_eq!(direct.status(), StatusCode::UNAUTHORIZED);
+    assert!(desired.providers.iter().any(|provider| {
+        provider.name == crate::live_view::LIVE_VIEW_SECRETS
+            && provider.owner.as_deref() == Some("drasi-server")
+    }));
+    let reactions = server.get(&format!("{BASE}/reactions")).await?;
+    assert_eq!(reactions.as_array().map(Vec::len), Some(1), "{reactions}");
+    let (status, _) = server
+        .request(
+            Method::GET,
+            &format!(
+                "{BASE}/live/{}/events",
+                crate::live_view::LIVE_VIEW_REACTION
+            ),
+            None,
+        )
+        .await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A second view adds an input, which recreates the reaction: the first
+    // view's stream ends, and it reconnects.
+    let mut items = open("inbox-items").await?;
+    let ended = tokio::time::timeout(
+        Duration::from_secs(30),
+        next_frame(&mut ticks, &mut buffer, |_| false),
+    )
+    .await??;
+    assert!(ended.is_none(), "the first view's stream ends");
+    drop(items.chunk().await);
+    let inputs = |core: &drasi_lib::DrasiLib| -> Result<Vec<String>> {
+        let desired = core.desired_configuration()?.desired;
+        let reaction = desired
+            .topology
+            .components
+            .iter()
+            .find(|component| component.name.as_str() == crate::live_view::LIVE_VIEW_REACTION)
+            .context("the live-view reaction")?;
+        let mut names: Vec<String> = desired
+            .topology
+            .relationships
+            .iter()
+            .filter(|edge| &edge.definition.to.component == reaction.descriptor.id())
+            .filter_map(|edge| {
+                desired
+                    .topology
+                    .components
+                    .iter()
+                    .find(|component| component.descriptor.id() == &edge.definition.from.component)
+                    .map(|component| component.name.to_string())
+            })
+            .collect();
+        names.sort();
+        Ok(names)
+    };
+    assert_eq!(inputs(&core)?, ["all-ticks", "inbox-items"]);
+
+    // The inputs follow the views: once they close, they go.
+    drop(ticks);
+    drop(items);
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while !inputs(&core)?.is_empty() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await
+    .context("the inputs of closed views stayed")??;
     server.stop().await
 }

@@ -375,7 +375,7 @@ rate-limited count-only warning. Cleanup takes the provider/collector handles
 before any fallible step, so an early error cannot leave the runtime
 permanently unjoined, and reservation release uses checked arithmetic.
 Documentation was corrected: a `tracestate` without a parent is dropped
-silently, matching Core ingress, and the live example exports `sink.handle`
+silently, matching Core ingress, and the live example exports `reaction.handle`
 rather than `reaction.process` for the ordinary log reaction. Deferred: two
 concurrent first `wait_for_completion` callers could see a spurious "not
 requested" error; no current caller does this.
@@ -411,7 +411,7 @@ reaction, Persistence profile, sample ratio 1.0, five sequential inputs.
   processed the first accepted input, then the query moved to `Error` with the
   deferred `native query observation is busy` blocker. Source dispatch stopped
   at 2 and query processed/emitted at 1. Traces still exported
-  `source.publish`, `query.process`, `sink.handle`, lifecycle and control
+  `source.publish`, `query.process`, `reaction.handle`, lifecycle and control
   spans. The native query also exported Debug-level engine spans (`solve`,
   `project_solution` and four others) under Persistence; Server forwards these
   unchanged, and their selection is Core's.
@@ -513,7 +513,7 @@ and were decoded from protobuf.
   and log reaction showed values 1–5. The source, query and results counters
   each reached 5, with 5 engine-duration and 10 successful steady commit
   observations. Seven trace requests carried 73 spans: `source.publish` 5,
-  `query.process` 5, `sink.handle` 10, `query.bootstrap` 1, lifecycle and
+  `query.process` 5, `reaction.handle` 10, `query.bootstrap` 1, lifecycle and
   control spans, and 5 of each native engine span. Shutdown was clean.
 - **OTLP metrics + traces: passed.** All five inputs were processed, and
   `/metrics` returned 404. Across 37 metric requests:

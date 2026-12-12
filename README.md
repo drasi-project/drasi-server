@@ -110,6 +110,9 @@ program, add a `drasi.network/sse-reaction` with `high-temp` in its `inputs`
 and connect to its event stream (`/events`) and snapshot (`/snapshot/high-temp`)
 routes; see
 [examples/configs/03-reactions/sse-browser-streaming.yaml](examples/configs/03-reactions/sse-browser-streaming.yaml).
+To look at a query's rows without changing the definition, open a live view
+through the Server (`/api/v1/instances/main/live/high-temp/events` and
+`.../snapshot`), as the Web UI does.
 
 More examples are under [examples/configs](examples/configs/).
 
@@ -707,7 +710,7 @@ takes:
 
 - `?requestId=`: makes the request idempotent; a replay returns the original change.
 - `?expectedRevision=`: refuses the request (`409`) unless the configuration is at that revision.
-- `?data=keep` or `?data=erase`: what happens to the durable data of a component the request removes (or replaces by changing its `kind`). A removal of a component that holds data in a durable store is refused without it, and the error lists what holds data.
+- A component the request removes (or replaces by changing its `kind`) is deleted with everything it holds: its state, positions and stored data are erased.
 - `?retire=true`: authorises retiring recovery state kept in a durable store. DrasiLib retires a store's recovery state only as a whole (see `docs/remaining-work.md`, SW-42).
 
 A refused body returns `400` with `issues`, each problem at its place in the
@@ -753,7 +756,7 @@ Sources, queries and reactions also have their running routes:
 | Endpoint | Description |
 |----------|-------------|
 | `GET /api/v1/instances/{id}/definition` | Export the instance's definition. `?exact=true` also writes IDs. `Accept: application/yaml` returns YAML text. |
-| `PUT /api/v1/instances/{id}/definition` | Apply a definition. `?mode=replace` (default): the definition is the whole desired state, and what it omits is removed. `?mode=merge`: it adds and updates, and removes nothing. Takes `?requestId=` and `?expectedRevision=` as above, and the one-time directives `?eraseData=a,b`, `?keepData=a,b` and `?retire=true`. Returns the receipt and the recorded change. |
+| `PUT /api/v1/instances/{id}/definition` | Apply a definition. `?mode=replace` (default): the definition is the whole desired state, and what it omits is removed. `?mode=merge`: it adds and updates, and removes nothing. Takes `?requestId=` and `?expectedRevision=` as above, and the one-time directive `?retire=true`. A component the definition omits is deleted with everything it holds. Returns the receipt and the recorded change. |
 | `POST /api/v1/instances/{id}/definition/preview` | The change an apply with the same options would make; nothing is committed. |
 | `GET /api/v1/instances/{id}/definition/schema` | The JSON Schema of definitions, with each registered kind's `config`. |
 | `GET /api/v1/instances/{id}/changes?after=N` | The recorded configuration changes after revision `N`, oldest first. |
@@ -822,13 +825,21 @@ The Web UI (`/ui`) shows each instance's graph and works on its definition:
   replacing the definition, guarded by the revision it was read at.
 - **History**: the definition's changes (`GET .../changes`).
 - **Push**: push data to an HTTP source through Server.
-- **Live views**: a query's node shows its rows as an SSE reaction that reads
-  the query streams them (the reaction's snapshot, then its event stream). The
-  Server serves no query results itself, so **Add a live view** proposes such
-  a reaction (`drasi.network/sse-reaction`, its `inputs` the query and its
-  `corsAllowedOrigins` the UI's origin) for you to review and add. It is part
-  of the definition like any other component: shown, exported and removed the
-  same way.
+- **Live views**: a query's node shows its rows while it is expanded. The
+  Server serves results only through reactions: each instance has one SSE
+  reaction of the Server's own, `drasi-server.live-view`, which reads the
+  components that have an open view. It listens on the loopback address and
+  requires a token, new at every start, that it reads from the Server's own
+  secret store (`drasi-server.live-view-secrets`, also outside the
+  definition); the Server relays its event stream and snapshots on its own
+  API port (`GET /api/v1/instances/{id}/live/{name}/events` and
+  `.../snapshot`), presenting the token, so the Server's access control and
+  TLS apply. The reaction is not part of the
+  definition: it is never exported, a definition cannot name it (names
+  beginning with `drasi-server.` are reserved), and `/runtime` lists it with
+  its `owner`, `drasi-server`. A view opening or closing changes its inputs,
+  which recreates it: every open view reconnects and reads the current rows
+  again. It needs the SSE reaction plugin.
 
 The [VS Code extension](dev-tools/vscode/drasi-server) validates definition
 files against the same schema and previews and applies them to a running

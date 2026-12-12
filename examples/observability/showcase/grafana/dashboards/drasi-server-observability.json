@@ -228,7 +228,7 @@
       "type": "timeseries",
       "id": 5,
       "title": "Reaction results and deliveries",
-      "description": "drasi_reaction_results_processed counts results a reaction reports through Core's reaction worker; the log reaction used here does not, so it stays 0. The graph's deliveries to the reaction (sink.handle, drasi_component_inputs_processed for the sink) show the results reaching it.",
+      "description": "drasi_reaction_results_processed counts results a reaction reports through Core's reaction worker; the log reaction used here does not, so it stays 0. The graph's deliveries to the reaction (reaction.handle, drasi_component_inputs_processed for the reaction) show the results reaching it.",
       "datasource": {
         "type": "prometheus",
         "uid": "drasi-prometheus"
@@ -283,7 +283,7 @@
             "type": "prometheus",
             "uid": "drasi-prometheus"
           },
-          "expr": "sum(rate(drasi_component_inputs_processed{component_kind=\"sink\",completion=\"handled\"}[$__rate_interval]))",
+          "expr": "sum(rate(drasi_component_inputs_processed{component_kind=\"reaction\",completion=\"handled\"}[$__rate_interval]))",
           "legendFormat": "deliveries to the reaction/s",
           "range": true,
           "instant": false
@@ -830,7 +830,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Every input becomes one trace per query: `source.publish` \u2192 `query.process` \u2192 `sink.handle` (the Debug profile adds `query.evaluate`, `query.commit` and other phases), with `instance_id`, `graph_id` and `component_id` attributes.\n\n- The Grafana link printed by `demo.sh showcase` opens one real input trace below.\n- To follow another change, pick a trace in the [Jaeger UI](http://127.0.0.1:16686/search?service=drasi-server-observability) (default port; the script prints the actual link) and paste its ID into **Trace ID** above.\n- Grafana's bundled Jaeger data source opens traces by ID but cannot *search* Jaeger 2.21+ (grafana/grafana-jaeger-datasource#87), so search in the Jaeger UI."
+        "content": "Every input becomes one trace per query: `source.publish` \u2192 `query.process` \u2192 `reaction.handle` (the Debug profile adds `query.evaluate`, `query.commit` and other phases), with `instance_id`, `graph_id` and `component_id` attributes.\n\n- The Grafana link printed by `demo.sh showcase` opens one real input trace below.\n- To follow another change, pick a trace in the [Jaeger UI](http://127.0.0.1:16686/search?service=drasi-server-observability) (default port; the script prints the actual link) and paste its ID into **Trace ID** above.\n- Grafana's bundled Jaeger data source opens traces by ID but cannot *search* Jaeger 2.21+ (grafana/grafana-jaeger-datasource#87), so search in the Jaeger UI."
       }
     },
     {

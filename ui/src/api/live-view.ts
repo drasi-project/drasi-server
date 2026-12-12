@@ -1,123 +1,24 @@
-import { inputProducer, type ComponentEntry } from "./definition.ts";
+import { instancePath } from "./paths.ts";
 
-/** The reaction kind a live view reads: it serves its inputs' changes and current rows over HTTP. */
-export const SSE_REACTION_KIND = "drasi.network/sse-reaction";
-
-/** Where a live view connects: the reaction's event stream and its snapshot of one input. */
+/**
+ * Where a live view connects: the view's event stream and its snapshot,
+ * relayed by the Server from its own live-view reaction, and the alias the
+ * reaction gives the component's frames.
+ */
 export interface LiveViewEndpoint {
   events: string;
   snapshot: string;
   alias: string;
 }
 
-/** An SSE reaction that reads a query, and how this page reaches it (or why it cannot). */
-export interface LiveView {
-  reaction: string;
-  endpoint?: LiveViewEndpoint;
-  problem?: string;
-}
-
-/** The page the Web UI runs in. */
-export interface PageLocation {
-  origin: string;
-  hostname: string;
-}
-
-type Defaults = (setting: string) => unknown;
-
-const UNSPECIFIED_ADDRESSES = new Set(["0.0.0.0", "::", "[::]"]);
-
-function isReference(value: unknown): boolean {
-  return typeof value === "string" && value.includes("${");
-}
-
-/** The name the reaction gives the query's output: an `outputs` alias naming it, else the query's name. */
-function aliasOf(config: Record<string, unknown>, query: string): string {
-  const outputs = config.outputs;
-  if (outputs && typeof outputs === "object") {
-    for (const [alias, output] of Object.entries(outputs as Record<string, unknown>)) {
-      if (output && typeof output === "object" && (output as { component?: unknown }).component === query) return alias;
-    }
-  }
-  return query;
-}
-
-function templated(config: Record<string, unknown>, alias: string): boolean {
-  const routes = config.routes as Record<string, unknown> | undefined;
-  const last = alias.slice(alias.lastIndexOf(".") + 1);
-  return config.defaultTemplate !== undefined || !!routes?.[alias] || !!routes?.[last];
-}
-
 /**
- * How this page reaches `reaction`'s stream of `query`. Settings the entry
- * omits take the defaults the kind's schema publishes.
+ * The live view of `component` in instance `instanceId`. The Server's own
+ * SSE reaction reads the component while a view is open; the browser reaches
+ * it only through the Server's API.
  */
-export function liveViewOf(
-  reaction: string,
-  entry: ComponentEntry,
-  query: string,
-  page: PageLocation,
-  defaults: Defaults,
-): LiveView {
-  const config = (entry.config ?? {}) as Record<string, unknown>;
-  const setting = (key: string) => (key in config ? config[key] : defaults(key));
-  const view = (problem: string): LiveView => ({ reaction, problem });
-  for (const key of ["host", "port", "ssePath", "corsAllowedOrigins"]) {
-    if (isReference(config[key]) || (Array.isArray(config[key]) && (config[key] as unknown[]).some(isReference))) {
-      return view(`Its ${key} is a configuration reference, which this page cannot resolve.`);
-    }
-  }
-  if (config.authToken !== undefined) return view("It requires a token, which this page does not have.");
-  const alias = aliasOf(config, query);
-  if (templated(config, alias)) return view("Its templates reformat the changes, so this page cannot apply them.");
-  const host = setting("host");
-  const port = setting("port");
-  const path = setting("ssePath");
-  if (typeof host !== "string" || typeof port !== "number" || typeof path !== "string") {
-    return view("Its host, port or ssePath is not set.");
-  }
-  const hostname = UNSPECIFIED_ADDRESSES.has(host) ? page.hostname : host;
-  const protocol = config.tlsCertificatePem !== undefined ? "https" : "http";
-  const origin = `${protocol}://${hostname.includes(":") && !hostname.startsWith("[") ? `[${hostname}]` : hostname}:${port}`;
-  const allowed = (setting("corsAllowedOrigins") ?? []) as unknown[];
-  if (origin !== page.origin && !allowed.includes("*") && !allowed.includes(page.origin)) {
-    return view(`Its corsAllowedOrigins does not include this page's origin (${page.origin}).`);
-  }
-  return {
-    reaction,
-    endpoint: {
-      events: new URL(path, origin).toString(),
-      snapshot: new URL(`/snapshot/${encodeURIComponent(alias)}`, origin).toString(),
-      alias,
-    },
-  };
-}
-
-/** The SSE reactions of a definition that read `query`. */
-export function liveViewsOf(
-  reactions: Record<string, ComponentEntry>,
-  query: string,
-  names: Set<string>,
-  page: PageLocation,
-  defaults: Defaults,
-): LiveView[] {
-  return Object.entries(reactions)
-    .filter(([, entry]) => entry.kind === SSE_REACTION_KIND &&
-      (entry.inputs ?? []).some((input) => inputProducer(input, names).producer === query))
-    .map(([name, entry]) => liveViewOf(name, entry, query, page, defaults));
-}
-
-/**
- * The entry the "add a live view" action proposes: an SSE reaction that reads
- * `query` and lets this page read it. Its port is left for the user to choose.
- */
-export function liveViewEntry(query: string, page: PageLocation): ComponentEntry {
-  return {
-    kind: SSE_REACTION_KIND,
-    description: `Live view of ${query} for the Web UI`,
-    inputs: [query],
-    config: { corsAllowedOrigins: [page.origin] },
-  };
+export function liveViewEndpoint(instanceId: string, component: string, base = "/api/v1"): LiveViewEndpoint {
+  const path = `${base}${instancePath(instanceId, "live", component)}`;
+  return { events: `${path}/events`, snapshot: `${path}/snapshot`, alias: component };
 }
 
 export type LiveRow = Record<string, unknown>;
@@ -192,9 +93,10 @@ export interface LiveViewHandlers {
 }
 
 /**
- * Follows one input of an SSE reaction: opens its event stream, then loads
- * the snapshot and applies the frames that arrived meanwhile and after it.
- * After a disconnect it loads a fresh snapshot.
+ * Follows a live view: opens its event stream, then loads the snapshot and
+ * applies the frames that arrived meanwhile and after it. After a
+ * disconnect (the Server's reaction is recreated whenever a view of another
+ * component opens or closes) it loads a fresh snapshot.
  */
 export function subscribeLiveView(
   endpoint: LiveViewEndpoint,
@@ -228,7 +130,7 @@ export function subscribeLiveView(
           return;
         }
         if (!response.ok) {
-          throw new Error(`the reaction answered ${response.status} for its snapshot of ${endpoint.alias}`);
+          throw new Error(`the Server answered ${response.status} for the snapshot of ${endpoint.alias}`);
         }
         const snapshot = readSnapshot(await response.json());
         if (!active || current !== generation) return;
@@ -268,7 +170,7 @@ export function subscribeLiveView(
     generation++;
     rows = null;
     pending = [];
-    handlers.onStatus({ loading: true, streaming: false, error: "The live view's reaction is unreachable; reconnecting." });
+    handlers.onStatus({ loading: true, streaming: false, error: "The live view is reconnecting." });
   };
 
   return () => {
