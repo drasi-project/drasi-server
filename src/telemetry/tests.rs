@@ -68,7 +68,7 @@ pub(super) async fn instance(id: &str) -> Result<(Arc<DrasiLib>, ApplicationSour
             .wait_started(),
     )
     .await??;
-    core.get_query_results_by_name(&drasi_lib::graph::ComponentName::try_new("items")?)
+    drasi_lib::test_support::results::query_rows_by_name(&core, "items", Duration::from_secs(5))
         .await?;
     Ok((core, input.handle().await?))
 }
@@ -244,9 +244,12 @@ async fn exported_progress_and_owned_shutdown() -> Result<()> {
         .await?;
     tokio::time::timeout(Duration::from_millis(500), async {
         loop {
-            if second
-                .get_query_results_by_name(&drasi_lib::graph::ComponentName::try_new("items")?)
-                .await?
+            if drasi_lib::test_support::results::query_rows_by_name(
+                &second,
+                "items",
+                Duration::from_millis(500),
+            )
+            .await?
                 == vec![json!({"value": 99})]
             {
                 break Result::<()>::Ok(());

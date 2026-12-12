@@ -147,11 +147,16 @@ impl Running {
     /// The current results of `query` once it has any, read from the
     /// instance itself: the Server serves results only through reactions.
     pub(super) async fn results(&self, query: &str) -> Result<Vec<Value>> {
-        let name = drasi_lib::ComponentName::try_new(query)?;
         tokio::time::timeout(Duration::from_secs(30), async {
             loop {
                 if let Some(core) = self.instances.get("counters").await {
-                    if let Ok(rows) = core.get_query_results_by_name(&name).await {
+                    if let Ok(rows) = drasi_lib::test_support::results::query_rows_by_name(
+                        &core,
+                        query,
+                        Duration::from_secs(1),
+                    )
+                    .await
+                    {
                         if !rows.is_empty() {
                             return rows;
                         }

@@ -123,6 +123,8 @@ metrics-process = { version = "=2.4.3", default-features = false }
 
 [dev-dependencies]
 tokio = { version = "1.53.3", features = ["test-util"] }
+# Test-only: tests read query results through DrasiLib's test-support helpers.
+drasi-lib = { path = "../drasi-core/lib", features = ["otel-context", "test-support"] }
 # Test-only: plugins linked statically into test hosts.
 drasi-transformer-query = { path = "../drasi-core/components/transformers/query" }
 drasi-source-mock = { path = "../drasi-core/components/sources/mock" }

@@ -1155,11 +1155,14 @@ mod otlp {
             .await
             .unwrap();
         timeout(Duration::from_millis(500), async {
-            let query = core
-                .component_by_name(&drasi_lib::ComponentName::try_new("items").unwrap())
-                .unwrap();
             loop {
-                if core.get_query_results_by_id(query.id()).await.unwrap()
+                if drasi_lib::test_support::results::query_rows_by_name(
+                    &core,
+                    "items",
+                    Duration::from_millis(500),
+                )
+                .await
+                .unwrap()
                     == vec![serde_json::json!({"value":99})]
                 {
                     break;
