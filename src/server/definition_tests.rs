@@ -305,3 +305,88 @@ async fn a_definition_applied_through_the_api_is_a_journaled_change() -> Result<
     );
     server.stop().await
 }
+
+/// The ID of component `name` in the exported definition.
+async fn component_id(server: &Running, section: &str, name: &str) -> Result<String> {
+    let exported = server
+        .get("/instances/counters/definition?exact=true")
+        .await?;
+    exported[section][name]["id"]
+        .as_str()
+        .map(str::to_owned)
+        .with_context(|| format!("the ID of {name}: {exported}"))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn replace_and_restart_directives_name_components_of_an_apply() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let port = free_port()?;
+    let server = Running::start(&write_config(directory.path(), port)?, port).await?;
+    server.results("all-ticks").await?;
+    let printer = component_id(&server, "reactions", "printer").await?;
+    let query = component_id(&server, "transformers", "all-ticks").await?;
+    let revision = |change: &Value| change["revision"].as_u64();
+
+    // A preview carries the directives and commits nothing.
+    let exported = server.get("/instances/counters/changes?after=0").await?;
+    let seeded = exported
+        .as_array()
+        .and_then(|changes| changes.last())
+        .and_then(revision)
+        .context("seed")?;
+    let preview = server
+        .send(
+            reqwest::Method::POST,
+            "/instances/counters/definition/preview?restart=printer",
+            DEFINITION,
+        )
+        .await?;
+    assert_eq!(preview["directives"], json!([{"restart": [printer]}]));
+    assert_eq!(
+        server
+            .get(&format!("/instances/counters/changes?after={seeded}"))
+            .await?,
+        json!([])
+    );
+
+    // The unchanged definition with directives is still a change; each
+    // repeated parameter names one component.
+    let applied = server
+        .send(
+            reqwest::Method::PUT,
+            "/instances/counters/definition?replace=printer&replace=all-ticks&restart=printer",
+            DEFINITION,
+        )
+        .await?;
+    assert_eq!(
+        applied["change"]["directives"],
+        json!([{"replace": [printer, query]}, {"restart": [printer]}]),
+        "{applied}"
+    );
+    assert!(revision(&applied["change"]) > Some(seeded));
+    server.results("all-ticks").await?;
+
+    // A directive names a component the request keeps.
+    let (status, refused) = server
+        .request(
+            reqwest::Method::PUT,
+            "/instances/counters/definition?restart=nowhere",
+            Some(DEFINITION),
+        )
+        .await?;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(
+        refused["issues"][0]["location"], "directives[0].restart[0]",
+        "{refused}"
+    );
+    let (status, refused) = server
+        .request(
+            reqwest::Method::PUT,
+            "/instances/counters/definition?restarts=printer",
+            Some(DEFINITION),
+        )
+        .await?;
+    assert_eq!(status, reqwest::StatusCode::BAD_REQUEST, "{refused}");
+    assert_eq!(refused["code"], "INVALID_REQUEST", "{refused}");
+    server.stop().await
+}

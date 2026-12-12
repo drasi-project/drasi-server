@@ -712,6 +712,12 @@ takes:
 - `?expectedRevision=`: refuses the request (`409`) unless the configuration is at that revision.
 - A component the request removes (or replaces by changing its `kind`) is deleted with everything it holds: its state, positions and stored data are erased.
 - `?retire=true`: authorises retiring recovery state kept in a durable store. DrasiLib retires a store's recovery state only as a whole (see `docs/remaining-work.md`, SW-42).
+- `?replace=true` (create, replace, update): recreates the component even if the request leaves it unchanged. This is how the inputs of a component whose factory binds its own inputs change: `PATCH …/reactions/alerts?replace=true` with `{"inputs": [...]}`.
+- `?restart=true` (create, replace, update): restarts the component without reconstructing it; one that is not running is left as it is.
+
+A directive runs once and is recorded in the change by component ID; a
+request with a directive and no other difference is still a change. A
+removal takes neither `replace` nor `restart`.
 
 A refused body returns `400` with `issues`, each problem at its place in the
 definition (for example `sources.orders.config.port`).
@@ -756,8 +762,8 @@ Sources, queries and reactions also have their running routes:
 | Endpoint | Description |
 |----------|-------------|
 | `GET /api/v1/instances/{id}/definition` | Export the instance's definition. `?exact=true` also writes IDs. `Accept: application/yaml` returns YAML text. |
-| `PUT /api/v1/instances/{id}/definition` | Apply a definition. `?mode=replace` (default): the definition is the whole desired state, and what it omits is removed. `?mode=merge`: it adds and updates, and removes nothing. Takes `?requestId=` and `?expectedRevision=` as above, and the one-time directive `?retire=true`. A component the definition omits is deleted with everything it holds. Returns the receipt and the recorded change. |
-| `POST /api/v1/instances/{id}/definition/preview` | The change an apply with the same options would make; nothing is committed. |
+| `PUT /api/v1/instances/{id}/definition` | Apply a definition. `?mode=replace` (default): the definition is the whole desired state, and what it omits is removed. `?mode=merge`: it adds and updates, and removes nothing. Takes `?requestId=` and `?expectedRevision=` as above, and the one-time directives `?retire=true`, `?replace=<name>` (recreate even if unchanged) and `?restart=<name>` (restart without reconstruction); repeat `replace` or `restart` once per component, for example `?restart=orders&restart=alerts`. A component the definition omits is deleted with everything it holds. Returns the receipt and the recorded change. |
+| `POST /api/v1/instances/{id}/definition/preview` | The change an apply with the same options (directives included) would make; nothing is committed. |
 | `GET /api/v1/instances/{id}/definition/schema` | The JSON Schema of definitions, with each registered kind's `config`. |
 | `GET /api/v1/instances/{id}/changes?after=N` | The recorded configuration changes after revision `N`, oldest first. |
 | `POST /api/v1/instances/{id}/clone` | Merge another instance's definition (`{"sourceInstanceId": "..."}`) into this one. |

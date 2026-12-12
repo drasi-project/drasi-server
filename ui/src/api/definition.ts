@@ -151,10 +151,28 @@ export function exportDefinitionYaml(instanceId: string): Promise<string> {
 
 export type ApplyMode = "merge" | "replace";
 
+/**
+ * The one-time directives that name components: `replace` recreates each
+ * even if unchanged, `restart` restarts each without reconstruction.
+ */
+export interface NamedDirectives {
+  replace?: string[];
+  restart?: string[];
+}
+
+/** Each list parameter repeated once per name: `restart=a&restart=b`. */
+const REPEATED = { indexes: null } as const;
+
 /** The change applying `definition` (YAML or JSON text) would make. */
-export function previewDefinition(instanceId: string, definition: string, mode: ApplyMode): Promise<ConfigurationChange> {
+export function previewDefinition(
+  instanceId: string,
+  definition: string,
+  mode: ApplyMode,
+  directives: NamedDirectives = {},
+): Promise<ConfigurationChange> {
   return call(http.post(instancePath(instanceId, "definition", "preview"), definition, {
-    params: { mode },
+    params: { mode, ...directives },
+    paramsSerializer: REPEATED,
     headers: YAML,
   }));
 }
@@ -168,15 +186,17 @@ export interface AppliedChange {
  * Applies `definition`, refused unless the instance is still at
  * `expectedRevision`. A component the definition omits is deleted with
  * everything it holds; `retire` authorises retiring the recovery state the
- * change removes.
+ * change removes; `replace` and `restart` name the components to recreate
+ * or restart.
  */
 export function applyDefinition(
   instanceId: string,
   definition: string,
-  options: { mode: ApplyMode; expectedRevision?: number; retire?: boolean },
+  options: { mode: ApplyMode; expectedRevision?: number; retire?: boolean } & NamedDirectives,
 ): Promise<AppliedChange> {
   return call(http.put(instancePath(instanceId, "definition"), definition, {
     params: options,
+    paramsSerializer: REPEATED,
     headers: YAML,
   }));
 }
@@ -211,13 +231,17 @@ export function createComponent(instanceId: string, section: Section, name: stri
   return call(http.post(instancePath(instanceId, COLLECTION[section]), { name, ...entry }));
 }
 
-/** Replaces a component's whole entry. */
+/**
+ * Replaces a component's whole entry. `replace` recreates the component even
+ * if the entry is unchanged (for example to change the inputs of a component
+ * that binds its own inputs); `restart` restarts it without reconstruction.
+ */
 export function replaceComponent(
   instanceId: string,
   section: Section,
   name: string,
   entry: ComponentEntry,
-  options: { expectedRevision?: number } = {},
+  options: { expectedRevision?: number; replace?: boolean; restart?: boolean } = {},
 ): Promise<ComponentChange> {
   return call(http.put(instancePath(instanceId, COLLECTION[section], name), entry, { params: options }));
 }

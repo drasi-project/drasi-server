@@ -662,3 +662,66 @@ async fn a_live_view_is_relayed_from_the_servers_own_reaction() -> Result<()> {
     .context("the inputs of closed views stayed")??;
     server.stop().await
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_component_edit_can_replace_or_restart_the_component() -> Result<()> {
+    let (_directory, server) = start().await?;
+    let reactions = format!("{BASE}/reactions");
+    let printer = server
+        .get(&format!("{reactions}/printer?exact=true"))
+        .await?;
+    let id = printer["id"].as_str().context("id")?.to_string();
+    let body = "kind: drasi.standard/log\ninputs: [all-ticks]";
+
+    // The same entry with `replace` recreates the component: the change has
+    // no operation and the directive by ID.
+    let replaced = server
+        .send(
+            Method::PUT,
+            &format!("{reactions}/printer?replace=true"),
+            body,
+        )
+        .await?;
+    assert_eq!(replaced["change"]["directives"], json!([{"replace": [id]}]));
+    assert!(replaced["change"]["operations"]
+        .as_array()
+        .is_some_and(Vec::is_empty));
+    assert_journaled(&server, &replaced).await?;
+
+    // A change of its inputs with `replace`, for a factory that binds its
+    // own inputs.
+    let rebound = server
+        .send(
+            Method::PATCH,
+            &format!("{reactions}/printer?replace=true"),
+            "inputs: [inbox-items]",
+        )
+        .await?;
+    assert_eq!(rebound["change"]["directives"], json!([{"replace": [id]}]));
+    assert_eq!(rebound["component"]["inputs"], json!(["inbox-items"]));
+
+    let restarted = server
+        .send(
+            Method::PATCH,
+            &format!("{reactions}/printer?restart=true"),
+            "{}",
+        )
+        .await?;
+    assert_eq!(
+        restarted["change"]["directives"],
+        json!([{"restart": [id]}])
+    );
+    assert!(restarted["revision"].as_u64() > rebound["revision"].as_u64());
+
+    // A removal keeps nothing to replace or restart.
+    let (status, refused) = server
+        .request(
+            Method::DELETE,
+            &format!("{reactions}/printer?restart=true"),
+            None,
+        )
+        .await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert!(server.get(&format!("{reactions}/printer")).await.is_ok());
+    server.stop().await
+}

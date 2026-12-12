@@ -82,6 +82,7 @@ export default function ComponentEditor({ instanceId, target, components, schema
   const [saving, setSaving] = useState(false);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [failure, setFailure] = useState<{ message: string } | null>(null);
+  const [directive, setDirective] = useState<"" | "replace" | "restart">("");
 
   const kinds = schema.kindsFor(section);
   // The form edits literal values; a reference (`${env:...}`) is written in Entry YAML.
@@ -167,7 +168,7 @@ export default function ComponentEditor({ instanceId, target, components, schema
     setFailure(null);
     try {
       const result = existing
-        ? await replaceComponent(instanceId, section, name, value)
+        ? await replaceComponent(instanceId, section, name, value, directive ? { [directive]: true } : {})
         : await createComponent(instanceId, section, name.trim(), value);
       onSaved(`${existing ? "Updated" : "Created"} ${SECTION_NOUN[section]} ${name} (revision ${result.revision})`);
     } catch (error) {
@@ -400,6 +401,21 @@ export default function ComponentEditor({ instanceId, target, components, schema
         )}
       </div>
 
+      {existing && (
+        <div className="flex-shrink-0 border-t border-drasi-border px-4 pt-3">
+          <Field label="When saved">
+            <select
+              value={directive}
+              onChange={(event) => setDirective(event.target.value as "" | "replace" | "restart")}
+              className="field-input"
+            >
+              <option value="">Apply the change as planned</option>
+              <option value="replace">Recreate the component (replace), even if unchanged</option>
+              <option value="restart">Restart the component without reconstruction</option>
+            </select>
+          </Field>
+        </div>
+      )}
       <div className="flex-shrink-0 border-t border-drasi-border p-4 flex items-center justify-between">
         <button onClick={onClose} className="action-btn-ghost">Cancel</button>
         <button

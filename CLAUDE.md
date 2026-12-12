@@ -252,7 +252,7 @@ The server exposes a versioned REST API on port 8080 by default. All API endpoin
 ### Definitions
 
 - `GET /api/v1/instances/{instanceId}/definition` - Export (`?exact=true`; `Accept: application/yaml` for YAML)
-- `PUT /api/v1/instances/{instanceId}/definition` - Apply (`?mode=replace|merge&requestId=&expectedRevision=&retire=`); returns the receipt and the recorded change
+- `PUT /api/v1/instances/{instanceId}/definition` - Apply (`?mode=replace|merge&requestId=&expectedRevision=&retire=&replace=&restart=`; `replace` and `restart` name components and repeat once per name, read by `ApplyQuery::from_pairs`); returns the receipt and the recorded change
 - `POST /api/v1/instances/{instanceId}/definition/preview` - The change an apply would make
 - `GET /api/v1/instances/{instanceId}/definition/schema` - The definition schema of the registered kinds
 - `GET /api/v1/instances/{instanceId}/changes?after=N` - The journal of configuration changes
@@ -268,8 +268,9 @@ create, get, `PUT` replace, `PATCH` (JSON merge patch), `DELETE` and
 Create, replace and update merge that one entry (`ApplyMode::Merge`); a
 removal applies the exported definition without it (`ApplyMode::Replace`) at
 the revision it was exported from. Every edit takes `requestId` and
-`expectedRevision`, a removal `retire=true`, and returns the revision and the
-change. A removal deletes the component with everything it holds. `sources`, `queries` and `reactions` also have
+`expectedRevision`, a removal `retire=true`, a create, replace or update
+`replace=true` or `restart=true` (the directive names the component), and
+returns the revision and the change. A removal deletes the component with everything it holds. `sources`, `queries` and `reactions` also have
 `start`, `stop`, `events`, `events/stream`, `logs`, `logs/stream`; sources
 have `push`, a proxy to a
 `drasi.network/http-source` listener (`source_push.rs`). Refused bodies

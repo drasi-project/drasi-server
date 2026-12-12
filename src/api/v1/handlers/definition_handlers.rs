@@ -16,7 +16,7 @@ use serde::Deserialize;
 use std::sync::Arc;
 
 use super::{get_instance_or_error, require_writable, write_back, InstancePath};
-use crate::api::shared::error::ErrorResponse;
+use crate::api::shared::error::{error_codes, ErrorResponse};
 use crate::api::shared::extractor::ConfigBody;
 use crate::api::shared::{ApiResponse, AppliedChange};
 use crate::instance_registry::InstanceRegistry;
@@ -33,9 +33,11 @@ pub enum ApplyModeParam {
     Merge,
 }
 
-/// The options of an apply or preview.
+/// The options of an apply or preview. `replace` and `restart` are the
+/// directives that name components (7.5): repeat the parameter once per
+/// component, for example `?restart=orders&restart=alerts`.
 #[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
 pub struct ApplyQuery {
     /// `replace` (default) or `merge`.
@@ -47,16 +49,72 @@ pub struct ApplyQuery {
     pub expected_revision: Option<u64>,
     /// Authorise retiring the recovery state the request removes (`retire`).
     pub retire: Option<bool>,
+    /// Recreate this component even if it is unchanged (`replace`), for
+    /// example to change the inputs of a component whose factory binds its
+    /// own inputs. Names a component the request keeps; repeat for each.
+    #[param(style = Form, explode)]
+    pub replace: Option<Vec<String>>,
+    /// Restart this component without reconstructing it (`restart`). Names
+    /// a component the request keeps; repeat for each.
+    #[param(style = Form, explode)]
+    pub restart: Option<Vec<String>>,
 }
 
+/// The query parameters whose value is a list, one entry per occurrence.
+const LIST_PARAMETERS: [&str; 2] = ["replace", "restart"];
+
 impl ApplyQuery {
+    /// Reads the query's parameters, each list parameter once per
+    /// occurrence. An unknown parameter or an invalid value is refused.
+    pub(crate) fn from_pairs(pairs: Vec<(String, String)>) -> Result<Self, ErrorResponse> {
+        let mut fields = serde_json::Map::new();
+        for (key, value) in pairs {
+            if LIST_PARAMETERS.contains(&key.as_str()) {
+                if let serde_json::Value::Array(values) = fields
+                    .entry(key)
+                    .or_insert_with(|| serde_json::Value::Array(Vec::new()))
+                {
+                    values.push(serde_json::Value::String(value));
+                }
+                continue;
+            }
+            let value = match key.as_str() {
+                "expectedRevision" => value
+                    .parse::<u64>()
+                    .map(serde_json::Value::from)
+                    .map_err(|_| invalid_parameter(&key, "a revision number"))?,
+                "retire" => value
+                    .parse::<bool>()
+                    .map(serde_json::Value::from)
+                    .map_err(|_| invalid_parameter(&key, "`true` or `false`"))?,
+                _ => serde_json::Value::String(value),
+            };
+            if fields.insert(key.clone(), value).is_some() {
+                return Err(ErrorResponse::new(
+                    error_codes::INVALID_REQUEST,
+                    format!("the query parameter `{key}` is given more than once"),
+                ));
+            }
+        }
+        serde_json::from_value(serde_json::Value::Object(fields)).map_err(|error| {
+            ErrorResponse::new(
+                error_codes::INVALID_REQUEST,
+                format!("invalid query: {error}"),
+            )
+        })
+    }
+
     fn options(self) -> ApplyOptions {
-        let directives = self
-            .retire
-            .unwrap_or(false)
-            .then_some(Directive::Retire)
-            .into_iter()
-            .collect();
+        let mut directives = Vec::new();
+        if let Some(names) = self.replace {
+            directives.push(Directive::Replace(names));
+        }
+        if let Some(names) = self.restart {
+            directives.push(Directive::Restart(names));
+        }
+        if self.retire.unwrap_or(false) {
+            directives.push(Directive::Retire);
+        }
         ApplyOptions {
             mode: match self.mode.unwrap_or_default() {
                 ApplyModeParam::Replace => ApplyMode::Replace,
@@ -93,6 +151,13 @@ pub struct ChangesQuery {
 pub struct CloneInstanceRequest {
     /// The instance whose exported definition is merged into this one.
     pub source_instance_id: String,
+}
+
+fn invalid_parameter(key: &str, expected: &str) -> ErrorResponse {
+    ErrorResponse::new(
+        error_codes::INVALID_REQUEST,
+        format!("the query parameter `{key}` must be {expected}"),
+    )
 }
 
 fn parse_definition(text: &str) -> Result<GraphDefinition, ErrorResponse> {
@@ -150,8 +215,11 @@ pub async fn get_definition(
 /// The body is a graph definition, as YAML or JSON. With `mode=replace` (the
 /// default) it is the instance's whole desired state: DrasiLib creates what
 /// it adds, updates what differs and removes what it omits. With
-/// `mode=merge` it only adds and updates. The change is recorded in the
-/// instance's journal and returned with its receipt.
+/// `mode=merge` it only adds and updates. The directives `replace` (recreate
+/// a component even if unchanged), `restart` (restart it without
+/// reconstruction) and `retire` run once with the request; a request with
+/// directives and no difference is still a change. The change is recorded
+/// in the instance's journal and returned with its receipt.
 #[utoipa::path(
     put,
     path = "/api/v1/instances/{instanceId}/definition",
@@ -169,10 +237,11 @@ pub async fn apply_definition(
     Extension(read_only): Extension<Arc<bool>>,
     Extension(config_persistence): Extension<Option<Arc<ConfigPersistence>>>,
     Path(InstancePath { instance_id }): Path<InstancePath>,
-    Query(query): Query<ApplyQuery>,
+    Query(query): Query<Vec<(String, String)>>,
     body: String,
 ) -> Result<Json<ApiResponse<AppliedChange>>, ErrorResponse> {
     require_writable(*read_only, "apply definitions")?;
+    let query = ApplyQuery::from_pairs(query)?;
     let core = get_instance_or_error(&registry, &instance_id).await?;
     let definition = parse_definition(&body)?;
     let outcome = core.apply_definition(&definition, query.options()).await?;
@@ -203,9 +272,10 @@ pub async fn apply_definition(
 pub async fn preview_definition(
     Extension(registry): Extension<InstanceRegistry>,
     Path(InstancePath { instance_id }): Path<InstancePath>,
-    Query(query): Query<ApplyQuery>,
+    Query(query): Query<Vec<(String, String)>>,
     body: String,
 ) -> Result<Json<ApiResponse<ConfigurationChange>>, ErrorResponse> {
+    let query = ApplyQuery::from_pairs(query)?;
     let core = get_instance_or_error(&registry, &instance_id).await?;
     let definition = parse_definition(&body)?;
     let change = core

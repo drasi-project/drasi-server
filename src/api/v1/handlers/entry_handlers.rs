@@ -127,20 +127,33 @@ pub struct ComponentWriteQuery {
     /// replaces (`retire`). Required to remove a component whose recovery
     /// state is kept in a durable store.
     pub retire: Option<bool>,
+    /// Recreate the component even if the request leaves it unchanged
+    /// (`replace`), for example to change the inputs of a component whose
+    /// factory binds its own inputs. Not for a removal.
+    pub replace: Option<bool>,
+    /// Restart the component without reconstructing it (`restart`); a
+    /// component that is not running is left as it is. Not for a removal.
+    pub restart: Option<bool>,
 }
 
 impl ComponentWriteQuery {
-    fn options(&self, mode: ApplyMode, expected_revision: Option<u64>) -> ApplyOptions {
+    /// The apply options of a request on the component `name`.
+    fn options(&self, mode: ApplyMode, expected_revision: Option<u64>, name: &str) -> ApplyOptions {
+        let mut directives = Vec::new();
+        if self.replace.unwrap_or(false) {
+            directives.push(Directive::Replace(vec![name.to_owned()]));
+        }
+        if self.restart.unwrap_or(false) {
+            directives.push(Directive::Restart(vec![name.to_owned()]));
+        }
+        if self.retire.unwrap_or(false) {
+            directives.push(Directive::Retire);
+        }
         ApplyOptions {
             mode,
             request_id: self.request_id.clone(),
             expected_revision,
-            directives: self
-                .retire
-                .unwrap_or(false)
-                .then_some(Directive::Retire)
-                .into_iter()
-                .collect(),
+            directives,
         }
     }
 }
@@ -424,7 +437,7 @@ async fn merge_entry(
     let outcome = core
         .apply_definition(
             &definition,
-            query.options(ApplyMode::Merge, query.expected_revision),
+            query.options(ApplyMode::Merge, query.expected_revision, name),
         )
         .await?;
     Ok(outcome.change)
@@ -655,6 +668,16 @@ pub(crate) async fn remove(
         context.read_only,
         &format!("delete {}", collection.segment()),
     )?;
+    if query.replace.unwrap_or(false) || query.restart.unwrap_or(false) {
+        return Err(ErrorResponse::new(
+            error_codes::INVALID_REQUEST,
+            format!(
+                "`replace` and `restart` name a component the request keeps; removing {} '{}' keeps none",
+                collection.noun(),
+                path.id
+            ),
+        ));
+    }
     let core = get_instance_or_error(&context.registry, &path.instance_id).await?;
     if let Some(change) = replayed(&core, &query).await? {
         let outcome = outcome(
@@ -682,7 +705,7 @@ pub(crate) async fn remove(
     let applied = core
         .apply_definition(
             &definition,
-            query.options(ApplyMode::Replace, Some(revision)),
+            query.options(ApplyMode::Replace, Some(revision), &name),
         )
         .await
         .map_err(|error| {
