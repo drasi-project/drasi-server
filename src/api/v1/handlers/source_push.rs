@@ -155,9 +155,7 @@ pub async fn push_source_data(
     Json(body): Json<Value>,
 ) -> Result<Json<ApiResponse<Value>>, ErrorResponse> {
     let core = get_instance_or_error(&registry, &path.instance_id).await?;
-    let definition = core
-        .export_definition(ExportOptions { exact: true })
-        .await?;
+    let definition = core.export_definition(ExportOptions::exact()).await?;
     let (name, entry) = definition
         .sources
         .iter()

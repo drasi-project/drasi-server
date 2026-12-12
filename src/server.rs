@@ -810,7 +810,7 @@ impl DrasiServer {
             read_only: Arc::new(false),
             plugin_registry,
             plugin_orchestrator,
-            cors_allowed_origins: Vec::new(), // Permissive by default for programmatic usage
+            cors_allowed_origins: Vec::new(), // No cross-origin access unless origins are listed
             instance_host,
             instance_registry,
             loaded_configuration: None,
@@ -1264,20 +1264,7 @@ impl DrasiServer {
             info!("Web UI is disabled by configuration");
         }
 
-        let cors_layer = if self.cors_allowed_origins.is_empty() {
-            CorsLayer::permissive()
-        } else {
-            use tower_http::cors::AllowOrigin;
-            let origins: Vec<axum::http::HeaderValue> = self
-                .cors_allowed_origins
-                .iter()
-                .filter_map(|o| o.parse().ok())
-                .collect();
-            CorsLayer::new()
-                .allow_origin(AllowOrigin::list(origins))
-                .allow_methods(tower_http::cors::Any)
-                .allow_headers(tower_http::cors::Any)
-        };
+        let cors_layer = cors_layer(&self.cors_allowed_origins);
 
         if let Some(prometheus) = &self.prometheus {
             if prometheus.config.port.is_none() {
@@ -1307,6 +1294,69 @@ impl DrasiServer {
         }
 
         Ok(app)
+    }
+}
+
+/// The REST API's CORS layer: the listed origins and no other, so an empty
+/// list allows no cross-origin access.
+fn cors_layer(origins: &[String]) -> CorsLayer {
+    use tower_http::cors::{AllowOrigin, Any};
+    let origins: Vec<axum::http::HeaderValue> =
+        origins.iter().filter_map(|o| o.parse().ok()).collect();
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(origins))
+        .allow_methods(Any)
+        .allow_headers(Any)
+}
+
+#[cfg(test)]
+mod cors_tests {
+    use super::cors_layer;
+    use axum::{body::Body, http::Request, routing::get, Router};
+    use tower::ServiceExt;
+
+    /// The `Access-Control-Allow-Origin` a page on `origin` receives, for a
+    /// preflight and for the request itself.
+    async fn allowed(origins: &[&str], origin: &str) -> [Option<String>; 2] {
+        let origins: Vec<String> = origins.iter().map(|o| o.to_string()).collect();
+        let app = Router::new()
+            .route("/api/v1/health", get(|| async { "ok" }))
+            .layer(cors_layer(&origins));
+        let mut answers = [None, None];
+        for (index, method) in ["OPTIONS", "GET"].into_iter().enumerate() {
+            let mut request = Request::builder()
+                .method(method)
+                .uri("/api/v1/health")
+                .header("origin", origin);
+            if method == "OPTIONS" {
+                request = request.header("access-control-request-method", "GET");
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            answers[index] = response
+                .headers()
+                .get("access-control-allow-origin")
+                .map(|value| value.to_str().unwrap().to_owned());
+        }
+        answers
+    }
+
+    #[tokio::test]
+    async fn the_api_allows_no_cross_origin_access_unless_the_origin_is_listed() {
+        let origin = "http://dashboard.example:3000";
+        assert_eq!(allowed(&[], origin).await, [None, None]);
+        assert_eq!(
+            allowed(&["http://other.example"], origin).await,
+            [None, None]
+        );
+        let listed = Some(origin.to_string());
+        assert_eq!(
+            allowed(&["http://other.example", origin], origin).await,
+            [listed.clone(), listed]
+        );
     }
 }
 

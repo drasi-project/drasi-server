@@ -43,7 +43,9 @@ pub struct DrasiServerConfig {
     /// API version marker for file identification (e.g., "drasi.io/v1")
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_version: Option<String>,
-    /// Server bind address
+    /// Server bind address (default `127.0.0.1`, this machine only). Remote
+    /// access, for example from outside a container, needs it written, such
+    /// as `0.0.0.0`; the API has no authentication.
     #[serde(default = "default_host")]
     #[schema(schema_with = string_schema)]
     pub host: ConfigValue<String>,
@@ -89,8 +91,9 @@ pub struct DrasiServerConfig {
     pub hot_reload_debounce_ms: u64,
     /// Allowed CORS origins for the REST API.
     ///
-    /// When empty (default), all origins are permitted (`CorsLayer::permissive()`).
-    /// When set, only the listed origins are allowed.
+    /// When empty (default), no cross-origin access is allowed: a browser
+    /// page served from another origin cannot call the API until that
+    /// origin is listed. The Server's own UI (`/ui`) is same-origin.
     /// Example: `["http://localhost:3000", "https://dashboard.example.com"]`
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cors_allowed_origins: Vec<String>,
@@ -109,7 +112,7 @@ impl Default for DrasiServerConfig {
     fn default() -> Self {
         Self {
             api_version: None,
-            host: ConfigValue::Static("0.0.0.0".to_string()),
+            host: default_host(),
             port: ConfigValue::Static(8080),
             log_level: ConfigValue::Static("info".to_string()),
             persist_config: true,
@@ -130,7 +133,7 @@ impl Default for DrasiServerConfig {
 }
 
 fn default_host() -> ConfigValue<String> {
-    ConfigValue::Static("0.0.0.0".to_string())
+    ConfigValue::Static("127.0.0.1".to_string())
 }
 
 fn default_port() -> ConfigValue<u16> {
@@ -526,5 +529,21 @@ mod tests {
             serde_yaml::from_str("corsAllowedOrigins: [\"http://localhost:3000\"]\n")
                 .expect("config");
         assert_eq!(config.cors_allowed_origins, vec!["http://localhost:3000"]);
+    }
+
+    /// A configuration that omits `host` and `corsAllowedOrigins` binds
+    /// this machine only and allows no cross-origin access.
+    #[test]
+    fn omitted_host_and_cors_settings_take_the_safe_defaults() {
+        let local = ConfigValue::Static("127.0.0.1".to_string());
+        for config in [
+            serde_yaml::from_str::<DrasiServerConfig>("instances: []\n").expect("config"),
+            DrasiServerConfig::default(),
+        ] {
+            assert_eq!(config.host, local);
+            assert!(config.cors_allowed_origins.is_empty());
+        }
+        let remote: DrasiServerConfig = serde_yaml::from_str("host: 0.0.0.0\n").expect("config");
+        assert_eq!(remote.host, ConfigValue::Static("0.0.0.0".to_string()));
     }
 }

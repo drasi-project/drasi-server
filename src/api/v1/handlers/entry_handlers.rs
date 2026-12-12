@@ -224,9 +224,7 @@ fn refused(location: impl Into<String>, message: impl Into<String>) -> ErrorResp
 }
 
 async fn exported(core: &DrasiLib) -> Result<GraphDefinition, ErrorResponse> {
-    Ok(core
-        .export_definition(ExportOptions { exact: true })
-        .await?)
+    Ok(core.export_definition(ExportOptions::exact()).await?)
 }
 
 /// The kinds the registered plugins declare as queries.
@@ -697,10 +695,16 @@ pub(crate) async fn remove(
         Some(revision) => revision,
         None => core.management_status().await?.revision,
     };
-    let mut definition = exported(&core).await?;
+    let current = exported(&core).await?;
     let membership = Membership::of(collection, &core, &context.host).await;
-    let (name, _) = find(&definition, collection, &membership, &path.id)
+    let (name, _) = find(&current, collection, &membership, &path.id)
         .ok_or_else(|| collection.not_found(&path.id))?;
+    // The applied definition writes only the IDs its author wrote; every
+    // other component keeps its ID by its name. An exact one would make
+    // every allocated ID an authored one.
+    let mut definition = core
+        .export_definition(ExportOptions::authored_ids())
+        .await?;
     definition.section_mut(collection.section()).remove(&name);
     let applied = core
         .apply_definition(

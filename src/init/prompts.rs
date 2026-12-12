@@ -41,8 +41,10 @@ pub fn prompt_server_settings() -> Result<ServerSettings> {
     println!("Server Settings");
     println!("---------------");
 
-    hint("IP address to bind to (0.0.0.0 for all interfaces)");
-    let host = Text::new("Server host:").with_default("0.0.0.0").prompt()?;
+    hint("IP address to bind to (127.0.0.1: this machine only; 0.0.0.0: all interfaces, as in a container; the API has no authentication)");
+    let host = Text::new("Server host:")
+        .with_default("127.0.0.1")
+        .prompt()?;
 
     hint("Port for the REST API");
     let port_str = Text::new("Server port:").with_default("8080").prompt()?;

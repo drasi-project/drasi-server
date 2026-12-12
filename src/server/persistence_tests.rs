@@ -203,3 +203,99 @@ async fn a_written_back_definition_keeps_its_configuration_references() -> Resul
     );
     Ok(())
 }
+
+/// `persistConfig` writes back the component IDs the author wrote and no
+/// other, so an ID DrasiLib allocated never becomes an authored one, and
+/// the authored ID survives a write-back and a restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_write_back_keeps_exactly_the_authored_ids() -> Result<()> {
+    const CHOSEN: &str = "6d0c9b8e-2f4a-4c1d-9e7b-3a5f0c2d1e47";
+    let authored = DEFINITION
+        .replace(
+            "  id: counters\n",
+            "  id: counters\n  allowExternalComponentIds: true\n",
+        )
+        .replace(
+            "    kind: drasi.standard/mock\n",
+            &format!("    kind: drasi.standard/mock\n    id: {CHOSEN}\n"),
+        );
+    let directory = tempfile::tempdir()?;
+    let port = free_port()?;
+    let config = write_config(directory.path(), port, &authored, true, false)?;
+    let written_ids = |path: &Path| -> Result<Vec<(String, Option<String>)>> {
+        let written: crate::config::DrasiServerConfig =
+            serde_yaml::from_str(&std::fs::read_to_string(path)?)?;
+        let source = written.instances[0].definition_source()?;
+        let definition = source.definition().context("written definition")?;
+        Ok(definition
+            .components()
+            .map(|(_, name, entry)| (name.clone(), entry.id.as_ref().map(|id| id.to_string())))
+            .collect())
+    };
+    let server = Running::start(&config, port).await?;
+    server.results("all-ticks").await?;
+    let added = server
+        .send(
+            reqwest::Method::POST,
+            "/instances/counters/queries",
+            EVEN_TICKS,
+        )
+        .await?;
+    assert!(added.get("writeBackError").is_none(), "{added}");
+    server.stop().await?;
+    let expected = vec![
+        ("ticks".to_string(), Some(CHOSEN.to_string())),
+        ("all-ticks".to_string(), None),
+        ("even-ticks".to_string(), None),
+    ];
+    let mut written = written_ids(&config)?;
+    written.sort();
+    let mut sorted = expected.clone();
+    sorted.sort();
+    assert_eq!(written, sorted);
+
+    // A restart from the written file keeps the authored ID, and the next
+    // write-back still writes only that one.
+    let port = free_port()?;
+    let restarted = std::fs::read_to_string(&config)?.replace(
+        &format!("port: {}", server_port(&config)?),
+        &format!("port: {port}"),
+    );
+    std::fs::write(&config, restarted)?;
+    let server = Running::start(&config, port).await?;
+    server.results("even-ticks").await?;
+    let exact = server
+        .get("/instances/counters/definition?exact=true")
+        .await?;
+    assert_eq!(exact["sources"]["ticks"]["id"], json!(CHOSEN));
+    let (status, removed) = server
+        .request(
+            reqwest::Method::DELETE,
+            "/instances/counters/queries/all-ticks",
+            None,
+        )
+        .await?;
+    assert!(status.is_success(), "{status} {removed}");
+    assert!(removed["data"].get("writeBackError").is_none(), "{removed}");
+    server.stop().await?;
+    let mut written = written_ids(&config)?;
+    written.sort();
+    assert_eq!(
+        written,
+        vec![
+            ("even-ticks".to_string(), None),
+            ("ticks".to_string(), Some(CHOSEN.to_string())),
+        ]
+    );
+    Ok(())
+}
+
+/// The `port` a written Server configuration names.
+fn server_port(config: &Path) -> Result<u16> {
+    let written: crate::config::DrasiServerConfig =
+        serde_yaml::from_str(&std::fs::read_to_string(config)?)?;
+    match written.port {
+        crate::api::models::ConfigValue::Static(port) => Ok(port),
+        other => anyhow::bail!("a static port, not {other:?}"),
+    }
+}

@@ -173,8 +173,9 @@ operation. No unscoped or first-instance component routes are registered.
 DrasiLib's stored configuration is the only source of truth. With a
 configuration store, the definition seeds the instance only once; without one,
 it seeds every start. When `persistConfig` is on, `ConfigPersistence::save()`
-exports each instance's current definition (`export_definition`, normal form,
-with `instance.id`) and writes it back where the instance's configuration names
+exports each instance's current definition (`export_definition` with
+`ExportOptions::authored_ids()`: normal form, `instance.id`, and only the
+component and step IDs the author wrote) and writes it back where the instance's configuration names
 it: inline, or to its `definitionFile`. References are written as stored; a
 secret is never resolved into the file.
 

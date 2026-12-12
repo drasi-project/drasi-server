@@ -15,6 +15,8 @@
 apiVersion: drasi.io/v1
 host: 0.0.0.0
 port: 8280
+# The Trading app (Vite, port 5273) calls the API from another origin.
+corsAllowedOrigins: ["http://localhost:5273", "http://127.0.0.1:5273"]
 logLevel: info
 persistConfig: false
 verifyPlugins: true

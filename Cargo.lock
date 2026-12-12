@@ -2437,6 +2437,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "drasi-contracts",
+ "drasi-network-common",
  "drasi-plugin-sdk",
  "drasi-reaction-common",
  "drasi-template-common",

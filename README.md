@@ -311,7 +311,8 @@ working directory.
   definition back after every accepted change through the API: inline into the
   Server configuration, or to the instance's `definitionFile`. The definition is
   the one DrasiLib exports, in normal form: comments and formatting are not
-  kept.
+  kept. It keeps the component and step `id`s the author wrote, and writes no
+  ID DrasiLib allocated.
 - Environment, secret and parameter references (`${env:NAME}`,
   `${secret:NAME}`, `${param:NAME}`) are stored as written and resolved again
   at each start.
@@ -373,8 +374,9 @@ Server-wide settings support environment variables as `${VAR}` or
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `host` | string | `0.0.0.0` | Server bind address |
+| `host` | string | `127.0.0.1` | Server bind address. The default serves this machine only; remote access (for example from outside a container) needs `host` written, such as `0.0.0.0`. The API has no authentication. |
 | `port` | integer | `8080` | Server port |
+| `corsAllowedOrigins` | array | `[]` | Browser origins allowed to call the API cross-origin. Empty allows none; a page served from another origin (such as a Vite dev server) must be listed, for example `["http://localhost:5173"]`. The Server's own UI is same-origin. |
 | `logLevel` | string | `info` | Log level: `trace`, `debug`, `info`, `warn`, `error` |
 | `persistConfig` | boolean | `true` | Enable saving API changes to config file |
 | `pluginRegistry` | string | `ghcr.io/drasi-project` | Default OCI registry for plugin resolution |

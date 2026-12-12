@@ -44,6 +44,11 @@ Configuration is managed via **volume mounting**. The `config/` directory on you
 1. Edit `config/server.yaml` on your host machine using your favorite editor
 2. Restart the server: `docker compose restart drasi-server`
 
+Keep `host: 0.0.0.0` in a configuration a container runs: the Server binds
+`127.0.0.1` by default, which is unreachable through a published port. A
+browser page served from another origin must also be listed in
+`corsAllowedOrigins`; the default allows no cross-origin access.
+
 ```bash
 # Edit configuration
 nano config/server.yaml

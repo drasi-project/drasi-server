@@ -1,6 +1,8 @@
 apiVersion: drasi.io/v1
 host: 0.0.0.0
 port: 8380
+# The playground app (Vite, port 5373) calls the API from another origin.
+corsAllowedOrigins: ["http://localhost:5373", "http://127.0.0.1:5373"]
 logLevel: info
 persistConfig: true
 

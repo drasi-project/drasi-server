@@ -198,6 +198,7 @@ pub async fn get_definition(
     let definition = core
         .export_definition(ExportOptions {
             exact: query.exact.unwrap_or(false),
+            ..ExportOptions::default()
         })
         .await?;
     if wants_yaml(&headers) {

@@ -43,10 +43,12 @@ pub struct ConfigPersistence {
 }
 
 /// The definition an instance exports, carrying its instance ID so that
-/// the next start selects the same instance.
+/// the next start selects the same instance, and the component and step IDs
+/// its author wrote (and no other, so an allocated ID never becomes an
+/// authored one).
 pub async fn current_definition(core: &drasi_lib::DrasiLib, id: &str) -> Result<GraphDefinition> {
     let mut definition = core
-        .export_definition(ExportOptions::default())
+        .export_definition(ExportOptions::authored_ids())
         .await
         .with_context(|| format!("Failed to export the definition of instance '{id}'"))?;
     definition.instance.get_or_insert_with(Default::default).id = Some(id.to_string());
