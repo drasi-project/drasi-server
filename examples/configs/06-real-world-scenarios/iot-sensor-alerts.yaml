@@ -58,7 +58,9 @@ instances:
         sensor-ingest:
           kind: drasi.network/http-source
           config:
-            host: 0.0.0.0
+            # Plugins refuse an unauthenticated listener on any address but
+            # loopback; set authToken (or allowUnauthenticated: true) to change it.
+            host: 127.0.0.1
             port: 9000
             timeoutMs: 30000
       transformers:
@@ -141,7 +143,11 @@ instances:
           kind: drasi.network/sse-reaction
           inputs: [all-readings, high-temp-alerts, freeze-alerts, humidity-alerts, sensor-stats]
           config:
-            host: 0.0.0.0
+            # The SSE plugin refuses an unauthenticated listener on any address
+            # but loopback; set authToken (or allowUnauthenticated: true) to change it.
+            host: 127.0.0.1
+            # The dashboard page's origin, which reads the stream cross-origin.
+            corsAllowedOrigins: ['${env:SSE_ALLOWED_ORIGIN:-http://localhost:3000}']
             port: 8081
             ssePath: /sensors
             heartbeatIntervalMs: 15000
@@ -177,7 +183,7 @@ instances:
                   added:
                     url: /alerts/critical
                     method: POST
-                    body: '{"alert": "FREEZING_DETECTED", "sensorId": "{{after.SensorId}}", "temperature": {{after.Temperature}}, "location": "{{after.Location}}", "alertType": "{{after.AlertType}}", "priority": "critical"}'
+                    template: '{"alert": "FREEZING_DETECTED", "sensorId": "{{after.SensorId}}", "temperature": {{after.Temperature}}, "location": "{{after.Location}}", "alertType": "{{after.AlertType}}", "priority": "critical"}'
                     headers:
                       Content-Type: application/json
                       X-Alert-Priority: critical

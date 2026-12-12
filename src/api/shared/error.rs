@@ -48,7 +48,6 @@ pub mod error_codes {
     pub const QUERY_START_FAILED: &str = "QUERY_START_FAILED";
     pub const QUERY_STOP_FAILED: &str = "QUERY_STOP_FAILED";
     pub const QUERY_DELETE_FAILED: &str = "QUERY_DELETE_FAILED";
-    pub const QUERY_RESULTS_UNAVAILABLE: &str = "QUERY_RESULTS_UNAVAILABLE";
 
     pub const REACTION_CREATE_FAILED: &str = "REACTION_CREATE_FAILED";
     pub const REACTION_NOT_FOUND: &str = "REACTION_NOT_FOUND";
@@ -901,7 +900,6 @@ mod tests {
             error_codes::QUERY_START_FAILED,
             error_codes::QUERY_STOP_FAILED,
             error_codes::QUERY_DELETE_FAILED,
-            error_codes::QUERY_RESULTS_UNAVAILABLE,
             error_codes::REACTION_CREATE_FAILED,
             error_codes::REACTION_NOT_FOUND,
             error_codes::REACTION_START_FAILED,

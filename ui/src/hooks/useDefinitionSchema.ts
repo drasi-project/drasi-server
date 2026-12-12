@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  SECTION_ROLE,
   getDefinitionSchema,
   listKinds,
   toApiError,
@@ -12,8 +11,8 @@ export interface KindOption {
   kind: string;
   displayName?: string;
   description?: string;
-  /** False when the Server does not report the kind's role (a built-in kind). */
-  roleKnown: boolean;
+  /** False when no plugin reports the kind (a built-in kind). */
+  sectionKnown: boolean;
 }
 
 export interface DefinitionSchema {
@@ -79,15 +78,15 @@ export function useDefinitionSchema(instanceId?: string): DefinitionSchema {
     const info = new Map(kinds.map((kind) => [kind.kind, kind]));
     return [...kindConfigSchemas(schema).keys()]
       .filter((kind) => {
-        const role = info.get(kind)?.role;
-        return role === undefined || role === SECTION_ROLE[section];
+        const known = info.get(kind)?.section;
+        return known === undefined || known === section;
       })
       .sort()
       .map((kind) => ({
         kind,
         displayName: info.get(kind)?.displayName,
         description: info.get(kind)?.description,
-        roleKnown: info.get(kind)?.role !== undefined,
+        sectionKnown: info.has(kind),
       }));
   }, [kinds, schema]);
 

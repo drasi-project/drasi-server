@@ -147,10 +147,18 @@ async function feed(evidence: Evidence, probe: ProbeReading, operation: FeedOper
   await sendReading(endpoints.feed, probe, operation);
   command.completed = true;
 }
+/** The rows of the reaction's snapshot of `queryId`: results come only from the reaction. */
+async function snapshotRows(request: APIRequestContext, evidence: Evidence, queryId: QueryId) {
+  const response = await observe(request, evidence, web, `/snapshot/${queryId}`);
+  expect(response.status, `GET /snapshot/${queryId}: ${response.body}`).toBe(200);
+  const changes: unknown = JSON.parse(response.body);
+  assert(Array.isArray(changes) && changes.every(change => object(change) && change.operation === 'ADD'),
+    'Expected the reaction\'s snapshot: ADD changes');
+  return changes.map(change => (change as { after: unknown }).after);
+}
 async function baseline(request: APIRequestContext, evidence: Evidence, north: number, south: number | null) {
-  await expect.poll(async () => Promise.all(queryIds.map(async queryId =>
-    data((await successful(request, evidence, `${instance}/queries/${queryId}/results`)).body),
-  )), { message: 'The actual REST baseline must contain the processed source mutations' }).toEqual([
+  await expect.poll(async () => Promise.all(queryIds.map(queryId => snapshotRows(request, evidence, queryId))),
+    { message: 'The reaction\'s snapshot must contain the processed source mutations' }).toEqual([
     [{ probeId: probes[0].probeId, room: 'North', temperatureC: north }],
     south === null ? [] : [{ probeId: probes[1].probeId, room: 'South', temperatureC: south }],
   ]);
@@ -163,7 +171,7 @@ const room = (page: Page, name: 'North' | 'South') => page.getByRole('region', {
 const connection = (page: Page) => page.getByRole('region', { name: 'Connection', exact: true });
 const streams = (evidence: Evidence) => evidence.requests.filter(request => new URL(request.url).pathname === '/events');
 const reads = (evidence: Evidence, queryId: QueryId) => evidence.requests.filter(request =>
-  new URL(request.url).pathname === `${instance}/queries/${queryId}/results`).length;
+  new URL(request.url).pathname === `/snapshot/${queryId}`).length;
 async function visible(page: Page, evidence: Evidence, north: number, south: number | null) {
   await expect(connection(page).getByRole('status')).toHaveText('Connection: stream open');
   for (const [index, probe] of probes.entries()) {
@@ -189,7 +197,7 @@ function readOnly(evidence: Evidence) {
   expect(evidence.requests.filter(request => new URL(request.url).origin !== web)).toEqual([]);
   expect(evidence.requests.filter(request =>
     new URL(request.url).pathname.startsWith('/api/') &&
-    !/^\/api\/v1\/instances\/cold-chain\/(?:queries\/(?:north-room|south-room)(?:\/results)?|reactions\/cold-chain-events)$/
+    !/^\/api\/v1\/instances\/cold-chain\/(?:queries\/(?:north-room|south-room)(?:\/status)?|reactions\/cold-chain-events(?:\/status)?)$/
       .test(new URL(request.url).pathname))).toEqual([]);
 }
 async function keyboard(page: Page, evidence: Evidence, entry: Entry) {

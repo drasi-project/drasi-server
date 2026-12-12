@@ -2,7 +2,7 @@
 # Licensed under the Apache License, Version 2.0.
 
 # A Drasi Server configuration with one instance, described by its graph
-# definition. It replaces the generator `examples/native-mssql.rs`.
+# definition.
 # The plugins its definition names must be installed in the plugins directory.
 
 apiVersion: drasi.io/v1
@@ -60,12 +60,12 @@ instances:
             maxStreams: 2
             receiptsPerStream: 64
           config:
-            host: ${env-json:DRASI_MSSQL_SINK_HOST}
-            port: ${env-json:DRASI_MSSQL_SINK_PORT}
-            database: ${env-json:DRASI_MSSQL_SINK_DATABASE}
-            user: ${env-json:DRASI_MSSQL_SINK_USER}
-            password: ${env-json:DRASI_MSSQL_SINK_PASSWORD}
-            encryption: ${env-json:DRASI_MSSQL_SINK_ENCRYPTION}
-            trustServerCertificate: ${env-json:DRASI_MSSQL_SINK_TRUST_SERVER_CERTIFICATE}
-            defaultTemplate: ${env-json:DRASI_MSSQL_SINK_DEFAULT_TEMPLATE}
+            host: ${env-json:DRASI_MSSQL_REACTION_HOST}
+            port: ${env-json:DRASI_MSSQL_REACTION_PORT}
+            database: ${env-json:DRASI_MSSQL_REACTION_DATABASE}
+            user: ${env-json:DRASI_MSSQL_REACTION_USER}
+            password: ${env-json:DRASI_MSSQL_REACTION_PASSWORD}
+            encryption: ${env-json:DRASI_MSSQL_REACTION_ENCRYPTION}
+            trustServerCertificate: ${env-json:DRASI_MSSQL_REACTION_TRUST_SERVER_CERTIFICATE}
+            defaultTemplate: ${env-json:DRASI_MSSQL_REACTION_DEFAULT_TEMPLATE}
             deliveryGuarantee: atLeastOnce

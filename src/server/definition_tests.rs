@@ -51,6 +51,7 @@ transformers:
 pub(super) struct Running {
     pub(super) base: String,
     client: reqwest::Client,
+    instances: crate::instance_registry::InstanceRegistry,
     cleanup: super::ServerCleanupHandle,
     run: tokio::task::JoinHandle<Result<()>>,
 }
@@ -73,6 +74,7 @@ impl Running {
         .finish()
         .await?;
         let cleanup = server.cleanup_handle();
+        let instances = server.instance_registry.clone();
         let run = tokio::spawn(server.run());
         let running = Self {
             base: format!("http://127.0.0.1:{port}/api/v1"),
@@ -80,6 +82,7 @@ impl Running {
                 .no_proxy()
                 .timeout(Duration::from_secs(10))
                 .build()?,
+            instances,
             cleanup,
             run,
         };
@@ -141,15 +144,17 @@ impl Running {
         Ok((status, response.json().await?))
     }
 
+    /// The current results of `query` once it has any, read from the
+    /// instance itself: the Server serves results only through reactions.
     pub(super) async fn results(&self, query: &str) -> Result<Vec<Value>> {
+        let name = drasi_lib::ComponentName::try_new(query)?;
         tokio::time::timeout(Duration::from_secs(30), async {
             loop {
-                if let Ok(results) = self
-                    .get(&format!("/instances/counters/queries/{query}/results"))
-                    .await
-                {
-                    if let Some(rows) = results.as_array().filter(|rows| !rows.is_empty()) {
-                        return rows.clone();
+                if let Some(core) = self.instances.get("counters").await {
+                    if let Ok(rows) = core.get_query_results_by_name(&name).await {
+                        if !rows.is_empty() {
+                            return rows;
+                        }
                     }
                 }
                 tokio::time::sleep(Duration::from_millis(50)).await;

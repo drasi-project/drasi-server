@@ -9,7 +9,7 @@ The **Drasi Server** extension provides tools for managing and debugging Drasi S
 - **Saved Servers**: Maintain a list of Drasi Server connections and switch between them
 - **CodeLens Support**: Preview and apply a whole graph definition, apply one component, or launch the server, from inline actions
 - **Launch Server**: Start a drasi-server instance from a config file with a single click
-- **Query Debugger**: Debug queries with real-time results in a webview
+- **Query Watch**: A query's live rows in a webview, read through an SSE reaction that reads the query (the Server serves no query results itself). For a query without one, the extension offers to add a `drasi.network/sse-reaction` to the instance's definition.
 - **Event & Log Streaming**: Stream events and logs from sources, queries, and reactions in real time
 - **Definitions and changes**: Export an instance's definition as YAML and read its journal of configuration changes
 - **YAML Intellisense**: The schema of Server configuration files and graph definitions, with the `config` schema of every kind the connected Server registered, for autocompletion and validation

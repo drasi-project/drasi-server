@@ -33,7 +33,7 @@ afterEach(async () => {
     expect(server.fetch.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
     expect(server.fetch.mock.calls.every(([url]) => String(url).startsWith(
       `${refs.serverUrl}/api/v1/instances/${encodeURIComponent(refs.instanceId)}/`,
-    ))).toBe(true);
+    ) || String(url).startsWith(`${new URL(refs.reaction.endpoint).origin}/snapshot/`))).toBe(true);
   }
   vi.useRealTimers();
 });

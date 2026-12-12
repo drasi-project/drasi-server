@@ -38,7 +38,11 @@ async function get(url) {
   return response.json();
 }
 
-export async function waitForQueries(rest, directory, checkServer) {
+/**
+ * Waits until both queries run and the reaction's snapshot of each holds one
+ * row. Results come only from the reaction: `events` is its listener.
+ */
+export async function waitForQueries(rest, events, directory, checkServer) {
   const snapshots = {};
   const deadline = Date.now() + 60_000;
   let ready = false;
@@ -59,12 +63,12 @@ export async function waitForQueries(rest, directory, checkServer) {
       }
       if (allRunning) {
         for (const query of ['north-room', 'south-room']) {
-          const body = await get(`${rest}/api/v1/instances/cold-chain/queries/${query}/results`);
-          assert(body?.success === true && Array.isArray(body.data),
-            `Invalid results response for ${query}; see ${directory}/server.log`);
+          const body = await get(`${events}/snapshot/${query}`);
+          assert(Array.isArray(body) && body.every(change => change?.operation === 'ADD'),
+            `Invalid snapshot of ${query}; see ${directory}/server.log`);
           snapshots[query] = body;
         }
-        ready = Object.values(snapshots).every(body => body.data.length === 1);
+        ready = Object.values(snapshots).every(body => body.length === 1);
         if (ready) break;
       }
     } catch (error) {
@@ -152,7 +156,7 @@ export async function startExample(env = process.env) {
     child.stdout.pipe(log, { end: false });
     child.stderr.pipe(log, { end: false });
     child.on('error', error => { spawnError = error; });
-    const snapshots = await waitForQueries(rest, directory, () => {
+    const snapshots = await waitForQueries(rest, events, directory, () => {
       if (spawnError) throw spawnError;
       assert(child.exitCode === null && child.signalCode === null, `Owned server exited; see ${directory}/server.log`);
     });

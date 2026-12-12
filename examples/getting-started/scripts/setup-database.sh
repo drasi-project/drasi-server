@@ -53,7 +53,8 @@ INSERT INTO message ("from", message) VALUES
     ('Buzz Lightyear','To infinity and beyond!'),
     ('Brian Kernighan','Hello World'),
     ('Antoninus','I am Spartacus'),('David','I am Spartacus');
-CREATE PUBLICATION drasi_getting_started_pub FOR TABLE message;
+-- The PostgreSQL source refuses a publication that publishes TRUNCATE.
+CREATE PUBLICATION drasi_getting_started_pub FOR TABLE message WITH (publish = 'insert, update, delete');
 SQL
         # The publication must commit before the configured slot is created.
         psql_demo -c "SELECT pg_create_logical_replication_slot('drasi_getting_started_slot','pgoutput');"

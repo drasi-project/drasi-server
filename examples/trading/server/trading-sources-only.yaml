@@ -42,7 +42,9 @@ instances:
           bootstrap:
             provider: price-feed-bootstrap
           config:
-            host: ${env:DRASI_HTTP_PRICE_FEED_HOST:-0.0.0.0}
+            # Plugins refuse an unauthenticated listener on any address but
+            # loopback; set authToken (or allowUnauthenticated: true) to change it.
+            host: ${env:DRASI_HTTP_PRICE_FEED_HOST:-127.0.0.1}
             port: ${env:DRASI_HTTP_PRICE_FEED_PORT:-9100}
             timeoutMs: 10000
         postgres-stocks:

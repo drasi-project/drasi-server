@@ -102,10 +102,10 @@ actual journal/session reconstruction, instance separation and refusal to omit a
 previously persisted mode. Core's `computation_qos::configured` cases check actual
 data/receipts and byte-for-byte metadata preservation after rejected changes.
 `shared_storage` checks packaged shared-group/journal settings, actual group
-identity and deferred imperative construction. A managed source/query/sink path
+identity and deferred imperative construction. A managed source/query/reaction path
 leaves one output unhandled, shuts down, and reconstructs solely from accepted
 configuration. With no new source event it replays the same changes and persistent
-query identity, keeps the same journal UUID and advances the sink cursor without
+query identity, keeps the same journal UUID and advances the reaction's cursor without
 appending another output. Five unsafe changes return definite 409 refusals both
 while running and after stop, preserving the old configuration, receipts and
 pending output. A drained stopped path rebuilds actual owners on the same path,

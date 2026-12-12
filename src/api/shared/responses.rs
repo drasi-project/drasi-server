@@ -17,6 +17,8 @@
 use serde::Serialize;
 use utoipa::ToSchema;
 
+use crate::api::v1::handlers::ComponentRuntimeStatus;
+
 /// Health check response
 #[derive(Serialize, ToSchema)]
 pub struct HealthResponse {
@@ -55,7 +57,7 @@ pub struct InstanceRuntimeInfo {
     /// Whether the running graph has converged on that revision.
     pub converged: bool,
     /// The running state of each component.
-    pub components: Vec<crate::api::v1::handlers::ComponentRuntimeStatus>,
+    pub components: Vec<ComponentRuntimeStatus>,
 }
 
 /// HATEOAS links for an instance

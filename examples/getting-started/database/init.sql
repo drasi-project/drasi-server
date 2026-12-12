@@ -61,7 +61,8 @@ GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO drasi_user;
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'drasi_pub') THEN
-        CREATE PUBLICATION drasi_pub FOR TABLE "Message";
+        -- The PostgreSQL source refuses a publication that publishes TRUNCATE.
+        CREATE PUBLICATION drasi_pub FOR TABLE "Message" WITH (publish = 'insert, update, delete');
     ELSIF NOT EXISTS (
         SELECT 1 FROM pg_publication_tables
         WHERE pubname = 'drasi_pub' AND tablename = 'Message'

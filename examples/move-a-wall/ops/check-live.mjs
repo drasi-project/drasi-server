@@ -15,13 +15,9 @@ function assertSceneFields(value) {
   assert.equal(Object.hasOwn(value,'payload'),false,'Scene records must be plain typed properties');
   for (const child of Object.values(value)) assertSceneFields(child);
 }
+// Results come only through a reaction: a query's rows are the wall-ui
+// reaction's snapshot of it.
 async function rows(query) {
-  const result = await get(`/queries/${query}/results`);
-  assertSceneFields(result);
-  return result;
-}
-async function assertNativeSnapshot(query) {
-  const expected = await rows(query);
   const response = await fetch(`http://127.0.0.1:8422/snapshot/${query}`,{signal:AbortSignal.timeout(5000)});
   assert.equal(response.status,200,`native snapshot for ${query}`);
   assert.match(response.headers.get('content-type') ?? '',/application\/json/);
@@ -30,10 +26,9 @@ async function assertNativeSnapshot(query) {
   const changes = await response.json();
   assert.ok(Array.isArray(changes),'native snapshots must stream a JSON array of ADD changes');
   assert.ok(changes.every(change => change.operation === 'ADD' && change.identity?.id && !('row_signature' in change)),'snapshot rows are canonical ADD changes with identity');
-  const actual = changes.map(change => change.after);
-  assertSceneFields(actual);
-  const ordered = values => values.map(value => JSON.stringify(value)).sort();
-  assert.deepEqual(ordered(actual),ordered(expected),`${query}: SSE and Server must read the same query catalogue`);
+  const result = changes.map(change => change.after);
+  assertSceneFields(result);
+  return result;
 }
 const shapeFields = {cart:['radius','clearance'],journey:['cart_id','destination_id','points'],destination:['point'],obstacle:['vertices']};
 function entity(row) {
@@ -116,7 +111,7 @@ try {
     `every component must run: ${JSON.stringify(runtime.components)}`);
   await command({action:'reset'});
   await until(async () => (await rows('affected-journeys')).length === 0,'clear fixture');
-  await assertNativeSnapshot('affected-journeys');
+  await rows('affected-journeys');
   assert.equal((await fetch('http://127.0.0.1:8422/snapshot/foreign',{signal:AbortSignal.timeout(5000)})).status,404);
   const baseline = await state();
   const wall = baseline.entities.find(e => e.id === 'wall');
@@ -126,7 +121,7 @@ try {
   const affected = (await rows('affected-journeys'))[0];
   assert.deepEqual([affected.cart,affected.task,affected.destination,affected.obstacle],['Ada','Deliver packaging','Packing station','Movable wall']);
   assert.equal(affected.id,'journey-ada/wall');
-  await assertNativeSnapshot('affected-journeys');
+  await rows('affected-journeys');
   const noOp = await command({action:'put',entity:moved});
   assert.equal(noOp,revision,'identical input must not advance revision');
   const bad = await fetch('http://127.0.0.1:8423/commands',{method:'POST',headers:{'Content-Type':'application/json','X-Wall-Command':'1'},
@@ -137,16 +132,16 @@ try {
   assert.equal(malformed.status,409,'unsupported self-intersecting polygon must be rejected');
   await command({action:'put',entity:{...moved,name:'Renamed wall'}});
   await until(async () => (await rows('affected-journeys')).some(r => r.id === 'journey-ada/wall' && r.obstacle === 'Renamed wall'),'same-key impact update');
-  await assertNativeSnapshot('affected-journeys');
+  await rows('affected-journeys');
   await command({action:'put',entity:{...moved,id:'wall-two',name:'Second barrier'}});
   await until(async () => (await rows('affected-journeys')).length === 2,'multiple causes');
   await command({action:'delete',id:'wall'});
   await until(async () => (await rows('affected-journeys')).length === 1,'one cause remains');
   assert.equal((await rows('affected-journeys'))[0].obstacle,'Second barrier');
-  await assertNativeSnapshot('affected-journeys');
+  await rows('affected-journeys');
   await command({action:'put',entity:{...moved,id:'wall-two',name:'Second barrier',active:false}});
   await until(async () => (await rows('affected-journeys')).length === 0,'inactive obstacle filtered');
-  await assertNativeSnapshot('affected-journeys');
+  await rows('affected-journeys');
   const footprints = await rows('obstacle-footprints');
   assert.ok(footprints.some(r => r.obstacle_id === 'pallet') && !footprints.some(r => r.obstacle_id === 'wall-two'),'upstream CQ must exclude inactive obstacle');
   await command({action:'reset'});
@@ -177,7 +172,7 @@ try {
     return true;
   },'actual native SSE ADD, stable-key REPLACE and DELETE with enriched rows');
   for (const query of ['scene-inputs','journey-footprints','obstacle-footprints','affected-journeys','obstructions','scene-status']) {
-    await assertNativeSnapshot(query);
+    await rows(query);
   }
   await mkdir(new URL('../artifacts/',import.meta.url),{recursive:true});
   await writeFile(new URL('../artifacts/sse-changes.json',import.meta.url),JSON.stringify(impactChanges(),null,2));

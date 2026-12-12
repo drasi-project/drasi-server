@@ -13,7 +13,7 @@
 // limitations under the License.
 
 //! The sources, queries and reactions of an instance: listing, status,
-//! lifecycle, removal, events, logs and query results. Components are added
+//! lifecycle, removal, events and logs. Components are added
 //! and changed through the instance's definition.
 
 use axum::{
@@ -29,7 +29,7 @@ use serde::Deserialize;
 use std::convert::Infallible;
 use tokio::sync::broadcast;
 
-use super::{get_instance_or_error, sse_event, sse_event_async, InstancePath, ResourcePath};
+use super::{get_instance_or_error, sse_event_async, InstancePath, ResourcePath};
 use crate::api::models::{ComponentEventDto, LogMessageDto};
 use crate::api::shared::error::{error_codes, ErrorDetail, ErrorResponse};
 use crate::api::shared::{ApiResponse, StatusResponse};
@@ -520,75 +520,6 @@ pub async fn stream_reaction_logs(
     Path(path): Path<ResourcePath>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ErrorResponse> {
     stream_logs(registry, path, Role::Reaction).await
-}
-
-/// Get a query's current results
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/queries/{id}/results",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Query name or UUID")),
-    responses((status = 200, description = "Current results", body = ApiResponse)),
-    tag = "Queries"
-)]
-pub async fn get_query_results(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-) -> Result<Json<ApiResponse<Vec<serde_json::Value>>>, ErrorResponse> {
-    let core = get_instance_or_error(&registry, &path.instance_id).await?;
-    let name = resolve_name(&core, Role::Query, &path.id).await?;
-    Ok(Json(ApiResponse::success(
-        core.get_query_results_by_name(&name).await?,
-    )))
-}
-
-/// Stream a query's results (SSE): a `snapshot` event, then each change
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/queries/{id}/attach",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Query name or UUID")),
-    responses((status = 200, description = "Result stream")),
-    tag = "Queries"
-)]
-pub async fn attach_query_stream(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ErrorResponse> {
-    let core = get_instance_or_error(&registry, &path.instance_id).await?;
-    let name = resolve_name(&core, Role::Query, &path.id).await?;
-    let subscription = core.subscribe_query_results_by_name(&name).await?;
-    let snapshot = Event::default()
-        .event("snapshot")
-        .json_data(subscription.snapshot.to_vec())
-        .map_err(|error| {
-            ErrorResponse::new(
-                error_codes::INTERNAL_ERROR,
-                format!("Failed to serialize query snapshot: {error}"),
-            )
-        })?;
-    let stream = subscription.stream;
-    let id = path.id;
-    let sse_stream = async_stream::stream! {
-        yield Ok(snapshot);
-        futures_util::pin_mut!(stream);
-        while let Some(result) = stream.next().await {
-            let result = match result {
-                Ok(result) => result,
-                Err(error) => {
-                    log::warn!("Query '{id}' attachment ended: {error}");
-                    break;
-                }
-            };
-            match sse_event(result.as_ref()) {
-                Some(event) => yield event,
-                None => break,
-            }
-        }
-    };
-    Ok(Sse::new(sse_stream).keep_alive(
-        axum::response::sse::KeepAlive::new()
-            .interval(std::time::Duration::from_secs(15))
-            .text("heartbeat"),
-    ))
 }
 
 /// Stream every component's lifecycle events (SSE)

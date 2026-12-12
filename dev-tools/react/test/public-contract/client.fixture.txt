@@ -210,7 +210,7 @@ export async function typedClientCallbacks(client: DrasiClient) {
   // @ts-expect-error Misspelled options must not silently select the normal budget.
   await client.initialize({ initialReconnectAttempts: 1 });
   const untypedRows: ResultRow[] = await client.getQueryResults('temperatures');
-  // @ts-expect-error Default REST values cannot be consumed as known numbers.
+  // @ts-expect-error Default snapshot values cannot be consumed as known numbers.
   const unsafeNumber: number = untypedRows[0].celsius;
   // @ts-expect-error A transport read cannot establish an application's row schema.
   const temperatures: Temperature[] = await client.getQueryResults('temperatures');

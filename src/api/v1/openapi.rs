@@ -71,8 +71,6 @@ use crate::config::{DrasiLibInstanceConfig, DrasiServerConfig};
         super::handlers::stream_query_events,
         super::handlers::get_query_logs,
         super::handlers::stream_query_logs,
-        super::handlers::get_query_results,
-        super::handlers::attach_query_stream,
         super::handlers::list_transformers,
         super::handlers::create_transformer,
         super::handlers::get_transformer,
@@ -151,11 +149,15 @@ use crate::config::{DrasiLibInstanceConfig, DrasiServerConfig};
             crate::config::telemetry::PrometheusConfig,
             crate::config::telemetry::OtlpMetricsConfig,
             crate::managed_configuration::ConfigurationStoreConfig,
+            crate::config::PluginDependency,
+            crate::config::TrustedIdentity,
+            crate::telemetry::MetricsConfig,
             // Plugin DTOs
             super::plugin_handlers::PluginListResponse,
             super::plugin_handlers::PluginInfoDto,
             super::plugin_handlers::PluginKindDto,
             super::plugin_handlers::PluginKindsResponse,
+            super::plugin_handlers::KindDto,
             super::plugin_handlers::LoadPluginRequest,
             super::plugin_handlers::InstallPluginRequest,
             // Telemetry inspection DTOs
@@ -173,7 +175,7 @@ use crate::config::{DrasiLibInstanceConfig, DrasiServerConfig};
         (name = "Instances", description = "DrasiLib instance management"),
         (name = "Definition", description = "An instance's graph definition: export, apply, merge, preview and its configuration changes"),
         (name = "Sources", description = "Sources: their definition entries, status, lifecycle, observability and pushed data"),
-        (name = "Queries", description = "Query transformers: their definition entries, status, lifecycle, observability and results"),
+        (name = "Queries", description = "Query transformers: their definition entries, status, lifecycle and observability"),
         (name = "Transformers", description = "Every transformer, queries included: their definition entries and status"),
         (name = "Reactions", description = "Reactions: their definition entries, status, lifecycle and observability"),
         (name = "Bootstrap providers", description = "Bootstrap providers: their definition entries and status"),
@@ -201,21 +203,43 @@ pub struct ApiDocV1;
 mod tests {
     use utoipa::OpenApi;
 
-    /// An editor builds its schema of the Server configuration file from
-    /// this document, so the instance settings must refer to schemas it has.
+    fn references<'a>(value: &'a serde_json::Value, found: &mut Vec<&'a str>) {
+        match value {
+            serde_json::Value::Object(object) => {
+                for (key, value) in object {
+                    match (key.as_str(), value) {
+                        ("$ref", serde_json::Value::String(reference)) => found.push(reference),
+                        _ => references(value, found),
+                    }
+                }
+            }
+            serde_json::Value::Array(values) => {
+                values.iter().for_each(|value| references(value, found))
+            }
+            _ => {}
+        }
+    }
+
+    /// Clients and editors build their schemas from this document (the
+    /// Server configuration file's included), so every reference in it must
+    /// name a schema it has.
     #[test]
-    fn the_instance_configuration_refers_to_schemas_the_document_has() {
+    fn every_reference_names_a_schema_the_document_has() {
         let document = serde_json::to_value(super::ApiDocV1::openapi()).unwrap();
         let schemas = &document["components"]["schemas"];
-        let instance = schemas["DrasiLibInstanceConfig"].to_string();
-        let references: Vec<&str> = instance
-            .split("#/components/schemas/")
-            .skip(1)
-            .filter_map(|rest| rest.split('"').next())
+        let mut found = Vec::new();
+        references(&document, &mut found);
+        assert!(found.contains(&"#/components/schemas/ConfigurationStoreConfig"));
+        let mut dangling: Vec<&str> = found
+            .into_iter()
+            .filter(|reference| {
+                reference
+                    .strip_prefix("#/components/schemas/")
+                    .is_none_or(|name| !schemas[name].is_object())
+            })
             .collect();
-        assert!(references.contains(&"ConfigurationStoreConfig"));
-        for reference in references {
-            assert!(schemas[reference].is_object(), "{reference}");
-        }
+        dangling.sort_unstable();
+        dangling.dedup();
+        assert!(dangling.is_empty(), "dangling references: {dangling:?}");
     }
 }

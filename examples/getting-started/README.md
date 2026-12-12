@@ -168,7 +168,9 @@ cd scripts
 ./view-results.sh
 ```
 
-This queries the REST API for current results.
+This reads each query's current rows from the SSE reaction's snapshot route
+(`http://localhost:8081/snapshot/{query}`). Query results come only through
+reactions; the Server's API has no results route.
 
 ### Step 4: Make Database Changes
 
@@ -227,11 +229,12 @@ The automated proof cleans only its own fresh resources.
 
 `postgres-messages` (`drasi.postgres/changes`) reads the configured replication
 slot using logical replication and feeds all three queries. Its bootstrap
-provider `postgres-messages-bootstrap`
-(`drasi.postgres/coordinated-changes-bootstrap`, named by the source's
-`bootstrap.provider`) loads the existing rows from a snapshot coordinated with
-the slot (`coordinatedSnapshot: true`), so each query starts from the table's
-current contents and continues from the same position in the WAL.
+provider `postgres-messages-bootstrap` (`drasi.postgres/snapshot`, named by
+the source's `bootstrap.provider`) reads the table's existing rows with the
+same connection settings, so each query starts from the table's current
+contents. (A snapshot coordinated with the slot, `coordinatedSnapshot: true`
+with `drasi.postgres/coordinated-changes-bootstrap`, needs a slot the source
+manages; this example's slot is created by its setup script.)
 
 ```yaml
 sources:
@@ -244,11 +247,17 @@ sources:
       tables: [message]
       tableKeys:
       - {table: message, keyColumns: [messageid]}
-      coordinatedSnapshot: true
+      slotOwnership: external
       # ... connection, slot and publication settings
 bootstrapProviders:
   postgres-messages-bootstrap:
-    kind: drasi.postgres/coordinated-changes-bootstrap
+    kind: drasi.postgres/snapshot
+    config:
+      host: ${env:DRASI_PG_POSTGRES_MESSAGES_HOST}
+      tables: [message]
+      tableKeys:
+      - {table: message, keyColumns: [messageid]}
+      # ... the same connection settings
 ```
 
 Key features:
@@ -395,7 +404,6 @@ The server exposes a REST API on port 8080:
 | `POST /api/v1/instances/getting-started-server/queries` | Add a query (`{name, kind, inputs, config}`) |
 | `GET /api/v1/instances/getting-started-server/queries/{name}` | Get a query's definition entry |
 | `GET /api/v1/instances/getting-started-server/queries/{name}/status` | Get a query's status |
-| `GET /api/v1/instances/getting-started-server/queries/{name}/results` | Get current query results |
 | `POST /api/v1/instances/getting-started-server/queries/{name}/start` | Start a query |
 | `POST /api/v1/instances/getting-started-server/queries/{name}/stop` | Stop a query |
 
@@ -517,7 +525,7 @@ examples/getting-started/
 │   ├── open-viewer.sh                # Serve viewer via HTTP and open browser
 │   ├── add-message.sh                # Insert new message
 │   ├── delete-message.sh             # Delete a message
-│   ├── view-results.sh               # Query API for results
+│   ├── view-results.sh               # Read current rows from the SSE reaction
 │   ├── stream-events.sh              # Connect to SSE stream
 │   └── cleanup.sh                    # Stop server and containers
 └── viewer/

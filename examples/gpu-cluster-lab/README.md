@@ -4,9 +4,20 @@ GPU Cluster Lab demonstrates continuous GPU workload placement using Drasi
 queries, native computation components, a policy engine, and simulated telemetry.
 The application assets are shared; the hosting arrangements are kept separate.
 
+> **Not runnable against this Server yet.** The embedded runtime and the
+> shared crates are built on the computation SDK crates that the move to
+> graph definitions removed (`drasi-computation-contracts`,
+> `drasi-computation-plugin-sdk`, the `drasi-computation-*` plugins and the
+> host SDK's `computation` loader), and the runtime assembles its graph in code
+> rather than from a definition. Moving it to a definition needs its native
+> plugins (policy, solver, capacity check, plan writer and the database inputs)
+> ported to the plugin SDK, and its diagnostics recorder is an application
+> reaction with two input ports (`graph` and `query`), which this version does
+> not support. See `docs/remaining-work.md` (SW-42).
+
 | Directory | Status and purpose |
 |---|---|
-| [embedded/](embedded/README.md) | The existing working demo. Its custom `gpu-runtime` executable embeds `DrasiLib` and Drasi Server API/UI routes. |
+| [embedded/](embedded/README.md) | The previous demo; not runnable against this Server (see above). Its custom `gpu-runtime` executable embeds `DrasiLib` and Drasi Server API/UI routes. |
 | [server/](server/README.md) | Reserved for the stock `drasi-server`-hosted version. Not implemented or runnable yet. |
 | [shared/](shared/README.md) | Domain libraries, native plugin, database helpers and migrations, policies, queries, React UI, fixtures and common documentation. |
 

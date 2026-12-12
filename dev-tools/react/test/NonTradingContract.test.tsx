@@ -6,9 +6,10 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { DrasiProvider, useDrasiQuery } from '../src/react/DrasiContext';
+import { sse034ResultAdapter } from '../src/client/results';
 import { fakeEventSourceFactory } from './FakeEventSource';
 import { pressureDelete, readings, temperatureUpdate } from './fixtures/synthetic/telemetry';
-import { componentStatus, queryEntry } from './server';
+import { asReactionSnapshot, componentStatus, isSnapshot, queryEntry } from './server';
 
 interface Reading {
   device: string;
@@ -36,7 +37,7 @@ describe('non-Trading synthetic contracts', () => {
       const url = String(input);
       const json = (body: unknown) => new Response(JSON.stringify({ success: true, data: body }));
       if (url.endsWith('/status')) return json(componentStatus(new URL(url).pathname.split('/').slice(-2)[0]));
-      if (!url.endsWith('/results')) {
+      if (!isSnapshot(url)) {
         const id = new URL(url).pathname.split('/').pop()!;
         return json(id === 'building-events'
           ? {
@@ -45,8 +46,8 @@ describe('non-Trading synthetic contracts', () => {
           }
           : queryEntry(id, { config: { query: 'MATCH (r:Reading) RETURN r' } }));
       }
-      if (url.endsWith('/building-readings/results')) return json(readings);
-      if (url.endsWith('/archive-readings/results')) return json(readings);
+      if (isSnapshot(url, 'building-readings')) return asReactionSnapshot(json(readings), 'building-readings');
+      if (isSnapshot(url, 'archive-readings')) return asReactionSnapshot(json(readings), 'archive-readings');
       throw new Error(`Unexpected non-Trading fixture request ${url}`);
     };
     render(
@@ -56,6 +57,7 @@ describe('non-Trading synthetic contracts', () => {
         outputIds={['building-readings', 'archive-readings']}
         reaction={{ id: 'building-events', endpoint: 'https://building.invalid/events' }}
         fetch={fetcher}
+        resultAdapter={sse034ResultAdapter}
         eventSourceFactory={factory.create}
       >
         <Readings queryId="building-readings" />

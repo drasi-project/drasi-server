@@ -33,7 +33,7 @@ describe('real server read contract', () => {
     const reaction = await client.getReaction();
     expect(reaction.entry).toEqual(captured.reaction.body.data);
     expect(reaction.status).toBe('Running');
-    expect(await client.getQueryResults('readings')).toEqual(captured.snapshot.body.data);
+    expect(await client.getQueryResults('readings')).toEqual(captured.snapshot.body.map(change => change.after));
     const entry = await client.getQueryEntry('readings');
     expect(entry.inputs).toEqual(['sensors']);
     expect(entry.config.query).toMatch(/^MATCH/);

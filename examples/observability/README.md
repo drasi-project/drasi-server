@@ -254,7 +254,7 @@ query, and the per-query panels show one line for each query.
 | Source events dispatched | Events per second that the source handed to the pipeline: one per change and query, so with two queries about twice the input rate | `drasi_source_events_dispatched` |
 | Query events processed | Changes per second that each query finished processing | `drasi_query_events_processed` |
 | Query results emitted | Changes per second to each query's result, by `change_kind`: `add` (a new row), `update` (a changed row) or `delete` (a removed row) | `drasi_query_results_emitted` |
-| Reaction results and deliveries | Results per second delivered to the reaction, from both queries | `drasi_component_inputs_processed` for the pipeline's sink (`completion="handled"`), and `drasi_reaction_results_processed` |
+| Reaction results and deliveries | Results per second delivered to the reaction, from both queries | `drasi_component_inputs_processed` for the pipeline's reaction (`component_kind="sink"`, Core's label for it; `completion="handled"`), and `drasi_reaction_results_processed` |
 | Query engine duration | How long the query engine took to evaluate one change, as p50 and p95 for each query | `drasi_query_engine_duration` histogram, in seconds |
 | Queue depth: pending | Changes waiting in each queue right now | `drasi_queue_depth` |
 | Queue depth: peak | The most changes each queue has held since it was created | `drasi_queue_depth_max` |
@@ -416,8 +416,7 @@ curl --noproxy '*' -s "$API/instances"
 INSTANCE=$(curl --noproxy '*' -s "$API/instances" |
   python3 -c 'import json,sys; print(json.load(sys.stdin)["data"][0]["id"])')
 curl --noproxy '*' -s "$API/instances/$INSTANCE/queries"
-curl --noproxy '*' -s "$API/instances/$INSTANCE/queries/observed-values/results"
-curl --noproxy '*' -s "$API/instances/$INSTANCE/queries/high-readings/results"
+curl --noproxy '*' -s "$API/instances/$INSTANCE/runtime"
 curl --noproxy '*' -s "$API/telemetry"
 curl --noproxy '*' -s http://127.0.0.1:18081/metrics | grep -E '^(drasi|process)_'
 ```
@@ -425,17 +424,19 @@ curl --noproxy '*' -s http://127.0.0.1:18081/metrics | grep -E '^(drasi|process)
 - The instance ID is `run-<random>`; each start creates a new one.
 - The queries listing shows each query's `name` next to its assigned `id`, the
   ID that metrics use.
-- The results calls return each query's current rows, one `{"value": …}` per
-  reading (for `high-readings`, only readings above 30). Component paths accept
-  either a name or the assigned UUID.
+- `/runtime` reports whether the instance runs and each component's status.
+  Component paths accept either a name or the assigned UUID.
 - `/api/v1/telemetry` returns the active telemetry settings (see
   [Process metrics and inspection](#process-metrics-and-inspection)).
 - `/metrics` is the same text Prometheus scrapes.
 - `--noproxy '*'` stops curl from sending these local requests through a proxy
   set in your environment.
 
-The log reaction's output is in Server's log, in the run directory the launcher
-prints: `target/observability-example/runs/<instance>/showcase/server.log`.
+Query results reach you only through reactions. The log reaction
+`observed-log` writes each change of `observed-values` and `high-readings` (one
+`value` per reading; for `high-readings`, only readings above 30) to Server's
+log, in the run directory the launcher prints:
+`target/observability-example/runs/<instance>/showcase/server.log`.
 
 ### Add load
 
@@ -640,8 +641,6 @@ Then inspect the pipeline and its metrics:
 curl --noproxy '*' --fail "$API/sources"
 curl --noproxy '*' --fail "$API/queries"
 curl --noproxy '*' --fail "$API/reactions"
-curl --noproxy '*' --fail "$API/queries/observed-values/results"
-curl --noproxy '*' --fail "$API/queries/high-readings/results"
 curl --noproxy '*' --fail http://127.0.0.1:18081/metrics
 ```
 

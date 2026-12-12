@@ -9,7 +9,7 @@ import { DrasiSSEClient, type EventSourceFactory } from '../src/client/DrasiSSEC
 import { DrasiError } from '../src/client/errors';
 import type { DrasiHeadersProvider, DrasiRequestContext } from '../src/client/types';
 import { FakeEventSource, fakeEventSourceFactory } from './FakeEventSource';
-import { componentStatus, deferred, failure, json, queryEntry, ReadServer, refs } from './server';
+import { componentStatus, deferred, failure, isSnapshot, json, queryEntry, ReadServer, refs } from './server';
 
 const clients: Array<DrasiClient | DrasiSSEClient> = [];
 afterEach(async () => {
@@ -47,7 +47,7 @@ describe('shared read-only transport/auth policy', () => {
       await client.getReaction();
       await client.getQueryResults('stocks');
       for (const [url, init] of server.fetch.mock.calls) {
-        expect(String(url)).toContain(`/instances/${encodeURIComponent(refs.instanceId)}/`);
+        expect(String(url).includes(`/instances/${encodeURIComponent(refs.instanceId)}/`) || isSnapshot(url)).toBe(true);
         expect(init).toMatchObject({ method: 'GET', credentials, redirect: 'manual' });
         expect(init?.signal).toBeInstanceOf(AbortSignal);
         const requestHeaders = new Headers(init?.headers);
@@ -155,7 +155,7 @@ describe('shared read-only transport/auth policy', () => {
     const original = server.fetch.getMockImplementation()!;
     let received = false;
     server.fetch.mockImplementation(async (input, init) => {
-      if (endpoint === 'results' && !String(input).endsWith('/results')) return original(input, init);
+      if (endpoint === 'results' && !isSnapshot(input)) return original(input, init);
       received = true;
       return new Response(new ReadableStream<Uint8Array>(), { status });
     });

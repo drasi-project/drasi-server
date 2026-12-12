@@ -59,10 +59,11 @@ try {
   let ready = false;
   for (let n=0;n<120 && !stopping;n++) {
     try {
-      const response = await fetch('http://127.0.0.1:8421/api/v1/instances/move-a-wall/queries/scene-status/results',{signal:AbortSignal.timeout(1500)});
+      // The wall-ui reaction's snapshot of scene-status: results come only through a reaction.
+      const response = await fetch('http://127.0.0.1:8422/snapshot/scene-status',{signal:AbortSignal.timeout(1500)});
       if (response.ok) {
         const body = await response.json();
-        if (body.success && body.data?.some(row => row.revision === 1)) { ready = true; break; }
+        if (Array.isArray(body) && body.some(change => change.after?.revision === 1)) { ready = true; break; }
       }
     } catch (error) {
       if (n === 119) console.error('Readiness request failed:',error.message);

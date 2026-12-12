@@ -13,7 +13,7 @@ import { DrasiError } from '../src/client/errors';
 import type { ResultRow } from '../src/client/types';
 import type { UseDrasiQueryOptions, UseDrasiQueryResult } from '../src/react/types';
 import { fakeEventSourceFactory } from './FakeEventSource';
-import { ReadServer, deferred, failure, json, refs } from './server';
+import { ReadServer, asReactionSnapshot, deferred, failure, isSnapshot, json, refs } from './server';
 
 interface ViewRow { label: string; value: number }
 const options: UseDrasiQueryOptions<ViewRow> = {
@@ -42,10 +42,9 @@ function fixture(overrides: Partial<DrasiClientOptions> = {}) {
   const read = server.fetch.getMockImplementation()!;
   server.fetch.mockImplementation((input, init) => {
     const url = new URL(String(input));
-    if (url.pathname.endsWith('/results')) {
-      const segments = url.pathname.split('/');
-      const queryId = segments[segments.length - 2];
-      return snapshots.get(queryId)!();
+    if (isSnapshot(url)) {
+      const queryId = decodeURIComponent(url.pathname.split('/')[2]);
+      return snapshots.get(queryId)!().then(response => asReactionSnapshot(response, queryId));
     }
     return read(input, init);
   });
@@ -276,7 +275,7 @@ describe('observable result state on the real provider/client transport', () => 
     f.snapshots.set('stocks', () => pending.promise);
     act(() => f.get().retry());
     await flush();
-    const calls = f.server.fetch.mock.calls.filter(([url]) => String(url).endsWith('/stocks/results'));
+    const calls = f.server.fetch.mock.calls.filter(([url]) => isSnapshot(url, 'stocks'));
     const pendingSignal = calls[calls.length - 1][1]?.signal;
     f.emit([1, 2, 3].map(value => ({ type: 'ADD', data: { ...first, value } })));
     expect(pendingSignal?.aborted).toBe(true);

@@ -23,15 +23,6 @@ export const SECTION_NOUN: Record<Section, string> = {
   services: "service",
 };
 
-/** The role `GET /plugins/kinds` reports for a kind of each section. */
-export const SECTION_ROLE: Record<Section, string> = {
-  sources: "source",
-  bootstrapProviders: "bootstrapProvider",
-  transformers: "transformer",
-  reactions: "reaction",
-  services: "service",
-};
-
 /** A producer's name (`name` or `name.port`) or an input with its settings. */
 export type InputEntry = string | { from: string; port?: string; toPort?: string; as?: string; [setting: string]: unknown };
 
@@ -259,18 +250,35 @@ export function stopComponent(instanceId: string, collection: string, name: stri
   return call(http.post(instancePath(instanceId, collection, name, "stop")));
 }
 
-/** A kind a plugin provides, with the section its components are written in. */
+/** A kind a plugin provides, with the definition section its entries are written in. */
 export interface KindInfo {
   kind: string;
-  category: string;
-  role?: string;
+  /** The section, or another part of a definition (`storage`, `secretStores`, ...). */
+  section: string;
   displayName?: string;
   description?: string;
 }
 
+/** The defaults the `config` schema of `kind` publishes, by setting. */
+export async function kindDefaults(kind: string): Promise<Record<string, unknown>> {
+  try {
+    const response = await http.get(`/plugins/kinds/${kind}/schema`);
+    const properties = (response.data?.versions?.[0]?.schema?.properties ?? {}) as Record<string, { default?: unknown }>;
+    return Object.fromEntries(
+      Object.entries(properties).filter(([, property]) => property && "default" in property)
+        .map(([setting, property]) => [setting, property.default]),
+    );
+  } catch (error) {
+    throw toApiError(error);
+  }
+}
+
+/** Every registered kind; `GET /plugins/kinds` groups them by section. */
 export async function listKinds(): Promise<KindInfo[]> {
-  const body = await call<{ kinds: KindInfo[] }>(http.get("/plugins/kinds"));
-  return body.kinds ?? [];
+  const body = await call<Record<string, Omit<KindInfo, "section">[]>>(http.get("/plugins/kinds"));
+  return Object.entries(body ?? {}).flatMap(([section, kinds]) =>
+    Array.isArray(kinds) ? kinds.map((kind) => ({ ...kind, section })) : [],
+  );
 }
 
 /**

@@ -5,6 +5,7 @@
 
 import { vi } from 'vitest';
 import type { DrasiClientOptions } from '../src/client/DrasiClient';
+import { sse034ResultAdapter } from '../src/client/results';
 import type { Component, ComponentEntry, ComponentStatus, QueryEntry } from '../src/client/types';
 
 export const refs: DrasiClientOptions = {
@@ -12,10 +13,29 @@ export const refs: DrasiClientOptions = {
   instanceId: 'selected / instance',
   outputIds: ['stocks'],
   reaction: { id: 'stream', endpoint: 'https://events.invalid/proxy/events' },
+  resultAdapter: sse034ResultAdapter,
   reconnect: { maxReconnectAttempts: 0, initialReconnectDelayMs: 10, maxReconnectDelayMs: 20 },
 };
 
 export const json = (data: unknown) => new Response(JSON.stringify({ success: true, data, error: null }));
+
+/** A reaction's snapshot of `rows`: `ADD` changes, each with an identity in `namespace`. */
+export const graphSnapshot = (rows: readonly Record<string, unknown>[], namespace = 'stocks') =>
+  rows.map((after, index) => ({ operation: 'ADD', identity: { namespace, id: String(index) }, after }));
+
+/**
+ * The reaction's answer for a snapshot whose rows a test gives as a Server
+ * response: the rows as `ADD` changes; a failure passes through.
+ */
+export async function asReactionSnapshot(response: Response, namespace?: string): Promise<Response> {
+  if (!response.ok) return response;
+  const body = await response.json() as { data?: Record<string, unknown>[] };
+  return new Response(JSON.stringify(Array.isArray(body.data) ? graphSnapshot(body.data, namespace) : body));
+}
+
+/** Whether a request reads the reaction's snapshot of `queryId` (any query when absent). */
+export const isSnapshot = (input: RequestInfo | URL, queryId?: string) =>
+  new URL(String(input)).pathname.startsWith(`/snapshot/${queryId === undefined ? '' : encodeURIComponent(queryId)}`);
 export const failure = (status: number, code = 'INTERNAL_ERROR') =>
   new Response(JSON.stringify({ code, message: 'Sensitive server detail must not escape' }), { status });
 
@@ -56,13 +76,15 @@ export class ReadServer {
   fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     init?.signal?.throwIfAborted();
     const url = new URL(String(input));
+    if (url.origin === new URL(refs.reaction.endpoint).origin && isSnapshot(url)) {
+      return asReactionSnapshot(await this.snapshot());
+    }
     const prefix = `/api/v1/instances/${encodeURIComponent(refs.instanceId)}/`;
     if (!url.pathname.startsWith(prefix)) throw new Error(`Unscoped request: ${url}`);
     if (this.missing === 'instance') return failure(404, 'INSTANCE_NOT_FOUND');
     const [collection, name, suffix] = url.pathname.slice(prefix.length).split('/').map(decodeURIComponent);
     if (collection === 'queries') {
       if (this.missing === 'query') return failure(404, 'QUERY_NOT_FOUND');
-      if (suffix === 'results') return this.snapshot();
       return json(suffix === 'status' ? componentStatus(name, this.queryStatus) : queryEntry(name));
     }
     if (collection === 'reactions' && name === 'stream') {

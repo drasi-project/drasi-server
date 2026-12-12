@@ -18,6 +18,7 @@
 
 @hostname = localhost
 @port = 8280
+@sse_port = 8281
 # @query_id = watchlist-query
 # @query_id = top-gainers-query
 # @query_id = high-volume-query
@@ -35,8 +36,9 @@ GET http://{{hostname}}:{{port}}/api/v1/instances/trading-server/queries/{{query
 ### GET STATUS of a specific query
 GET http://{{hostname}}:{{port}}/api/v1/instances/trading-server/queries/{{query_id}}/status
 
-### GET RESULTS of a specific query
-GET http://{{hostname}}:{{port}}/api/v1/instances/trading-server/queries/{{query_id}}/results
+### GET RESULTS of a specific query. Results come only through a reaction:
+### the current rows of the query from the snapshot route of the app's SSE reaction.
+GET http://{{hostname}}:{{sse_port}}/snapshot/{{query_id}}
 
 ### START a specific query
 POST http://{{hostname}}:{{port}}/api/v1/instances/trading-server/queries/{{query_id}}/start

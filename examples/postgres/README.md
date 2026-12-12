@@ -1,35 +1,34 @@
-# Native PostgreSQL consumers
+# PostgreSQL examples
 
-These examples use one native PostgreSQL row source per database stream, with
-the actual query owners bound through `consumerProgress`. Each query initializes
-through `drasi.postgres/shared-row-bootstrap`; streaming uses
-`drasi.postgres/shared-changes`. Both run inside the Server instance's one
-ComputationGraph.
+These examples read PostgreSQL through one `drasi.postgres/changes` source per
+database, which names a `drasi.postgres/snapshot` bootstrap provider for the
+queries' initial rows. Their configurations are graph definitions:
 
-The active configurations use **canonical `computation.definition`**, generated
-from the loaded factories' real metadata. This form is required because the
-examples bind secret configuration resources. Do not replace references with
-credential literals or invent a readable-graph reference syntax.
+| Example | Configuration |
+|---|---|
+| CDC complete | `../configs/02-sources/postgres-cdc-complete.yaml` |
+| Order exceptions | `../configs/06-real-world-scenarios/order-exception-handling.yaml` |
+| Getting Started | `../getting-started/server-config.yaml` |
+| Getting Started steps 3–6 | `../getting-started/configs/getting-started-step-{3,4,5,6}.yaml` |
+
+Edit them like any other definition.
 
 ## Build the matching local runtime
 
 Use the current sibling Core checkout and the same target directory for the
-Server and separately built libraries. Path dependencies do not rebuild plugins.
-The native recipes require this matching local build, not registry fallback.
-
-From `drasi-server`:
+Server and the separately built plugin libraries. From `drasi-server`:
 
 ```bash
 export CARGO_TARGET_DIR="$PWD/target"
-cargo build --locked --bin drasi-server --example native-postgres
+cargo build --locked --bin drasi-server
 (
   cd ../drasi-core
   cargo build --locked --lib --features dynamic-plugin \
-    -p drasi-computation-source-postgres \
-    -p drasi-computation-bootstrap-postgres \
-    -p drasi-computation-source-http \
-    -p drasi-computation-bootstrap-http \
-    -p drasi-computation-transformer-query \
+    -p drasi-source-postgres \
+    -p drasi-bootstrap-postgres \
+    -p drasi-source-http \
+    -p drasi-bootstrap-http \
+    -p drasi-transformer-query \
     -p drasi-reaction-log -p drasi-reaction-http -p drasi-reaction-sse
 )
 ```
@@ -37,71 +36,39 @@ cargo build --locked --bin drasi-server --example native-postgres
 Use `--offline` when dependencies are already available. Follow the repository's
 normal platform/toolchain setup, including its jq library settings on macOS.
 Build UI assets with `make build-ui` if you also need the embedded Server UI.
-The existing log, HTTP and SSE output adapters remain connected through the
-native query-results outlet. The generator selects the loaded query plugin's
-ordinary-query factory explicitly; these examples do not add a second execution engine.
 
-## Generate and run a configuration
+## Run a configuration
 
-Files in `recipes/` are **generation inputs**, not alternative runtime
-configurations. They retain the application's query text, language, source
-subscriptions, synthetic joins and existing output configuration.
-
-| Input recipe | Generated active configuration |
-|---|---|
-| `postgres-cdc-complete.yaml` | `../configs/02-sources/postgres-cdc-complete.yaml` |
-| `order-exception-handling.yaml` | `../configs/06-real-world-scenarios/order-exception-handling.yaml` |
-| `getting-started-server.yaml` | `../getting-started/server-config.yaml` |
-| `getting-started-step-{3,4,5,6}.yaml` | `../getting-started/configs/getting-started-step-{3,4,5,6}.yaml` |
-
-For example, from the Server root:
+The connection settings of a source and its bootstrap provider are environment
+references, `${env:DRASI_PG_<SOURCE>_<FIELD>}`, where `<SOURCE>` is the
+source's name in upper case with underscores and `<FIELD>` is `HOST`, `PORT`,
+`DATABASE`, `USER`, `PASSWORD`, `SSL_MODE`, `PUBLICATION` or `SLOT_NAME`.
+Tables, table keys and transaction limits are literals in the definition. Keep
+the values in the process environment or a suitable secret store, not in
+committed YAML. For the numbered steps the source is `my-postgres`, so the
+variables start with `DRASI_PG_MY_POSTGRES_`; CDC complete uses `app-database`
+and order exceptions `orders-db`.
 
 ```bash
-target/debug/examples/native-postgres generate target/debug \
-  examples/postgres/recipes/getting-started-server.yaml \
-  examples/getting-started/server-config.yaml
-
-# Supply the real database credentials/connection overrides to the recipe.
-export POSTGRES_PASSWORD='your-configured-password'
-eval "$(
-  target/debug/examples/native-postgres settings \
-    examples/postgres/recipes/getting-started-server.yaml postgres-messages
-)"
+export DRASI_PG_POSTGRES_MESSAGES_HOST=localhost DRASI_PG_POSTGRES_MESSAGES_PORT=5432 \
+  DRASI_PG_POSTGRES_MESSAGES_DATABASE=getting_started DRASI_PG_POSTGRES_MESSAGES_USER=drasi_user \
+  DRASI_PG_POSTGRES_MESSAGES_PASSWORD='your-configured-password' \
+  DRASI_PG_POSTGRES_MESSAGES_SSL_MODE=prefer \
+  DRASI_PG_POSTGRES_MESSAGES_PUBLICATION=drasi_getting_started_pub \
+  DRASI_PG_POSTGRES_MESSAGES_SLOT_NAME=drasi_getting_started_slot
 target/debug/drasi-server \
   --config examples/getting-started/server-config.yaml \
   --plugins-dir target/debug --skip-verification
 ```
 
-Use `--skip-verification` only for the deliberately matched local build.
-The generated source and bootstrap provider take flat PostgreSQL settings. Each
-connection field comes from its own environment variable,
-`DRASI_PG_<UPPERCASE_SOURCE_ID_WITH_UNDERSCORES>_<FIELD>`, where `<FIELD>` is
-`HOST`, `PORT`, `DATABASE`, `USER`, `PASSWORD`, `SSL_MODE`, `PUBLICATION` or
-`SLOT_NAME`. Tables, table keys and transaction limits are literals in the
-generated YAML. The generator's `settings <recipe> <source-id>` command resolves
-the recipe's existing environment settings and prints one `export` line per
-variable. Keep those values in the process environment or a suitable secret
-store, not in committed YAML. For the numbered steps, the source is
-`my-postgres`, so the variables start with `DRASI_PG_MY_POSTGRES_`. CDC-complete
-uses `app-database`; order exceptions use the source ID declared in their recipe.
-
-A canonical configuration reference for the password looks like:
-
-```json
-{
-  "Reference": {
-    "resource": "postgres-configuration",
-    "key": "env:DRASI_PG_POSTGRES_MESSAGES_PASSWORD",
-    "secret": true
-  }
-}
-```
+`../getting-started/scripts/start-server.sh` sets these for the Getting Started
+example. Use `--skip-verification` only for the deliberately matched local build.
 
 The configured publication and logical slot must already exist and cover the
-selected tables. Bootstrap opens a separately owned temporary exported snapshot;
-it does not reset, recreate, drop or assume managed ownership of the configured
-slot. Missing initialization, unavailable WAL, changed bindings and incomplete
-consumer membership are errors, not permission to start a consumer at the head.
+selected tables, and the publication must not publish TRUNCATE (create it
+`WITH (publish = 'insert, update, delete')`); the source refuses one that does.
+Bootstrap opens a separately owned temporary exported snapshot; it does not
+reset, recreate, drop or assume managed ownership of the configured slot.
 
 ## Mixed PostgreSQL/HTTP initialization
 
@@ -136,19 +103,19 @@ database, slot or state directory is used.
 
 ```bash
 python3 examples/postgres/qualify.py \
-  --server target/debug/drasi-server \
-  --generator target/debug/examples/native-postgres --plugins target/debug \
-  --evidence /tmp/native-postgres-proof
+  --server target/debug/drasi-server --plugins target/debug \
+  --evidence /tmp/postgres-proof
 
 python3 examples/postgres/qualify-trading.py \
-  --server target/debug/drasi-server \
-  --generator target/debug/examples/native-postgres --plugins target/debug \
-  --evidence /tmp/native-trading-proof
+  --server target/debug/drasi-server --plugins target/debug \
+  --evidence /tmp/trading-proof
 ```
 
-The first covers all seven generated PG-only configurations: snapshots, shared
+The first covers all seven PostgreSQL-only configurations, reading the queries'
+results through an SSE reaction it adds to each (the Server serves no query
+results): snapshots, shared
 live CDC, timed inactivity queries and order-exception HTTP output. The second
-invokes the actual Trading app setup code, real Trading API, all eleven native
+invokes the actual Trading app setup code, real Trading API, all eleven
 queries, live PostgreSQL/price joins, aggregates, rollback exclusion and real SSE.
 It also verifies idempotent app setup, stopped readers and surviving configured
 slots before deleting its isolated database container. The Trading API's Python
@@ -156,15 +123,15 @@ requirements and app dependencies must be installed; `--python` can select a
 prepared virtual environment.
 
 Core's focused static/dynamic composition proof is
-`drasi-host-sdk --test native_postgres_http_bootstrap -- --ignored --test-threads=1`.
+`drasi-host-sdk --test postgres_http_bootstrap -- --ignored --test-threads=1`.
 It runs on both Tokio flavors, including a held HTTP snapshot with concurrent
 PostgreSQL writes, feedback fencing, live changes, memory reinitialization and
-actual child retirement hold/resume. Build the four PG/HTTP native libraries first
+actual child retirement hold/resume. Build the four PostgreSQL/HTTP libraries first
 and set `CARGO_TARGET_DIR` or `DRASI_NATIVE_PLUGIN_DIR`.
 
-GPU Lab has its separate fresh native transaction/managed-slot proof:
-[`embedded/ops/qualify-native-postgres.py`](../gpu-cluster-lab/embedded/ops/qualify-native-postgres.py).
-These row examples do not substitute for whole-transaction delivery. Native
+GPU Lab's previous embedded demo had its own transaction/managed-slot proof,
+[`embedded/ops/qualify-native-postgres.py`](../gpu-cluster-lab/embedded/ops/qualify-native-postgres.py);
+it does not run against this Server (see the GPU Lab README). These row examples do not substitute for whole-transaction delivery. Native
 schema-discovery integration remains separate work, and cold reconstruction with
 undrained persistent input pipes is not qualified by these memory/reconciliation
 tests.

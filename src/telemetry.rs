@@ -50,6 +50,7 @@ mod tests;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MetricsConfig {
     /// Full OTLP metrics endpoint, normally ending in `/v1/metrics`.
+    #[schema(schema_with = crate::config::telemetry::string_schema)]
     pub endpoint: ConfigValue<String>,
     #[serde(default = "default_interval")]
     pub export_interval_ms: u64,

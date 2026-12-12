@@ -46,7 +46,8 @@ wildcard bind hosts, empty/dot identifiers and duplicate query IDs are rejected.
 | `instanceId: string` | Required explicit instance, never discovered. |
 | `outputIds: readonly string[]` | Required output references; no definitions. The default Server validation requires each to be an existing running Continuous Query; an application-owned client overrides `validateResources` to accept source, transformer or query outputs of a native graph. |
 | `reaction: ReactionReference` | Required existing SSE reaction and browser URL. |
-| `resultAdapter?: ResultAdapter` | Defaults to strict `sse034ResultAdapter`. Select `createLegacyResultAdapter(...)` or supply a validating custom adapter explicitly. |
+| `resultAdapter?: ResultAdapter` | Defaults to `nativeGraphResultAdapter`, the `drasi.network/sse-reaction` reaction's own frames. Select `sse034ResultAdapter`, `createLegacyResultAdapter(...)` or a validating custom adapter for templated or legacy payloads; their rows are keyed by your `getKey`, not by identity. |
+| `graphSnapshots?: { url(outputId): string }` | Where each snapshot is read. Defaults to the reaction's `/snapshot/:outputId` route at the origin of `reaction.endpoint`; set it when a proxy serves the snapshot elsewhere. The Server serves no query results: snapshots come from the reaction. |
 | `reconciliation?: ResultReconciliationOptions` | `maxPendingChanges: 10000`; a positive safe integer bounding changes observed during a pending snapshot, **not** result-set size. |
 | `fetch?: typeof fetch` | Defaults to global native fetch; GETs only. |
 | `headers?: DrasiHeaders` | No custom headers by default; static input or per-request provider. |
@@ -113,7 +114,7 @@ malformed, forbidden or conflicts with it. Such a payload still fails
 stream. This is error attribution, not permission for the strict adapter to
 accept `query_id`. Unidentified faults cannot be assigned to a guessed query.
 
-The default **`sse034ResultAdapter`** accepts the recorded **untemplated SSE**
+**`sse034ResultAdapter`** accepts the recorded **untemplated SSE**
 envelope `{ queryId, results, timestamp }`. Its name identifies the original
 0.3.4 contract. Historical 0.3.6 captures exercise the same observed
 ADD/DELETE/UPDATE/aggregation shapes without changing this API. This is not a
@@ -291,7 +292,7 @@ export function ProbeTables({ serverUrl, eventsUrl }: { serverUrl: string; event
 ```
 
 Alternatively call `useDrasiQuery(queryId, readingOptions)` under the same
-provider. REST snapshots remain ordinary query rows; only SSE uses the adapter.
+provider. Snapshots are the reaction's `ADD` changes, read without the adapter; only the stream uses it.
 **Deletes and both update sides must retain all `getKey` fields**: this sparse
 delete keeps `before.probeId`; updates carry old/new keys so the reducer can
 remove a changed key. Composite keys need every component. Deletes bypass
@@ -459,7 +460,7 @@ the reason the delete applies.
 | `live` | A best-effort baseline was accepted and subsequent changes are being applied; **not** proof of gap-free synchronization. |
 | `empty` | That baseline's current projected view is empty, possibly because transforms/filters hide rows. |
 | `reconnecting` | Waiting on the shared stream; any last-good rows are stale. |
-| `resynchronizing` | Reading/retrying a fresh REST baseline, including known-overlap recovery. |
+| `resynchronizing` | Reading/retrying a fresh snapshot baseline, including known-overlap recovery. |
 | `stale-last-good-data` | A transient query refresh failure left useful last-good rows while recovery continues. |
 | `terminal-error` | A permanent fault or exhausted retry budget; correction and explicit retry are needed. Last-good rows may still be available. |
 
@@ -640,7 +641,7 @@ leave `terminal-error` with stale last-good rows until explicit retry.
 A read with **no known overlap** is only a **best-effort baseline**.
 Undetectably delayed events and causality across the two transports remain
 limits: there is no atomic, gap-free or exactly-once snapshot/live handoff.
-For example, an older SSE change can arrive only after a newer REST baseline
+For example, an older SSE change can arrive only after a newer snapshot baseline
 was accepted, temporarily replacing a row with older state despite no observed
 overlap. The client cannot detect that delay or automatically label it stale;
 explicit query refresh reads a new baseline. This is a tested limitation, not
@@ -1397,7 +1398,7 @@ configuration without opening a stream. The public instance surface is:
 | `getQuery(queryId: string, signal?: AbortSignal)` | `Promise<Component<QueryEntry>>`; the query's entry and its status. An inspection read need not be a subscribed/configured query and does not require it to be running. |
 | `getReaction(signal?: AbortSignal)` | `Promise<Component<ReactionEntry>>`; the **configured** reaction's entry and status. No reaction ID argument; the read alone does not enforce running status, the SSE kind or its inputs. |
 | `getQueryEntry(queryId: string, signal?: AbortSignal)` | `Promise<QueryEntry>`; optional definition inspection: the query's entry, without its status. Missing/failed reads throw, never return `null`. |
-| `getQueryResults(queryId: string, signal?: AbortSignal)` | `Promise<ResultRow[]>`; validates the query and requires running status before reading its snapshot. This direct read returns **rows**, not a `QuerySnapshot` wrapper, and does not coordinate overlap with an SSE subscription. |
+| `getQueryResults(queryId: string, signal?: AbortSignal)` | `Promise<ResultRow[]>`; validates the query and requires running status before reading the reaction's snapshot of it (the Server serves no query results). This direct read returns **rows**, not a `QuerySnapshot` wrapper, and does not coordinate overlap with an SSE subscription. |
 | `subscribe(outputId, onResult, onError?, onStateChange?)` | `OutputSubscription`; attaches to the shared stream before starting its own baseline. `outputId: string` must belong to `outputIds`. Callback shapes and handle methods are below. |
 | `getConnectionStatus()` | `ConnectionStatus`; a shallow status copy, not a live mutable object or per-query readiness result. |
 | `onConnectionStatusChange(callback: (status: ConnectionStatus) => void)` | `() => void`; immediately calls back with a status copy, then on transitions. Call the returned function to detach. |
@@ -1507,7 +1508,7 @@ the owner must supply a trusted browser endpoint and enforce its routing policy.
 | Method | Return / behavior |
 | --- | --- |
 | `connect(outputIds: string[], endpoint: string, signal?: AbortSignal, maxInitialReconnectAttempts?: number)` | `Promise<void>`; replaces pending/current connection work and resolves when open, or rejects after permanent failure/exhaustion/cancellation. The fourth argument is a nonnegative safe integer, defaulting to the configured retry count; it bounds only retries before the first open. Subsequent reconnects use the normal policy. The signal cancels the **pending opening**; use `disconnect()` for lifetime cleanup after it resolves. `outputIds` is not a membership or authorization check at this layer: delivery is keyed by actual subscriptions and normalized result IDs. |
-| `subscribe(queryId: string, onResult: (result: OutputDelta) => void, onError?: (error: DrasiError) => void)` | `() => void`; attaches a delta-only subscriber and returns its plain cleanup function. No REST snapshot, accumulated rows, state callback or query-local refresh method. Provide `onError` for query-scoped protocol/callback failures. |
+| `subscribe(queryId: string, onResult: (result: OutputDelta) => void, onError?: (error: DrasiError) => void)` | `() => void`; attaches a delta-only subscriber and returns its plain cleanup function. No snapshot, accumulated rows, state callback or query-local refresh method. Provide `onError` for query-scoped protocol/callback failures. |
 | `getQueryError(queryId: string)` | `DrasiError \| null`; retained query-scoped fault, separate from shared status. A later valid batch for that query clears it; disconnect clears all faults. |
 | `getConnectionStatus()` | `ConnectionStatus`; a status copy. |
 | `onConnectionStatusChange(callback: (status: ConnectionStatus) => void)` | `() => void`; immediate status callback plus later transitions; returned function removes the listener. |
@@ -1596,10 +1597,10 @@ An SSE reaction publishes truthful graph changes, not query rows:
 `{output: {alias, component, port}, sequence, publishedAt, changes: [...]}`, each
 change with `operation` (`ADD`, `REPLACE`, `PATCH`, `DELETE`), canonical
 `identity` `{namespace, id}` and only the `before`, `after` and
-`removedProperties` the record carries. Pass `nativeGraphResultAdapter` as the
-`resultAdapter`, key rows with `graphRowKey`, and set
-`graphSnapshots: {url: outputId => ...}` to the reaction's `/snapshot/:alias` route,
-which returns canonical `ADD` changes. Rows are keyed by canonical identity: a
+`removedProperties` the record carries. `DrasiClient` reads it with
+`nativeGraphResultAdapter` and loads each snapshot from the reaction's
+`/snapshot/:alias` route (or `graphSnapshots.url`), which returns canonical
+`ADD` changes; key rows with `graphRowKey`. Rows are keyed by canonical identity: a
 `PATCH` sets and removes properties (an explicit `null` stays a value), an
 identity-only `DELETE` removes the row, and a `PATCH` with no base row raises the
 retryable `MISSING_BASE_ROW` error, which triggers a fresh snapshot. A snapshot

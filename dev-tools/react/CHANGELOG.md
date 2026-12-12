@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add native graph-change support: `nativeGraphResultAdapter`, identity-keyed
   rows (`graphRowKey`), `graphSnapshots`, truthful `PATCH`/`DELETE` application
   with explicit `MISSING_BASE_ROW` and `UNSUPPORTED_CAPABILITY` errors.
+- Results come only from the reaction: snapshots are read from its
+  `/snapshot/:outputId` route (at the origin of `reaction.endpoint`, or
+  `graphSnapshots.url`), never from the Server, which no longer serves query
+  results. `DrasiClient`'s default `resultAdapter` is `nativeGraphResultAdapter`,
+  the SSE reaction's own frames; with a legacy or custom adapter, snapshot rows
+  are keyed by `getKey`.
 
 ### Fixed
 - Add a tested Handlebars JSON/adapter recipe with explicit routing and raw

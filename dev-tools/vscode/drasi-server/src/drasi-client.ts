@@ -209,13 +209,24 @@ export class DrasiClient {
     }
   }
 
-  async getQueryResults(id: string): Promise<any[]> {
-    const instanceId = await this.getCurrentInstanceId();
-    const res = await this.get<ApiResponse<any[]>>(`${this.apiBase}/instances/${instanceId}/queries/${id}/results`);
-    if (!res.data?.success) {
+  /** The defaults the `config` schema of `kind` publishes, by setting. */
+  async getKindDefaults(kind: string): Promise<Record<string, unknown>> {
+    const res = await this.get<{ versions?: { schema?: { properties?: Record<string, { default?: unknown }> } }[] }>(
+      `${this.apiBase}/plugins/kinds/${kind}/schema`,
+    );
+    if (res.status !== 200) {
       throw failure(res);
     }
-    return res.data.data ?? [];
+    const properties = res.data?.versions?.[0]?.schema?.properties ?? {};
+    return Object.fromEntries(
+      Object.entries(properties).filter(([, property]) => property && 'default' in property)
+        .map(([setting, property]) => [setting, property.default]),
+    );
+  }
+
+  /** The Server's base URL. */
+  get serverUrl(): string {
+    return this.baseUrl;
   }
 
   async getSourceEvents(id: string, limit = 100): Promise<ComponentEvent[]> {
@@ -330,14 +341,6 @@ export class DrasiClient {
       throw new Error('No instance selected for log stream');
     }
     return `${this.baseUrl}${this.apiBase}/instances/${instanceId}/reactions/${id}/logs/stream`;
-  }
-
-  getQueryAttachUrl(id: string): string {
-    const instanceId = this.registry.getCurrentConnection().instanceId;
-    if (!instanceId) {
-      throw new Error('No instance selected for query attach');
-    }
-    return `${this.baseUrl}${this.apiBase}/instances/${encodeURIComponent(instanceId)}/queries/${encodeURIComponent(id)}/attach`;
   }
 
   /** A component's `name` and definition entry, as a create or replace takes it. */

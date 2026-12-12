@@ -22,7 +22,6 @@ class OwnedFixtureCleanup(unittest.TestCase):
         qualification = Qualification(argparse.Namespace(
             evidence=evidence,
             plugins=plugins,
-            generator=server / "target/debug/examples/native-mysql",
             server=evidence / "intentionally-missing-server",
         ))
         try:

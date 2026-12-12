@@ -1,11 +1,14 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { type NodeProps } from "@xyflow/react";
-import { Search, Loader2, Radio, WifiOff } from "lucide-react";
+import { Search, Loader2, Radio, WifiOff, Plus } from "lucide-react";
 import NodeShell from "./NodeShell";
 import type { ComponentStatus } from "@/utils/colors";
-import { useQueryResults } from "@/hooks/useQueryResults";
+import { useLiveView } from "@/hooks/useLiveView";
+import { liveViewsOf } from "@/api/live-view";
 import { startComponent, stopComponent } from "@/api/definition";
 import { shortKind } from "@/utils/kindIcons";
+import { useLiveViewSupport } from "./LiveViewContext";
+import { useCanvasLocked } from "./CanvasLockedContext";
 
 interface QueryNodeData {
   id: string;
@@ -38,11 +41,17 @@ export default memo(function QueryNode({ data, id: nodeId }: NodeProps) {
   
   const languageLabel = shortKind(String(d.kind ?? "query"));
 
-  // Only fetch/stream results when expanded and query is running
-  const shouldFetchResults = expanded && d.status === "Running";
-  const { results, loading, error: resultsError, streaming } = useQueryResults(
-    shouldFetchResults ? d.id : null,
-    d.instanceId,
+  // Results come only from a reaction: the SSE reactions that read this query.
+  const support = useLiveViewSupport();
+  const canvasLocked = useCanvasLocked();
+  const views = useMemo(
+    () => liveViewsOf(support.reactions, d.id, support.names, window.location, (setting) => support.defaults[setting]),
+    [support, d.id],
+  );
+  const [chosen, setChosen] = useState<string | null>(null);
+  const view = views.find((candidate) => candidate.reaction === chosen) ?? views.find((candidate) => candidate.endpoint) ?? views[0];
+  const { results, loading, error: resultsError, streaming } = useLiveView(
+    expanded && d.status === "Running" ? view?.endpoint : undefined,
   );
 
   const columns = useMemo(
@@ -75,7 +84,7 @@ export default memo(function QueryNode({ data, id: nodeId }: NodeProps) {
       status={d.status as ComponentStatus}
       expanded={expanded}
       locked={!!d.locked}
-      toggleTitle={expanded ? "Collapse" : "View results"}
+      toggleTitle={expanded ? "Collapse" : "Live view"}
       handles="both"
       handleClass="!bg-drasi-query"
       onStartStop={handleStartStop}
@@ -96,13 +105,42 @@ export default memo(function QueryNode({ data, id: nodeId }: NodeProps) {
       }
       expandContent={
         <div className="mt-3 pt-3 border-t border-drasi-border">
-          {/* Query Results - Runtime only */}
-          {d.status === "Running" ? (
+          {!view ? (
+            <div className="nowheel text-[10px] text-drasi-text-secondary text-center py-3 space-y-2">
+              <p>
+                Results are read through a reaction. Add an SSE reaction that reads this query to
+                see its rows here; it is part of the definition like any other component.
+              </p>
+              {!canvasLocked && (
+                <button
+                  type="button"
+                  onClick={() => support.addLiveView(d.id)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-drasi-query/20 text-drasi-query hover:bg-drasi-query/30"
+                >
+                  <Plus size={10} /> Add a live view
+                </button>
+              )}
+            </div>
+          ) : d.status === "Running" ? (
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <div className="text-[9px] uppercase tracking-wider text-drasi-text-secondary font-semibold">
-                  Live Results
+                  Live view
                 </div>
+                {views.length > 1 ? (
+                  <select
+                    aria-label="Reaction"
+                    value={view.reaction}
+                    onChange={(event) => setChosen(event.target.value)}
+                    className="nowheel text-[9px] bg-drasi-bg border border-drasi-border rounded px-1"
+                  >
+                    {views.map((candidate) => (
+                      <option key={candidate.reaction} value={candidate.reaction}>{candidate.reaction}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="text-[9px] text-drasi-text-secondary font-mono">via {view.reaction}</span>
+                )}
                 {loading && (
                   <Loader2 size={10} className="animate-spin text-drasi-query" />
                 )}
@@ -121,13 +159,13 @@ export default memo(function QueryNode({ data, id: nodeId }: NodeProps) {
                 </span>
               </div>
 
-              {resultsError && (
+              {(view.problem ?? resultsError) && (
                 <div className="text-[10px] text-drasi-error bg-drasi-error/10 rounded p-1.5">
-                  {resultsError}
+                  {view.problem ? `${view.reaction} cannot be read here. ${view.problem}` : resultsError}
                 </div>
               )}
 
-              {!resultsError && results.length > 0 && (
+              {!view.problem && !resultsError && results.length > 0 && (
                 <div className="nowheel overflow-auto max-h-40 rounded border border-drasi-border bg-drasi-bg">
                   <table className="w-full text-[9px] font-mono">
                     <thead className="bg-drasi-surface sticky top-0">
@@ -166,7 +204,7 @@ export default memo(function QueryNode({ data, id: nodeId }: NodeProps) {
                 </div>
               )}
 
-              {!resultsError && !loading && results.length === 0 && (
+              {!view.problem && !resultsError && !loading && results.length === 0 && (
                 <div className="text-[10px] text-drasi-text-secondary italic text-center py-4">
                   No results yet
                 </div>
@@ -174,7 +212,7 @@ export default memo(function QueryNode({ data, id: nodeId }: NodeProps) {
             </div>
           ) : (
             <div className="text-[10px] text-drasi-text-secondary italic text-center py-4">
-              Start query to see live results
+              Start the query to see its live view
             </div>
           )}
         </div>

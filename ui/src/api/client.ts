@@ -1,6 +1,6 @@
 import axios from "axios";
 import { instancePath } from "./paths";
-import type { InstanceInfo, CreateInstanceRequest, QueryResultRow, RegistryPlugin } from "./types";
+import type { InstanceInfo, CreateInstanceRequest, RegistryPlugin } from "./types";
 import { toApiError, type AppliedChange } from "./definition";
 
 const api = axios.create({
@@ -42,13 +42,6 @@ export async function cloneInstance(
   sourceInstanceId: string,
 ): Promise<AppliedChange> {
   return call(api.post(instancePath(targetInstanceId, "clone"), { sourceInstanceId }));
-}
-
-export async function getQueryResults(
-  name: string,
-  instanceId: string,
-): Promise<QueryResultRow[]> {
-  return call(api.get(instancePath(instanceId, "queries", name, "results")));
 }
 
 // Plugins

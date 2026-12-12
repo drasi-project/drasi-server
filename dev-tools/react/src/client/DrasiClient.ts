@@ -21,10 +21,10 @@ import type {
 import { DrasiError, asDrasiError, type DrasiErrorDetails } from './errors';
 import {
   SSE_REACTION_KIND, instancePath, isIdentifier, normalizeServerUrl, readComponent, readEntry, readQueryEntry,
-  readResponse, readRows, readsFrom, requireRunning, validateHttpUrl,
+  readResponse, readsFrom, requireRunning, validateHttpUrl,
 } from './resources';
 import { abortable, requestHeaders, resolveHeaders, validateCredentials } from './transport';
-import { readGraphSnapshot, readGraphSnapshotResponse } from './graph';
+import { nativeGraphResultAdapter, readGraphSnapshot, readGraphSnapshotResponse } from './graph';
 import { subscribeToOutput } from './subscription';
 
 /** References to pre-existing resources. No option enables resource management. */
@@ -34,7 +34,11 @@ export interface DrasiClientOptions {
   instanceId: string;
   outputIds: readonly string[];
   reaction: ReactionReference;
-  /** Strict SSE 0.3.4 by default; use a named adapter for legacy/custom formats. */
+  /**
+   * The reaction's frames. Default: the SSE reaction's own graph-change frames
+   * (`nativeGraphResultAdapter`); use a named adapter for legacy/custom formats,
+   * whose rows are then keyed by the application's row key, not by identity.
+   */
   resultAdapter?: ResultAdapter;
   reconciliation?: ResultReconciliationOptions;
   /** Invoked with the global receiver; must honor RequestInit.signal. GETs only. */
@@ -49,11 +53,12 @@ export interface DrasiClientOptions {
   /** SSE and snapshot retries are bounded by the same policy. */
   reconnect?: ReconnectOptions;
   /**
-   * Read each subscription's snapshot from an SSE reaction's output
-   * endpoint (`/snapshot/:producer`) instead of the Server's query-results API.
-   * The snapshot is an array of `ADD` graph changes, so every row keeps its
-   * canonical identity and later graph changes (including patches and identity
-   * deletes) apply to it. Use with `nativeGraphResultAdapter`.
+   * Where each subscription's snapshot is read. Default: the reaction's own
+   * snapshot route, `/snapshot/:output` at the origin of `reaction.endpoint`;
+   * set it when a proxy serves the snapshot elsewhere. The Server serves no
+   * query results itself. The snapshot is an array of `ADD` graph changes, so
+   * every row keeps its canonical identity and later graph changes (including
+   * patches and identity deletes) apply to it.
    */
   graphSnapshots?: { readonly url: (producerId: string) => string };
 }
@@ -82,7 +87,8 @@ export class DrasiClient {
   private readonly retryDelay: number;
   private readonly maxRetryDelay: number;
   private readonly maxPendingChanges: number;
-  private readonly graphSnapshotUrl?: (producerId: string) => string;
+  private readonly graphSnapshotUrl: (producerId: string) => string;
+  private readonly graphRows: boolean;
   private readonly subscriptions = new Set<() => void>();
   private initialized = false;
   private initPromise: Promise<void> | null = null;
@@ -117,14 +123,18 @@ export class DrasiClient {
     if (options.graphSnapshots !== undefined && typeof options.graphSnapshots.url !== 'function') {
       throw new DrasiError('INVALID_CONFIGURATION', details);
     }
-    this.graphSnapshotUrl = options.graphSnapshots?.url;
+    const endpoint = this.reaction.endpoint;
+    this.graphSnapshotUrl = options.graphSnapshots?.url
+      ?? (producerId => new URL(`/snapshot/${encodeURIComponent(producerId)}`, endpoint).toString());
+    const resultAdapter = options.resultAdapter ?? nativeGraphResultAdapter;
+    this.graphRows = resultAdapter === nativeGraphResultAdapter;
     if (!Number.isFinite(this.requestTimeoutMs) || this.requestTimeoutMs <= 0 ||
         !Number.isSafeInteger(this.maxPendingChanges) || this.maxPendingChanges < 1) {
       throw new DrasiError('INVALID_CONFIGURATION', details);
     }
     this.sseClient = new DrasiSSEClient({
       ...options.reconnect,
-      resultAdapter: options.resultAdapter,
+      resultAdapter,
       eventSourceFactory: options.eventSourceFactory,
       headers: this.headers,
       credentials: this.credentials,
@@ -140,7 +150,7 @@ export class DrasiClient {
   private async read(
     kind: 'queries' | 'reactions',
     id: string,
-    suffix: 'entry' | 'status' | 'results',
+    suffix: 'entry' | 'status',
     signal?: AbortSignal,
   ): Promise<unknown> {
     const url = suffix === 'entry'
@@ -191,14 +201,14 @@ export class DrasiClient {
   }
 
   /**
-   * The subscription's snapshot: identity-keyed graph rows from the producer's
-   * generic snapshot endpoint when configured, else the query's REST rows.
+   * The subscription's snapshot, from the reaction: identity-keyed graph rows,
+   * or plain rows for a legacy/custom adapter, which keys rows by row key.
    */
   private async readSnapshot(queryId: string, signal?: AbortSignal): Promise<ResultRow[]> {
-    if (!this.graphSnapshotUrl) return this.getQueryResults(queryId, signal);
     const details = this.details('query', queryId);
     const url = validateHttpUrl(this.graphSnapshotUrl(queryId), details);
-    return readGraphSnapshot(await this.getJson(url, details, readGraphSnapshotResponse, signal), details);
+    const rows = readGraphSnapshot(await this.getJson(url, details, readGraphSnapshotResponse, signal), details);
+    return this.graphRows ? rows : rows.map(row => ({ ...row }));
   }
 
   /** Read a query's definition entry and its running state. */
@@ -266,10 +276,13 @@ export class DrasiClient {
     return readQueryEntry(await this.read('queries', queryId, 'entry', signal), details);
   }
 
+  /**
+   * A query's current rows, read from the reaction's snapshot of it (the
+   * Server serves no query results). The query must be running.
+   */
   async getQueryResults(queryId: string, signal?: AbortSignal): Promise<ResultRow[]> {
     requireRunning(await this.getQuery(queryId, signal), this.details('query', queryId));
-    const data = await this.read('queries', queryId, 'results', signal);
-    return readRows(data, this.details('query', queryId));
+    return this.readSnapshot(queryId, signal);
   }
 
   /**
@@ -297,7 +310,7 @@ export class DrasiClient {
     }
     const subscription = subscribeToOutput({
       outputId: queryId, source: this.sseClient,
-      snapshot: signal => this.readSnapshot(queryId, signal),
+      snapshot: signal => this.getQueryResults(queryId, signal),
       details: this.details('query', queryId),
       maxRetries: this.maxRetries, retryDelay: this.retryDelay, maxRetryDelay: this.maxRetryDelay,
       maxPendingChanges: this.maxPendingChanges,

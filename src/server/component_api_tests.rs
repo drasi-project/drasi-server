@@ -484,3 +484,18 @@ async fn data_pushed_through_the_server_reaches_an_http_source() -> Result<()> {
     );
     server.stop().await
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_server_serves_no_query_results() -> Result<()> {
+    let (_directory, server) = start().await?;
+    for path in ["results", "attach"] {
+        let response = reqwest::Client::builder()
+            .no_proxy()
+            .build()?
+            .get(format!("{}{BASE}/queries/all-ticks/{path}", server.base))
+            .send()
+            .await?;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+    server.stop().await
+}

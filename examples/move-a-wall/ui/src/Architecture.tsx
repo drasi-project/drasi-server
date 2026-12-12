@@ -39,10 +39,10 @@ const components: Component[] = [
   {
     id: 'context', kind: 'query', label: '2 CONTINUOUS QUERIES', title: 'Footprint queries',
     summary: 'Shape the inputs for geometry.', x: 670, y: 210,
-    implementation: 'journey-footprints · obstacle-footprints · drasi/continuous-query',
+    implementation: 'journey-footprints · obstacle-footprints · drasi.query/indexed',
     detail: 'Real Cypher queries select active journeys joined to their active cart (path, radius, clearance) and active obstacle polygons. Each row is one geometry input record.',
     input: 'in ← scene.out (graph changes).',
-    output: 'out → geometry.in (graph changes carrying JourneyFootprint / ObstacleFootprint Result nodes), and the shared result outlet.',
+    output: 'out → geometry.in (graph changes carrying JourneyFootprint / ObstacleFootprint Result nodes), and the wall-ui reaction.',
     note: 'MATCH (j:Journey)-[:USES]->(c:Cart) WHERE j.active = true AND c.active = true RETURN j.id AS journey_id, c.id AS cart_id, j.points AS points, c.radius AS radius, c.clearance AS clearance',
   },
   {
@@ -57,10 +57,10 @@ const components: Component[] = [
   {
     id: 'impact', kind: 'query', label: 'CONTINUOUS QUERY', title: 'Affected journeys',
     summary: 'Turn a cause into useful context.', x: 1190, y: 210,
-    implementation: 'affected-journeys · drasi/continuous-query',
+    implementation: 'affected-journeys · drasi.query/indexed',
     detail: 'Synthetic joins connect each obstruction to its cart, planned journey, destination and obstacle. This query, not the UI, assembles the human-readable impact.',
     input: 'in ← geometry.out and scene.out (graph changes).',
-    output: 'out → query-results.in; named cart, task, destination and cause.',
+    output: 'out → wall-ui; named cart, task, destination and cause.',
     note: 'A journey can have several causes. Removing one obstruction cannot erase the others.',
   },
   {
@@ -69,34 +69,34 @@ const components: Component[] = [
     implementation: 'scene-inputs · obstructions · scene-status',
     detail: 'Three independent queries expose the authoritative scene (including inactive objects), geometric obstruction records, and the source revision and last command. The inspector also shows the footprint and impact queries.',
     input: 'scene-inputs and scene-status ← scene.out; obstructions ← geometry.out.',
-    output: 'Each out → query-results.in and wall-ui.in. All six query feeds are available to the UI.',
+    output: 'Each out → wall-ui. All six query feeds are available to the UI.',
     note: 'Grouped here for clarity. These are query projections, not transformer cache inspection or a transport event log.',
   },
   {
-    id: 'results', kind: 'delivery', label: 'CONFIGURED SINK', title: 'Query results outlet',
-    summary: 'query-results', x: 1190, y: 405,
-    implementation: 'query-results · drasi/query-results-outlet',
-    detail: 'This stock sink is explicitly declared as query-results in the Server computation configuration. All six queries connect to its input. It publishes their results into the shared QueryResultsCatalog resource.',
-    input: 'in ← out from all six continuous queries.',
-    output: 'Catalog publication, used by the query snapshot API. This sink has no graph output port.',
-    note: 'The catalog is a graph-owned resource, not another component. SSE receives independent direct query-output edges, not catalog subscriptions.',
+    id: 'results', kind: 'delivery', label: 'QUERY STATE', title: 'Current results',
+    summary: 'Read for snapshots', x: 1190, y: 405,
+    implementation: 'Each query’s current results',
+    detail: 'Each query keeps its current results. DrasiLib lets the wall-ui reaction read those of its inputs for its snapshot route. There is no separate results component, and the Server’s API serves no results.',
+    input: 'The current results of all six continuous queries.',
+    output: 'Rows for GET :8422/snapshot/:query.',
+    note: 'A read, not a graph pipe. The wall-ui reaction receives the queries’ changes on its own inputs.',
   },
   {
-    id: 'api', kind: 'delivery', label: 'SERVER API', title: 'REST API',
-    summary: 'Current query snapshots.', x: 410, y: 580,
-    implementation: 'Stock Server HTTP API · port 8421',
-    detail: 'The React SDK requests current query results through the standard Server API. Initial load and reconnect reconcile the UI with snapshots from the shared result catalog.',
-    input: 'HTTP query-results requests; reads the shared catalog.',
-    output: '/api/v1/instances/move-a-wall/queries/:id/results',
-    note: 'This is the host API configured on port 8421, not an additional ComputationGraph component. Snapshots from different queries are not one atomic UI snapshot.',
+    id: 'api', kind: 'delivery', label: 'REACTION ROUTE', title: 'Snapshots',
+    summary: 'wall-ui · current rows.', x: 410, y: 580,
+    implementation: 'wall-ui · GET /snapshot/:query · port 8422',
+    detail: 'The wall-ui reaction serves the current rows of each of its inputs as canonical ADD changes. The React SDK loads a query’s snapshot first, and again after a reconnect, then applies the live frames.',
+    input: 'Reads each query’s current results.',
+    output: 'JSON array of ADD changes, with x-drasi-output-epoch and x-drasi-output-position headers.',
+    note: 'Query results reach the UI only through this reaction; the Server’s REST API (port 8421) serves the definition and runtime, not results. Snapshots of different queries are not one atomic snapshot.',
   },
   {
-    id: 'sse', kind: 'delivery', label: 'NATIVE SINK', title: 'SSE sink',
+    id: 'sse', kind: 'delivery', label: 'REACTION', title: 'SSE reaction',
     summary: 'wall-ui · live result changes.', x: 670, y: 580,
-    implementation: 'wall-ui · drasi.network/sse-sink · port 8422',
-    detail: 'The Server graph connects all six query outputs directly to wall-ui. The native sink emits the existing browser protocol without a legacy reaction or subscription worker.',
-    input: 'in ← out from all six continuous queries through bounded graph pipes.',
-    output: 'Server-sent events on /events.',
+    implementation: 'wall-ui · drasi.network/sse-reaction · port 8422',
+    detail: 'The wall-ui reaction reads all six queries (its inputs). It sends each change as a graph-change frame naming its query, and serves each query’s current rows as ADD changes at /snapshot/:query.',
+    input: 'inputs ← out from all six continuous queries through bounded graph pipes.',
+    output: 'Server-sent events on /events; snapshots on /snapshot/:query.',
     note: 'The five-second heartbeat checks the connection; it does not run geometry. Delivery is volatile and acceptance-only; reconnect reads fresh query snapshots.',
   },
 ];
@@ -208,7 +208,7 @@ export function Architecture({onClose, scrollOffset = 0}: {onClose: () => void; 
           <g aria-hidden="true">
           <text x="985" y="95" className="rows">CONTEXT QUERY RESULTS</text>
           <text x="865" y="391" className="rows">QUERY RESULTS</text>
-          <text x="970" y="477" className="rows">VIA SHARED RESULT CATALOG</text>
+          <text x="970" y="477" className="rows">CURRENT RESULTS READ</text>
           <text x="212" y="567" className="transport">SNAPSHOTS</text>
           <text x="375" y="649" className="transport">LIVE RESULT CHANGES</text>
           <text x="137" y="291" className="transport">COMMAND</text>

@@ -84,7 +84,8 @@ Each script sends a realistic GitHub webhook payload with a valid HMAC-SHA256 si
 
 ### 3. View Results
 
-Check query results via the REST API:
+Read each query's current rows from the SSE reaction's snapshot route
+(results come only through reactions; the Server's API has none):
 
 ```bash
 ./scripts/view-results.sh

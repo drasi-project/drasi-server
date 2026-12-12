@@ -14,17 +14,20 @@
 # limitations under the License.
 
 # View Results Script
-# Queries the Drasi Server API for current query results
+# Reads each query's current rows from the SSE reaction `sse-stream` (its
+# /snapshot/{query} route). The Server serves no query results itself.
 
 set -e
 
 API_HOST="${API_HOST:-localhost}"
 API_PORT="${API_PORT:-8080}"
+SSE_HOST="${SSE_HOST:-localhost}"
+SSE_PORT="${SSE_PORT:-8081}"
 QUERY_ID="${1:-}"
 
 # Check for jq (optional but recommended)
 if command -v jq &> /dev/null; then
-    FORMAT_CMD="jq ."
+    FORMAT_CMD="jq [.[].after]"
 else
     FORMAT_CMD="cat"
 fi
@@ -33,7 +36,7 @@ fi
 get_results() {
     local query_id=$1
     echo "=== Query: $query_id ==="
-    curl -s "http://${API_HOST}:${API_PORT}/api/v1/instances/getting-started-server/queries/${query_id}/results" | $FORMAT_CMD
+    curl -s "http://${SSE_HOST}:${SSE_PORT}/snapshot/${query_id}" | $FORMAT_CMD
     echo
 }
 
@@ -52,7 +55,7 @@ if [ -n "$QUERY_ID" ]; then
 else
     # View all query results
     echo "=== Drasi Server Query Results ==="
-    echo "API: http://${API_HOST}:${API_PORT}"
+    echo "SSE reaction: http://${SSE_HOST}:${SSE_PORT}"
     echo
 
     for query in "hello-world-from" "message-count" "inactive-people"; do

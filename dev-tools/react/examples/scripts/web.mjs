@@ -30,9 +30,10 @@ export async function serveExample({ dist, rest = null, events = null, port = 53
       response.writeHead(405, { Allow: 'GET' }).end('This browser example is read-only.');
       return;
     }
-    if (url.pathname === '/events' || url.pathname.startsWith('/api/v1/instances/cold-chain/')) {
+    const reaction = url.pathname === '/events' || url.pathname.startsWith('/snapshot/');
+    if (reaction || url.pathname.startsWith('/api/v1/instances/cold-chain/')) {
       requests.push({ method: request.method, path: url.pathname + url.search });
-      const target = url.pathname === '/events' ? events : rest;
+      const target = reaction ? events : rest;
       if (!target || (url.pathname === '/events' && !streamsAvailable)) {
         response.writeHead(503, { 'Content-Type': 'text/plain' }).end(
           target ? 'Controlled example transport outage.' : 'Static showcase only. Run npm start for real data.');

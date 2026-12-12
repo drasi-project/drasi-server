@@ -16,7 +16,7 @@ impact on Server deployments.
 |---|---|
 | Persisted instances | [Update data mode](#sw-01), [native graph write-back](#sw-02), [write-back status](#sw-03), [write coalescing](#sw-04), [idempotent replay](#sw-05), [identity provider validation](#sw-06), [store retention after instance delete](#sw-07), [untested paths](#sw-08) |
 | Configuration and plugins | [Stream binding mismatch](#sw-12), [README graph example](#sw-13), [ABI admission rule](#sw-14), [plugin rebuilds and examples](#sw-15), [Pause gating](#sw-16), [plugin documentation check and wiring guide](#sw-29), [secret references](#sw-30), [query recovery after a source outage](#sw-38) |
-| Native workflows and clients | [Server, UI and client workflows](#sw-20), [required examples](#sw-25), [native plugin logs](#sw-32), [custom plugin deployment](#sw-33), [native PostgreSQL publications in examples](#sw-41) |
+| Native workflows and clients | [Server, UI and client workflows](#sw-20), [required examples](#sw-25), [native plugin logs](#sw-32), [custom plugin deployment](#sw-33), [unverified PostgreSQL example setups](#sw-41) |
 | Observability | [OTLP log export](#sw-34), [reaction results metric](#sw-36), [stale observability gates](#sw-37) |
 | Build and qualification | [Container suites](#sw-18), [workflow and recovery checks](#sw-21), [honest test runners](#sw-22), [example and tutorial acceptance](#sw-23), [CI selection](#sw-26), [repeated helper tests](#sw-27), [Trading dialog test](#sw-28), [observability test fixtures](#sw-35), [Trading build rewrites a tracked file](#sw-39), [Trading live test](#sw-40) |
 
@@ -42,39 +42,58 @@ DrasiLib's definition checks.
 **Issue.** The component endpoints take and return one format, a component's
 definition entry with its `name`, under one collection per component type;
 status is at `{name}/status` and `GET /instances/{id}/runtime`. The clients
-now use it: the Web UI (`ui/`), the VS Code extension
+use it: the Web UI (`ui/`), the VS Code extension
 (`dev-tools/vscode/drasi-server`), the React client (`dev-tools/react`), the
 SSE examples (`examples/native-sse-client`, `examples/sse-cli`), the Trading
 and Playground apps, the Getting Started and GitHub webhooks viewers and the
-example READMEs. `GET /plugins/kinds` reports each kind's `role`. What is left:
+example READMEs.
 
-- **Query results stream.** `GET /queries/{name}/attach` answers 500 `no
-  configured result outlet` for a query transformer. The Web UI polls
-  `GET /queries/{name}/results` instead; clients that need a stream use an
-  SSE reaction and its `/snapshot/{alias}` route.
+Query results come only through reactions: the Server has no
+`/queries/{name}/results` or `/attach` route. A client that shows results
+reads an SSE reaction in the definition (its `/snapshot/{alias}` and event
+stream). The Web UI's query node shows a live view through an SSE reaction
+that reads the query, and its **Add a live view** proposes one (with the UI's
+origin in `corsAllowedOrigins`) for the user to review and add; the VS Code
+extension's Watch offers the same. The React client reads each snapshot from
+the reaction (`/snapshot/:outputId` at the origin of `reaction.endpoint`, or
+`graphSnapshots.url`) and defaults to the reaction's own frames
+(`nativeGraphResultAdapter`). `GET /plugins/kinds` groups kinds by the
+definition section their entries are written in, with no `role` field.
+
+What is left:
+
 - **Configuration references in the definition schema.** A kind's `config`
   schema in `GET /definition/schema` does not admit `${...}` references
-  where specification 3.10 allows them. The VS Code extension and the Web UI
-  relax it locally.
-- **OpenAPI.** The document still names schemas it does not define
-  (`ConfigValue`, `PluginDependency`, `TrustedIdentity`,
-  `crate.api.v1.handlers.ComponentRuntimeStatus`,
-  `crate.telemetry.MetricsConfig`, `super.telemetry.TelemetryConfig`).
-- **SSE reactions in example configurations.** The SSE plugin refuses an
-  unauthenticated listener on any address but loopback.
-  `examples/configs/03-reactions/sse-browser-streaming.yaml`,
-  `05-advanced-features/read-only-deployment.yaml` and
-  `06-real-world-scenarios/{absence-of-change,real-time-dashboard,iot-sensor-alerts}.yaml`
-  set `host: 0.0.0.0` without `authToken` or `allowUnauthenticated`, so their
-  reactions fail to start.
-- **Scripts on the removed configuration generator.**
-  `examples/postgres/qualify.py`, `examples/getting-started/scripts/run-end-to-end.sh`,
-  `examples/mysql` and `examples/postgres/README.md`'s generation section
-  still call `native-postgres` (see [SW-41](#sw-41)).
-  `examples/postgres/qualify-trading.py` no longer does.
+  where specification 3.10 allows them, and drops the settings' published
+  `default`s and some array `items` (the Web UI form cannot render the SSE
+  reaction's `corsAllowedOrigins`; it keeps the value). The VS Code extension
+  and the Web UI relax references locally; the Web UI reads defaults from
+  `GET /plugins/kinds/{kind}/schema`.
+- **Removal decisions.** Deleting a component will always erase what it
+  holds once DrasiLib drops `keepData`/`eraseData`. Until then the Server
+  still takes `?data=keep|erase` on a removal and `?keepData=`/`?eraseData=`
+  on a definition apply: `src/api/v1/handlers/entry_handlers.rs`
+  (`DataDecision`, its query field, the refusal message and the removal
+  doc), `src/api/v1/handlers/definition_handlers.rs` (`erase_data`,
+  `keep_data`), `src/api/v1/openapi.rs` (`DataDecision`),
+  `src/server/component_api_tests.rs` (the kept/erased removal test), the Web
+  UI (`ui/src/api/definition.ts`, `components/definition/DefinitionEditor.tsx`,
+  `components/create/ComponentEditor.tsx`, `components/sidebar/ComponentPanel.tsx`),
+  `README.md` and `CLAUDE.md`.
 - **GPU cluster lab.** `examples/gpu-cluster-lab` embeds Server with its own
-  native graph (sinks, `/computation` inspection); its graph needs to become
-  a definition before its checks can move.
+  native graph and computation SDK crates that no longer exist; it is marked
+  not runnable. Moving it to a definition needs its native plugins ported to
+  the plugin SDK and a reaction with two input ports for its diagnostics
+  recorder.
+- **Telemetry names.** Core names reaction spans `sink.handle` and labels
+  reactions `component_kind="sink"`; the observability example and dashboard
+  show those names.
+- **Unverified runs.** `examples/postgres/qualify.py`, `examples/mysql/qualify.py`,
+  the Getting Started and GitHub webhooks scripts, the integration scripts
+  under `tests/integration`, the move-a-wall checks, the React examples'
+  browser and live suites and the Trading live test now read results through
+  SSE reactions, but need Podman, a registry or network packages that the last
+  run did not have; they were not run.
 - **Trading live test.** See [SW-40](#sw-40).
 - **Tests.** Restored over definitions: persisted instances
   (`src/server/persistence_tests.rs`: a store seeds once and wins on restart,
@@ -100,12 +119,7 @@ DrasiLib support.
 
 The interactive `init` wizard writes a starter definition instead of
 prompting for each component; a schema-driven wizard could use
-`GET /api/v1/instances/{instanceId}/definition/schema`. The observability
-integration tests (`tests/observability_*.rs`), the configured-metrics Server
-tests and the solution and persistence suites that drove the removed model
-were deleted with it and need rewriting over definitions. The getting-started,
-playground, observability, github-webhooks and sse-cli READMEs still show the
-previous bodies (their configuration files are definitions).
+`GET /api/v1/instances/{instanceId}/definition/schema`.
 **Priority:** High.
 
 ## Persisted instances
@@ -320,8 +334,8 @@ agree.
 - `examples/move-a-wall` and `examples/gpu-cluster-lab/shared/crates/native`
   and their lockfiles have been ported to the current lifecycle API, but were
   not rebuilt or run in the last full run. See [SW-23](#sw-23).
-- The native HTTP and gRPC sources and the SSE sink work. Configure them under
-  `computation.graph`, and use `--skip-verification` when the plugins
+- The HTTP and gRPC sources and the SSE reaction work. Write them in the
+  instance's definition, and use `--skip-verification` when the plugins
   directory has no lockfile.
 
 <a id="sw-16"></a>
@@ -334,7 +348,7 @@ Server inherits Core
 [CW-96](../../drasi-core/lib/docs/computation-graph-remaining-work.md#cw-96).
 The Bridge, MySQL and SQLite sources, and the profiler, keep their own workers
 running while paused; SQL Server finishes the query already in flight. The
-PostgreSQL, HTTP and gRPC sources and the SSE sink gate on Pause.
+PostgreSQL, HTTP and gRPC sources and the SSE reaction gate on Pause.
 
 <a id="sw-29"></a>
 
@@ -509,35 +523,30 @@ Core's standalone plugin starter
 
 <a id="sw-41"></a>
 
-### Example databases create publications the native PostgreSQL source refuses (SW-41)
+### Example PostgreSQL setups are unverified (SW-41)
 
-**Kind:** Issue. **Priority:** Medium. **Effort:** Small.
+**Kind:** Qualification. **Priority:** Medium. **Effort:** Small.
 
-The native PostgreSQL source (`drasi.postgres/shared-changes`) refuses a
-publication that publishes TRUNCATE, on every start
-(`drasi-core/components/postgres-common/src/replication.rs:380-389`, called
-from the source, its worker and both bootstrap paths). PostgreSQL publishes
-TRUNCATE unless the publication sets a publish list. These native setups create
-their publications without one:
+The PostgreSQL source (`drasi.postgres/changes`) refuses a publication that
+publishes TRUNCATE, on every start
+(`drasi-core/components/postgres-common/src/replication.rs`). The examples'
+publications now set `publish = 'insert, update, delete'`: the Getting
+Started example (`examples/getting-started/scripts/setup-database.sh`,
+`examples/getting-started/database/init.sql`), `examples/postgres/qualify.py`
+and Trading's `database/init.sql`. The examples' configurations are
+definitions edited by hand (the `native-postgres` and `native-mysql`
+generators and their recipes are gone), with a `drasi.postgres/snapshot`
+bootstrap provider: a coordinated snapshot needs a slot the source manages,
+and these examples create their slots themselves. `qualify.py` and
+`examples/mysql/qualify.py` read the definitions directly and read query
+results through an SSE reaction they add.
 
-- the Getting Started example: `examples/getting-started/scripts/setup-database.sh:56`
-  and `examples/getting-started/database/init.sql:64`, used with
-  `examples/getting-started/server-config.yaml`;
-- `examples/postgres/qualify.py:279`, for every case except
-  `getting-started-server`, which uses the setup script above.
+**Unverified:** neither the Getting Started example nor either qualification
+script has been run since these changes (they need Podman).
 
-`examples/postgres/qualify-trading.py` failed the same way until its
-publications added `WITH (publish = 'insert, update, delete')`, which Trading's
-`database/init.sql:117-120` already uses. **Unverified:** this is from reading
-the code; neither the Getting Started example nor `qualify.py` has been run
-since the check was added. `qualify.py` may also share the component-ID
-assumptions `qualify-trading.py` needed fixed: inventory `id`s are UUIDs with a
-separate `name`, and query nodes report the role `Query`.
-
-**Done when:** each native example's publications set
-`publish = 'insert, update, delete'`, the Getting Started example starts on a
-new database, and `python3 examples/postgres/qualify.py` passes every case
-against the local build.
+**Done when:** the Getting Started example starts on a new database, and
+`python3 examples/postgres/qualify.py` and `python3 examples/mysql/qualify.py`
+pass against the local build.
 
 ## Observability
 
@@ -866,7 +875,8 @@ component-ID changes, and cannot pass against the current Server:
   gate.
 
 The spec's name-based REST reads still work, because Server resolves names in
-REST paths.
+REST paths. It reads query rows from the app's SSE reaction
+(`/snapshot/{query}`), since the Server serves no query results.
 
 **Work:** rebuild `run.ts` on the path that
 `examples/postgres/qualify-trading.py` uses: the instance from

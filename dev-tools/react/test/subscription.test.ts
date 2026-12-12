@@ -9,7 +9,7 @@ import { accumulateResult } from '../src/client/accumulation';
 import { DrasiError } from '../src/client/errors';
 import type { OutputResult, OutputSubscription, ResultRow } from '../src/client/types';
 import { fakeEventSourceFactory } from './FakeEventSource';
-import { ReadServer, deferred, failure, json, refs } from './server';
+import { ReadServer, deferred, failure, isSnapshot, json, refs } from './server';
 
 const clients: DrasiClient[] = [];
 beforeEach(() => vi.useFakeTimers());
@@ -127,7 +127,7 @@ describe('bounded best-effort reconciliation', () => {
     f.server.snapshot = vi.fn().mockImplementationOnce(() => old.promise).mockImplementation(() => current.promise);
     const delivered = vi.fn(), subscription = f.client.subscribe('stocks', delivered);
     await flush();
-    const oldCall = f.server.fetch.mock.calls.filter(([url]) => String(url).endsWith('/results'))[0];
+    const oldCall = f.server.fetch.mock.calls.filter(([url]) => isSnapshot(url))[0];
     subscription.retry();
     await flush();
     expect(oldCall[1]?.signal?.aborted).toBe(true);

@@ -55,7 +55,9 @@ instances:
         webhook-receiver:
           kind: drasi.network/http-source
           config:
-            host: ${env:WEBHOOK_HOST:-0.0.0.0}
+            # Plugins refuse an unauthenticated listener on any address but
+            # loopback; set authToken (or allowUnauthenticated: true) to change it.
+            host: ${env:WEBHOOK_HOST:-127.0.0.1}
             port: ${env:WEBHOOK_PORT:-9000}
       bootstrapProviders:
         my-postgres-db-bootstrap:
@@ -84,10 +86,12 @@ instances:
                   added:
                     url: /notifications/high-value
                     method: POST
-                    body: '{"orderId": "{{after.order_id}}", "total": {{after.total}}}'
+                    template: '{"orderId": "{{after.order_id}}", "total": {{after.total}}}'
         sse-high-value-orders:
           kind: drasi.network/sse-reaction
           inputs: [high-value-orders]
           config:
-            host: ${env:SSE_HOST:-0.0.0.0}
+            # The SSE plugin refuses an unauthenticated listener on any address
+            # but loopback; set authToken (or allowUnauthenticated: true) to change it.
+            host: ${env:SSE_HOST:-127.0.0.1}
             port: ${env:SSE_PORT:-8081}

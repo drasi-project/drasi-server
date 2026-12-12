@@ -60,11 +60,35 @@ pub struct PluginKindDto {
     pub config_version: String,
 }
 
-/// The kinds the registered plugins provide.
+/// A kind the registered plugins provide.
 #[derive(serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct KindDto {
+    pub kind: String,
+    pub config_version: String,
+    pub config_schema_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// An icon name, URL or data URI.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+/// The kinds the registered plugins provide, under the definition section
+/// their entries are written in.
+#[derive(Default, serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct PluginKindsResponse {
-    #[schema(value_type = Vec<Object>)]
-    pub kinds: Vec<drasi_host_sdk::PluginKindEntry>,
+    pub sources: Vec<KindDto>,
+    pub transformers: Vec<KindDto>,
+    pub reactions: Vec<KindDto>,
+    pub bootstrap_providers: Vec<KindDto>,
+    pub services: Vec<KindDto>,
+    pub storage: Vec<KindDto>,
+    pub secret_stores: Vec<KindDto>,
+    pub identity_providers: Vec<KindDto>,
 }
 
 #[utoipa::path(
@@ -121,53 +145,48 @@ pub async fn get_plugin(
         (status = 200, description = "Available kinds", body = PluginKindsResponse)
     )
 )]
-/// List every component, bootstrap and provider kind the registered plugins
-/// provide. A component kind also has its `role`: the definition section its
-/// components are written in.
+/// List every kind the registered plugins provide, grouped by the definition
+/// section its entries are written in.
 pub async fn list_kinds(
     Extension(orchestrator): Extension<Arc<PluginOrchestrator>>,
 ) -> impl IntoResponse {
+    use drasi_host_sdk::PluginCategory;
+    use drasi_lib::graph::ComponentRole;
     let registry = orchestrator.registry().read().await;
-    let roles: std::collections::BTreeMap<String, &'static str> = registry
+    let roles: std::collections::BTreeMap<String, ComponentRole> = registry
         .plugins()
         .flat_map(|plugin| plugin.factories().iter())
         .map(|factory| {
             let metadata = factory.metadata();
-            (
-                metadata.implementation.name.to_string(),
-                role_name(metadata.role),
-            )
+            (metadata.implementation.name.to_string(), metadata.role)
         })
         .collect();
-    let kinds: Vec<serde_json::Value> = registry
-        .kinds()
-        .into_iter()
-        .map(|entry| {
-            let role = match entry.category {
-                drasi_host_sdk::PluginCategory::Component => roles.get(&entry.kind).copied(),
-                drasi_host_sdk::PluginCategory::BootstrapProvider => Some("bootstrapProvider"),
-                _ => None,
-            };
-            let mut value = serde_json::to_value(&entry).unwrap_or_default();
-            if let (Some(role), Some(fields)) = (role, value.as_object_mut()) {
-                fields.insert("role".into(), role.into());
-            }
-            value
-        })
-        .collect();
-    (StatusCode::OK, Json(serde_json::json!({ "kinds": kinds })))
-}
-
-/// The definition role a factory's components have, as the API writes it.
-fn role_name(role: drasi_lib::graph::ComponentRole) -> &'static str {
-    use drasi_lib::graph::ComponentRole;
-    match role {
-        ComponentRole::Source => "source",
-        ComponentRole::Transformer => "transformer",
-        ComponentRole::Reaction => "reaction",
-        ComponentRole::Service => "service",
-        ComponentRole::BootstrapProvider => "bootstrapProvider",
+    let mut response = PluginKindsResponse::default();
+    for entry in registry.kinds() {
+        let section = match entry.category {
+            PluginCategory::Component => match roles.get(&entry.kind) {
+                Some(ComponentRole::Source) => &mut response.sources,
+                Some(ComponentRole::Transformer) => &mut response.transformers,
+                Some(ComponentRole::Reaction) => &mut response.reactions,
+                Some(ComponentRole::BootstrapProvider) => &mut response.bootstrap_providers,
+                Some(ComponentRole::Service) => &mut response.services,
+                None => continue,
+            },
+            PluginCategory::BootstrapProvider => &mut response.bootstrap_providers,
+            PluginCategory::Index => &mut response.storage,
+            PluginCategory::SecretStore => &mut response.secret_stores,
+            PluginCategory::Identity => &mut response.identity_providers,
+        };
+        section.push(KindDto {
+            kind: entry.kind,
+            config_version: entry.config_version,
+            config_schema_name: entry.config_schema_name,
+            display_name: entry.display_name,
+            description: entry.description,
+            icon: entry.icon,
+        });
     }
+    (StatusCode::OK, Json(response))
 }
 
 #[utoipa::path(
@@ -338,7 +357,6 @@ pub async fn get_kind_schema(
         .map(|factory| {
             serde_json::json!({
                 "implementation": factory.metadata().implementation,
-                "role": role_name(factory.metadata().role),
                 "configVersion": factory.metadata().configuration_version,
                 "schema": factory.configuration_schema(),
             })
@@ -528,10 +546,10 @@ mod tests {
     use super::build_plugin_router;
     use crate::instance_registry::InstanceRegistry;
     use crate::plugin_orchestrator::PluginOrchestrator;
-    /// Each component kind reports the role its factory declares, so a client
-    /// offers it under the right section of a definition.
+    /// Each kind is listed under the definition section its entries are
+    /// written in, so a client offers it there.
     #[tokio::test]
-    async fn kinds_report_each_component_kind_role() {
+    async fn kinds_are_grouped_by_definition_section() {
         let plugins = crate::test_support::plugins();
         let lifecycle = Arc::new(PluginLifecycleManager::new(Arc::new(RwLock::new(plugins))));
         let orchestrator = Arc::new(PluginOrchestrator::new(lifecycle));
@@ -541,7 +559,6 @@ mod tests {
         );
 
         let response = app
-            .clone()
             .oneshot(
                 Request::builder()
                     .uri("/api/v1/plugins/kinds")
@@ -553,34 +570,27 @@ mod tests {
         let body: serde_json::Value =
             serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
                 .unwrap();
-        let role = |kind: &str| {
-            body["kinds"]
-                .as_array()
+        let section = |kind: &str| {
+            body.as_object()
                 .unwrap()
                 .iter()
-                .find(|entry| entry["kind"] == kind)
-                .map(|entry| entry["role"].clone())
+                .find(|(_, kinds)| {
+                    kinds
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|entry| entry["kind"] == kind)
+                })
+                .map(|(section, _)| section.as_str())
         };
-        assert_eq!(role("drasi.standard/mock"), Some("source".into()));
-        assert_eq!(role("drasi.query/indexed"), Some("transformer".into()));
-        assert_eq!(role("drasi.standard/log"), Some("reaction".into()));
+        assert_eq!(section("drasi.standard/mock"), Some("sources"));
+        assert_eq!(section("drasi.query/indexed"), Some("transformers"));
+        assert_eq!(section("drasi.standard/log"), Some("reactions"));
         assert_eq!(
-            role("drasi.standard/mock-bootstrap"),
-            Some("bootstrapProvider".into())
+            section("drasi.standard/mock-bootstrap"),
+            Some("bootstrapProviders")
         );
-
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri("/api/v1/plugins/kinds/drasi.standard/log/schema")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let body: serde_json::Value =
-            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
-                .unwrap();
-        assert_eq!(body["versions"][0]["role"], "reaction");
+        assert_eq!(section("drasi.rocksdb/indexes"), Some("storage"));
+        assert!(body["sources"][0].get("role").is_none());
     }
 }

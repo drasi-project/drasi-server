@@ -12,8 +12,8 @@ test("component operations require a selected instance", () => {
 test("scoped paths encode each identity exactly once", () => {
   assert.equal(instancePath("first", "queries"), "/instances/first/queries");
   assert.equal(
-    instancePath("tenant/a %", "queries", "q?/#", "attach"),
-    "/instances/tenant%2Fa%20%25/queries/q%3F%2F%23/attach",
+    instancePath("tenant/a %", "queries", "q?/#", "status"),
+    "/instances/tenant%2Fa%20%25/queries/q%3F%2F%23/status",
   );
   assert.equal(instancePath("tenant%2Fa"), "/instances/tenant%252Fa");
 });

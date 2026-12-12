@@ -94,8 +94,8 @@ trusted local builds.
 curl http://localhost:8080/api/v1/instances/main/sources
 curl http://localhost:8080/api/v1/instances/main/queries
 
-# Current query results
-curl http://localhost:8080/api/v1/instances/main/queries/high-temp/results
+# The instance's running state
+curl http://localhost:8080/api/v1/instances/main/runtime
 
 # The instance's definition, as DrasiLib exports it
 curl -H 'Accept: application/yaml' http://localhost:8080/api/v1/instances/main/definition
@@ -103,6 +103,13 @@ curl -H 'Accept: application/yaml' http://localhost:8080/api/v1/instances/main/d
 # Stream all component events (SSE)
 curl -N http://localhost:8080/api/v1/instances/main/events
 ```
+
+Query results reach you only through reactions: `temp-logger` writes each
+change of `high-temp` to the Server's log. To read them in a browser or a
+program, add a `drasi.network/sse-reaction` with `high-temp` in its `inputs`
+and connect to its event stream (`/events`) and snapshot (`/snapshot/high-temp`)
+routes; see
+[examples/configs/03-reactions/sse-browser-streaming.yaml](examples/configs/03-reactions/sse-browser-streaming.yaml).
 
 More examples are under [examples/configs](examples/configs/).
 
@@ -737,8 +744,6 @@ Sources, queries and reactions also have their running routes:
 | `GET /api/v1/instances/{id}/{collection}/{name}/events/stream` | Lifecycle events (SSE) |
 | `GET /api/v1/instances/{id}/{collection}/{name}/logs` | Logs (`?limit=`) |
 | `GET /api/v1/instances/{id}/{collection}/{name}/logs/stream` | Logs (SSE) |
-| `GET /api/v1/instances/{id}/queries/{name}/results` | A query's current results |
-| `GET /api/v1/instances/{id}/queries/{name}/attach` | A query's results (SSE): a `snapshot` event, then each change |
 | `POST /api/v1/instances/{id}/sources/{name}/push` | Forward one event, or a JSON array of events, to a `drasi.network/http-source` listener. The source needs a fixed `port` and no TLS; only W3C trace headers are forwarded, so a source that requires a bearer token is pushed to directly. |
 | `GET /api/v1/instances/{id}/events` | Every component's lifecycle events (SSE) |
 | `GET /api/v1/instances/{id}/runtime` | Whether the instance runs, its revision, whether it converged, and each component's status |
@@ -760,7 +765,7 @@ Sources, queries and reactions also have their running routes:
 |----------|-------------|
 | `GET /api/v1/plugins` | Loaded plugins |
 | `GET /api/v1/plugins/{pluginId}` | One plugin |
-| `GET /api/v1/plugins/kinds` | Every registered component, bootstrap and provider kind |
+| `GET /api/v1/plugins/kinds` | Every registered kind, grouped by the definition section its entries are written in (`sources`, `transformers`, `reactions`, `bootstrapProviders`, `services`, `storage`, `secretStores`, `identityProviders`) |
 | `GET /api/v1/plugins/kinds/{kind}/schema` | The `config` schema of a component kind, per version |
 | `POST /api/v1/plugins/load` | Load a library from the plugins directory |
 | `POST /api/v1/plugins/install` | Install a plugin from a registry and load it |
@@ -816,8 +821,14 @@ The Web UI (`/ui`) shows each instance's graph and works on its definition:
   preview the change (`POST .../definition/preview`) and apply it, merged or
   replacing the definition, guarded by the revision it was read at.
 - **History**: the definition's changes (`GET .../changes`).
-- **Push and results**: push data to an HTTP source through Server, and view a
-  query's current results.
+- **Push**: push data to an HTTP source through Server.
+- **Live views**: a query's node shows its rows as an SSE reaction that reads
+  the query streams them (the reaction's snapshot, then its event stream). The
+  Server serves no query results itself, so **Add a live view** proposes such
+  a reaction (`drasi.network/sse-reaction`, its `inputs` the query and its
+  `corsAllowedOrigins` the UI's origin) for you to review and add. It is part
+  of the definition like any other component: shown, exported and removed the
+  same way.
 
 The [VS Code extension](dev-tools/vscode/drasi-server) validates definition
 files against the same schema and previews and applies them to a running

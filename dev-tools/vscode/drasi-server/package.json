@@ -70,7 +70,7 @@
       },
       {
         "command": "drasi.query.watch",
-        "title": "Attach",
+        "title": "Watch (through an SSE reaction)",
         "icon": "$(debug-start)"
       },
       {

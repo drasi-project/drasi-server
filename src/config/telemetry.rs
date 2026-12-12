@@ -582,10 +582,10 @@ fn value_schema(kind: utoipa::openapi::SchemaType) -> utoipa::openapi::schema::S
     schema.build().into()
 }
 
-fn string_schema() -> utoipa::openapi::schema::Schema {
+pub(crate) fn string_schema() -> utoipa::openapi::schema::Schema {
     value_schema(utoipa::openapi::SchemaType::String)
 }
-fn integer_schema() -> utoipa::openapi::schema::Schema {
+pub(crate) fn integer_schema() -> utoipa::openapi::schema::Schema {
     value_schema(utoipa::openapi::SchemaType::Integer)
 }
 fn number_schema() -> utoipa::openapi::schema::Schema {

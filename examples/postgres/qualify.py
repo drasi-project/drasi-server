@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Run generated PostgreSQL Server examples on fresh databases, slots and instance state."""
+"""Run the PostgreSQL Server examples on fresh databases, slots and instance state."""
 
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import shutil
@@ -16,6 +17,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 from uuid import uuid4
+
+import yaml
 
 EXAMPLES = Path(__file__).resolve().parents[1]
 CASES = {
@@ -54,7 +57,7 @@ class Qualification:
         self.plugin_dir.mkdir()
         suffix = ".dylib" if os.uname().sysname == "Darwin" else ".so"
         for library in libraries or [
-            "drasi_computation_source_postgres", "drasi_computation_bootstrap_postgres",
+            "drasi_source_postgres", "drasi_bootstrap_postgres",
             "drasi_transformer_query",
             "drasi_reaction_log", "drasi_reaction_sse", "drasi_reaction_http",
         ]:
@@ -70,9 +73,6 @@ class Qualification:
             raise RuntimeError(f"{Path(command[0]).name} failed: "
                                + result.stderr.replace(self.password, "[test-password]")[-8000:])
         return result
-
-    def inspect(self, path):
-        return json.loads(self.run([str(self.args.generator.resolve()), "inspect", str(path)]).stdout)
 
     def sql(self, database, statement):
         return self.run([
@@ -144,11 +144,17 @@ class Qualification:
             return error.code, json.load(error)
 
     def rows(self, query):
-        status, body = self.response(f"/api/v1/instances/{self.instance}/queries/{query}/results")
-        if status != 200:
+        """The query's current rows, from the run's results reaction: results
+        come only through reactions."""
+        try:
+            with urlopen(f"{self.results}/snapshot/{query}", timeout=5) as response:
+                changes = json.load(response)
+        except HTTPError:
             return None
-        assert body.get("success") is True and isinstance(body["data"], list), body
-        return body["data"]
+        except URLError:
+            return None
+        assert isinstance(changes, list) and all(change.get("operation") == "ADD" for change in changes), changes
+        return [change["after"] for change in changes]
 
     def stop_server(self):
         if self.server is None:
@@ -245,50 +251,52 @@ class Qualification:
         directory.mkdir()
         work = directory / "work"
         work.mkdir()
-        config = self.inspect(EXAMPLES / CASES[name])
-        recipe_path = EXAMPLES / "postgres" / "recipes" / f"{name}.yaml"
-        recipe = self.inspect(recipe_path)
-        instance = config["instances"][0]
-        self.instance = instance["id"]
-        assert instance["sources"] == [] and instance["queries"] == []
-        definition = instance["computation"]["definition"]
-        sources = [node for node in definition["components"] if node["role"] == "Source"]
-        query_nodes = [node for node in definition["components"]
-                       if node["construction"].get("Factory", {}).get("implementation", {}).get("name")
-                       == "drasi.query/continuous"]
-        assert all(node["role"] == "Transformer" for node in query_nodes)
-        queries = [node["descriptor"]["id"] for node in query_nodes]
-        assert len(sources) == 1 and len(queries) >= 1
-        assert sources[0]["construction"]["Factory"]["implementation"]["name"] == "drasi.postgres/shared-changes"
-        source_id = sources[0]["descriptor"]["id"]
-        env = {**os.environ, "POSTGRES_PASSWORD": self.password}
-        settings = json.loads(self.run([
-            str(self.args.generator.resolve()), "settings", str(recipe_path), source_id,
-        ], env=env).stdout)
-        database = "getting_started" if name == "getting-started-server" else "native_" + uuid4().hex[:16]
+        config = yaml.safe_load((EXAMPLES / CASES[name]).read_text())
+        definition = config["instances"][0]["definition"]
+        self.instance = definition["instance"]["id"]
+        [(source_name, source)] = definition["sources"].items()
+        assert source["kind"] == "drasi.postgres/changes", source["kind"]
+        queries = [query for query, entry in definition["transformers"].items()
+                   if entry["kind"] == "drasi.query/indexed"]
+        assert queries
+        env = {**os.environ}
+        database = "getting_started" if name == "getting-started-server" else "case_" + uuid4().hex[:16]
         self.sql("postgres", f"CREATE DATABASE {identifier(database)};")
+        tables = source["config"]["tables"]
         if name == "getting-started-server":
             self.standalone_setup(directory)
             slot, publication = "drasi_getting_started_slot", "drasi_getting_started_pub"
         else:
             self.sql(database, self.schema(name))
-            slot = "native_" + uuid4().hex[:16]
-            publication = "native_" + uuid4().hex[:16]
-            tables = settings["connection"]["tables"]
+            slot = "case_" + uuid4().hex[:16]
+            publication = "case_" + uuid4().hex[:16]
             self.sql(database, " ".join(f"ALTER TABLE {identifier(table)} REPLICA IDENTITY FULL;" for table in tables))
-            self.sql(database, f"CREATE PUBLICATION {identifier(publication)} FOR TABLE " + ",".join(map(identifier, tables)) + ";")
+            # The PostgreSQL source refuses publications that publish TRUNCATE.
+            self.sql(database, f"CREATE PUBLICATION {identifier(publication)} FOR TABLE " + ",".join(map(identifier, tables))
+                     + " WITH (publish = 'insert, update, delete');")
             self.sql(database, f"SELECT pg_create_logical_replication_slot('{slot}','pgoutput');")
-        settings["connection"].update({
-            "host": "127.0.0.1", "port": self.postgres_port, "database": database,
+        # The source's connection settings are environment references; this
+        # run supplies their values.
+        settings = {
+            "host": "127.0.0.1", "port": str(self.postgres_port), "database": database,
             "user": "postgres", "password": self.password,
-            "slot_name": slot, "publication_name": publication, "ssl_mode": "disable",
-        })
-        key = sources[0]["construction"]["Factory"]["configuration"]["settings"]["Reference"]["key"]
-        assert key.startswith("env-json:")
-        env[key.removeprefix("env-json:")] = json.dumps(settings)
-        api_port, sse_port = port(), port()
+            "slotName": slot, "publication": publication, "sslMode": "disable",
+        }
+        for key, value in settings.items():
+            reference = re.fullmatch(r"\$\{env:([A-Za-z0-9_]+)(?::-[^}]*)?\}", str(source["config"].get(key, "")))
+            if reference:
+                env[reference.group(1)] = value
+            else:
+                assert key in ("publication", "slotName") and source["config"].get(key) == value, (key, source["config"].get(key))
+        api_port, sse_port, results_port = port(), port(), port()
         self.api = f"http://127.0.0.1:{api_port}"
+        self.results = f"http://127.0.0.1:{results_port}"
         config.update({"host": "127.0.0.1", "port": api_port, "enableUi": False})
+        # This run reads the queries' results through an SSE reaction of its own.
+        definition.setdefault("reactions", {})["qualification-results"] = {
+            "kind": "drasi.network/sse-reaction", "inputs": queries,
+            "config": {"host": "127.0.0.1", "port": results_port},
+        }
         runtime = directory / "server.json"
         runtime.write_text(json.dumps(config))
         env.update({
@@ -301,7 +309,7 @@ class Qualification:
             "--plugins-dir", str(self.plugin_dir), "--skip-verification",
         ], cwd=work, env=env, stdout=self.server_log, stderr=subprocess.STDOUT)
         try:
-            self.until(f"{name}: all native query owners ready", lambda: all(self.rows(query) is not None for query in queries))
+            self.until(f"{name}: every query ready", lambda: all(self.rows(query) is not None for query in queries))
             initial = {query: self.rows(query) for query in queries}
             assert any(initial.values()), f"{name}: initial PostgreSQL snapshot is empty"
             if name == "postgres-cdc-complete":
@@ -322,7 +330,7 @@ class Qualification:
                            and self.rows("stuck-orders") == []
                            and self.rows("inventory-shortage") == []
                            and len(self.rows("payment-failures")) == 2)
-                self.until("native query outlet reaches the existing HTTP reaction", lambda:
+                self.until("the change reaches the HTTP reaction", lambda:
                            any("NATIVE" in alert["body"] for alert in self.alerts))
             else:
                 lower = name == "getting-started-server"
@@ -330,21 +338,23 @@ class Qualification:
                 row_id = 5 if lower else 3
                 self.sql(database, f"INSERT INTO {table} VALUES({row_id},'Native Sender','Hello World');")
                 query = "hello-world-from" if lower else "all-messages"
-                self.until(f"{name}: native CDC reaches the public query API", lambda:
+                self.until(f"{name}: CDC reaches the public query API", lambda:
                            any(row.get("MessageId") == row_id for row in self.rows(query)))
                 if lower or name.endswith("-6"):
                     inactive = "inactive-people" if lower else "inactive-senders"
                     self.until("scheduled inactivity still uses the real query", lambda:
                                any(row.get("MessageFrom") == "Native Sender" for row in self.rows(inactive)), timeout=35)
             final = {query: self.rows(query) for query in queries}
-            status, inventory = self.response(f"/api/v1/instances/{self.instance}/computation")
-            assert status == 200, inventory
-            (directory / "observations.json").write_text(json.dumps({"initial": initial, "final": final, "inventory": inventory}, indent=2))
+            status, runtime = self.response(f"/api/v1/instances/{self.instance}/runtime")
+            assert status == 200 and runtime["data"]["converged"], runtime
+            source_status = next(c for c in runtime["data"]["components"] if c["name"] == source_name)
+            assert source_status["status"] == "Running", source_status
+            (directory / "observations.json").write_text(json.dumps({"initial": initial, "final": final, "runtime": runtime}, indent=2))
             (directory / "alerts.json").write_text(json.dumps(self.alerts, indent=2))
             self.results.append({"case": name, "queries": queries, "slot": slot, "passed": True})
         finally:
             self.stop_server()
-        self.until("native PostgreSQL reader stopped", lambda: self.sql(
+        self.until("the PostgreSQL reader stopped", lambda: self.sql(
             database, f"SELECT active::text FROM pg_replication_slots WHERE slot_name='{slot}';") == "false")
         assert self.sql(database, "SELECT count(*) FROM pg_replication_slots WHERE temporary;") == "0"
         shutil.rmtree(work)
@@ -370,7 +380,6 @@ class Qualification:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", type=Path, required=True)
-    parser.add_argument("--generator", type=Path, required=True)
     parser.add_argument("--plugins", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--case", choices=list(CASES), action="append")
@@ -387,7 +396,7 @@ def main():
         raise
     else:
         proof.cleanup()
-    print(f"Native PostgreSQL consumer qualification passed: {proof.evidence}", flush=True)
+    print(f"PostgreSQL qualification passed: {proof.evidence}", flush=True)
 
 
 if __name__ == "__main__":

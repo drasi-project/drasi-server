@@ -93,16 +93,6 @@ ${impactRow}
 scene-status:
 ${sceneStatus}`;
 
-const diffs = `ResultDiff =
-  { type: "ADD" | "DELETE",
-    data: Row, row_signature: u64 }
-  | { type: "UPDATE", data: Row,
-      before: Row, after: Row,
-      grouping_keys?: string[], row_signature: u64 }
-  | { type: "aggregation", before: Row | null,
-      after: Row, row_signature: u64 }
-  | { type: "noop" }`;
-
 const graphDetail = 'Graph pipes carry graph-change v2 envelopes: ElementImage adds and replacements, ElementPatch updates and deletes. The schema below shows decoded node properties, not a JSON transport envelope.';
 const graphNote = 'Inserts and replacements carry node properties. Source deletes can be identity-only (element identity and metadata, not the old properties). Envelopes carry stream/sequence and timing information.';
 const queryDetail = 'A query output uses the same graph-change v2 schema as every other pipe. Each output is a Result node whose properties are the query’s RETURN aliases, with an identity scoped to that query output. Query ID, row kind, generation, sequence and snapshot markers are scoped envelope metadata, not node properties. The schema below shows the RETURN-alias properties.';
@@ -170,22 +160,22 @@ ${entity}`,
   },
   {
     id: 'context-results', kind: 'rows', path: 'M670 152 V110 H1320 V405 H1293',
-    title: 'Footprint queries → Query results outlet',
-    implementation: 'journey-footprints.out / obstacle-footprints.out → query-results.in · drasi.graph-change v2 (Result nodes)',
+    title: 'Footprint queries → Current results',
+    implementation: 'journey-footprints / obstacle-footprints current results (Result nodes)',
     detail: queryDetail, schema: footprints,
-    note: `${queryNote} These are the same outputs that feed Geometry, published separately for inspection.`,
+    note: `${queryNote} These are the same outputs that feed Geometry, readable for inspection.`,
   },
   {
     id: 'impact-results', kind: 'rows', path: 'M1190 268 V347',
-    title: 'Affected journeys → Query results outlet',
-    implementation: 'affected-journeys.out → query-results.in · drasi.graph-change v2 (Result nodes)',
+    title: 'Affected journeys → Current results',
+    implementation: 'affected-journeys current results (Result nodes)',
     detail: queryDetail, schema: impact,
     note: `${queryNote} One Result node represents one journey/obstacle cause. The query supplies the human-readable names.`,
   },
   {
     id: 'inspection-results', kind: 'rows', path: 'M773 405 H1087',
-    title: 'Inspection queries → Query results outlet',
-    implementation: 'Three independent out ports → query-results.in · drasi.graph-change v2 (Result nodes)',
+    title: 'Inspection queries → Current results',
+    implementation: 'Three independent queries’ current results (Result nodes)',
     detail: queryDetail,
     schema: `scene-inputs Result node properties:
 ${sceneRow}
@@ -199,46 +189,54 @@ ${sceneStatus}`,
   },
   {
     id: 'catalog-api', kind: 'rows', path: 'M1190 463 V490 H410 V522',
-    title: 'Shared result catalog → REST API',
-    implementation: 'wall-query-catalog · retained query readers',
-    detail: 'Shared-resource access, not a graph pipe or an output port on the sink. The API obtains the selected query’s retained results through its query reader and serves them as row JSON.',
+    title: 'Current results → wall-ui snapshots',
+    implementation: 'wall-ui reads its inputs’ current results · GET :8422/snapshot/:query',
+    detail: 'A read, not a graph pipe. The reaction reads the selected query’s current results and serves them as canonical ADD changes.',
     schema: rows,
-    note: 'The query-results sink publishes changes; it does not create another copy of business state. HTTP snapshot JSON is shown on the REST API → React UI arrow.',
+    note: 'No copy of business state is kept for this read. The response JSON is shown on the Snapshots → React UI arrow.',
   },
   {
     id: 'catalog-sse', kind: 'rows', path: 'M670 463 V522',
-    title: 'Continuous queries → native SSE sink',
-    implementation: 'All six query out ports → wall-ui.in · drasi.graph-change v2 (Result nodes)',
-    detail: 'Six independent bounded graph pipes, grouped in this arrow. The native sink reads these graph-change envelopes directly and writes the browser’s result-difference JSON only at the transport boundary, without catalog subscriptions or a reaction queue.',
+    title: 'Continuous queries → wall-ui SSE reaction',
+    implementation: 'All six query out ports → wall-ui inputs · drasi.graph-change v2 (Result nodes)',
+    detail: 'Six independent bounded graph pipes, grouped in this arrow. The reaction reads these graph-change envelopes directly and writes one frame per change at the transport boundary.',
     schema: queryDetail,
     note: 'The result shape is the selected query’s RETURN aliases, shown on its incoming arrow. Native envelopes include sequence; the unchanged browser SSE payload does not.',
   },
   {
     id: 'api-browser', kind: 'transport', path: 'M307 580 H115 V463',
-    title: 'REST API → React UI',
-    implementation: 'GET /api/v1/instances/move-a-wall/queries/:id/results',
-    detail: 'The SDK reads an ordinary JSON snapshot for one query. This external API response contains current row JSON, not change operations or graph-change envelopes.',
-    schema: `Successful response {
-  success: true
-  data: Row[]
-  error: null
+    title: 'Snapshots → React UI',
+    implementation: 'GET /snapshot/:query · application/json',
+    detail: 'The SDK loads one query’s current rows as canonical ADD changes, keyed by identity, then applies the reaction’s live frames to them.',
+    schema: `Snapshot = Change[]
+Change {
+  operation: "ADD"
+  identity: { namespace: string, id: string }
+  after: Row
 }
 ${rows}`,
-    note: 'An empty result is data: []. Queries are read independently; this is not an atomic snapshot of the whole scene and all derived results.',
+    note: 'An empty result is []. Queries are read independently; this is not an atomic snapshot of the whole scene and all derived results.',
   },
   {
     id: 'sse-browser', kind: 'transport', path: 'M670 638 V660 H75 V463',
-    title: 'Native SSE sink → React UI',
+    title: 'SSE reaction → React UI',
     implementation: 'GET /events · text/event-stream',
-    detail: 'Each SSE data frame contains the standard, untemplated JSON payload below, produced by the sink from graph-change query outputs. The SDK applies its result differences to the selected query.',
-    schema: `Result message {
-  queryId: string
-  results: ResultDiff[]
-  timestamp: integer // milliseconds
+    detail: 'Each SSE data frame is the reaction’s default graph-change frame below, naming the query it belongs to. The SDK applies the changes to the snapshot rows, keyed by canonical identity.',
+    schema: `Frame {
+  output: { alias: string, component: string, port: string } // alias = the query
+  sequence: integer
+  publishedAt: integer // milliseconds
+  changes: GraphChange[]
 }
-${diffs}
+GraphChange {
+  operation: "ADD" | "REPLACE" | "PATCH" | "DELETE"
+  identity: { namespace: string, id: string }
+  before?: Row
+  after?: Row
+  removedProperties?: string[] // PATCH
+}
 
 Heartbeat { type: "heartbeat", ts: integer }`,
-    note: 'This external SSE format is row JSON with ResultDiff events, not the internal graph-change envelope. Row is the selected query’s result shape, not a scene command. Unlike sparse source deletes, SSE DELETE includes the removed row. This default payload does not expose query sequence.',
+    note: 'Row is the selected query’s result shape, not a scene command. Delivery is volatile: after a reconnect the SDK reads the snapshot again.',
   },
 ];

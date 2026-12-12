@@ -150,8 +150,6 @@ fn build_dynamic_instance_router() -> Router {
         )
         .route("/queries/:id/logs", get(handlers::get_query_logs))
         .route("/queries/:id/logs/stream", get(handlers::stream_query_logs))
-        .route("/queries/:id/results", get(handlers::get_query_results))
-        .route("/queries/:id/attach", get(handlers::attach_query_stream))
         // Transformers, queries included
         .route(
             "/transformers",

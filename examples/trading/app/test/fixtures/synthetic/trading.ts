@@ -297,7 +297,7 @@ export class SyntheticTrading {
       if (added) this.revision += 1;
       return ok({ receipt: { revision: this.revision }, change: { revision: this.revision, fromRevision, operations: [] } });
     }
-    const query = path.match(/^\/api\/v1\/queries\/([^/?]+)(\/results|\/start|\/status)?$/);
+    const query = path.match(/^\/api\/v1\/queries\/([^/?]+)(\/start|\/status)?$/);
     if (query?.[2] === '/start' && method === 'POST') {
       if (!this.queries.has(query[1])) return { status: 404, body: { code: 'QUERY_NOT_FOUND' } };
       this.queryStatuses.set(query[1], 'Running');
@@ -305,7 +305,6 @@ export class SyntheticTrading {
     }
     if (query && method === 'GET') {
       if (!this.queries.has(query[1])) return { status: 404, body: { code: 'QUERY_NOT_FOUND', message: 'Not found' } };
-      if (query[2] === '/results') return ok(this.snapshot(query[1]));
       if (query[2] === '/status') {
         return ok({
           name: query[1], id: componentId(query[1]), role: 'query',

@@ -405,7 +405,7 @@ wait_for_service "http://localhost:${TRADING_API_PORT:-9200}/health" "Trading AP
 export TRADING_SNAPSHOT_URL="${TRADING_SNAPSHOT_URL:-http://localhost:${TRADING_API_PORT:-9200}/api/initial-prices}"
 # The demo database's replication user (database/init.sql).
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-drasi_password}"
-export DRASI_HTTP_PRICE_FEED_HOST="${DRASI_HTTP_PRICE_FEED_HOST:-0.0.0.0}"
+export DRASI_HTTP_PRICE_FEED_HOST="${DRASI_HTTP_PRICE_FEED_HOST:-127.0.0.1}"
 export DRASI_HTTP_PRICE_FEED_PORT="${DRASI_HTTP_PRICE_FEED_PORT:-9100}"
 export TRADING_PRICE_SOURCE_URL="${TRADING_PRICE_SOURCE_URL:-http://localhost:$DRASI_HTTP_PRICE_FEED_PORT}"
 

@@ -1,34 +1,30 @@
-# Native SQL Server consumer
+# SQL Server source and stored-procedure reaction
 
 **Implementation available; real SQL Server qualification remains blocked on the
 current ARM64 Podman host. Do not treat this example as production-qualified.**
 
-The generator uses the actual source, bootstrap and stored-procedure factory
-metadata. It builds one CDC producer feeding two independent continuous queries
-and an awaited stored-procedure sink. It does not call a legacy source/reaction
-adapter or create a private graph.
+`server.yaml` holds the instance's graph definition: one CDC source (`items`,
+`drasi.mssql/changes`, with its bootstrap provider `items-bootstrap`,
+`drasi.mssql/coordinated-bootstrap`) feeding two independent continuous
+queries, and an awaited stored-procedure reaction (`effect`,
+`drasi.mssql/storedproc`) that reads `all`.
 
-Build all three native SQL Server libraries from the matching `drasi-core`
-checkout with `dynamic-plugin`; use `make build-native-mssql-plugins` there.
-Then run:
+Build the SQL Server source, bootstrap and stored-procedure reaction libraries
+from the matching `drasi-core` checkout with `dynamic-plugin`
+(`drasi-source-mssql`, `drasi-bootstrap-mssql`, `drasi-reaction-storedproc-mssql`,
+plus `drasi-transformer-query`), then start the Server with that file.
 
-```sh
-cargo run --example native-mssql -- target/debug examples/mssql/generated.yaml
-```
-
-The generated configuration contains secret references, not credentials:
-
-* `DRASI_MSSQL_SETTINGS`: JSON matching the native source's `settings`:
-  `connection` (host, port, database, user, password, tables, encryption,
-  trust_server_certificate, poll_interval_ms), plus `barrier_table`.
-* `DRASI_MSSQL_SINK_SETTINGS`: JSON containing the same `connection`,
-  `producers: {"all": "all/out"}`, and `default_template` or `routes`. For example an added
-  template is `EXEC dbo.ApplyEffect {{param operation}},{{param after.id}},{{param after.value}}`.
+Each deployment setting is a JSON environment reference, not a credential in
+the definition: `DRASI_MSSQL_<SETTING>` for the source (`HOST`, `PORT`,
+`DATABASE`, `USER`, `PASSWORD`, `ENCRYPTION`, `TRUST_SERVER_CERTIFICATE`,
+`TABLES`, `BARRIER_TABLE`) and `DRASI_MSSQL_REACTION_<SETTING>` for the
+reaction (the same connection settings and `DEFAULT_TEMPLATE`). For example an
+added template is `EXEC dbo.ApplyEffect {{param operation}},{{param after.id}},{{param after.value}}`.
 
 Use a database with CDC enabled and SQL Server Agent running. The example selects
 `dbo.Items(id int primary key, value int)` and labels it `Items`. Its administrator
 must also provision a separate CDC-enabled `dbo.DrasiBarrier(token uniqueidentifier
-primary key)` table and configure `barrier_table: "dbo.DrasiBarrier"`.
+primary key)` table and set `DRASI_MSSQL_BARRIER_TABLE` to `"dbo.DrasiBarrier"`.
 Application credentials need selected-table and CDC SELECT/catalog visibility,
 INSERT/DELETE on the barrier table, and EXECUTE on configured procedures. Normal
 operation does **not** require sysadmin or permission to kill sessions.
@@ -45,12 +41,15 @@ Timeout/failed stop retains SQL work for cleanup; it is not a successful stop.
 An interrupted procedure may already have committed effects and is not retried.
 
 The real Host fixture is
-`drasi-core/components/host-sdk/tests/native_mssql_components.rs`; it fails rather
-than skipping when a real SQL Server cannot start. See the three native crate
+`drasi-core/components/host-sdk/tests/mssql_components`; it fails rather
+than skipping when a real SQL Server cannot start. See the
+[source](../../../drasi-core/components/sources/mssql/README.md),
+[bootstrap](../../../drasi-core/components/bootstrap/mssql/README.md) and
+[reaction](../../../drasi-core/components/reactions/storedproc-mssql/README.md)
 READMEs for capability and qualification limits.
 
 For an explicitly approved external SQL Server, the
-[qualification fixture instructions](../../../drasi-core/components/host-sdk/tests/fixtures/native_mssql/README.md)
+[qualification fixture instructions](../../../drasi-core/components/host-sdk/tests/fixtures/mssql/README.md)
 list every required connection/credential reference and DBA permission.
 External mode requires an isolated pre-provisioned `drasi_native_...` database,
 an ownership marker, and fresh owned schema namespaces. It never creates or drops

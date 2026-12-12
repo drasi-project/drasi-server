@@ -33,7 +33,6 @@
 //! - `DELETE /api/v1/instances/{instanceId}/queries/{id}` - Delete a query
 //! - `POST /api/v1/instances/{instanceId}/queries/{id}/start` - Start a query
 //! - `POST /api/v1/instances/{instanceId}/queries/{id}/stop` - Stop a query
-//! - `GET /api/v1/instances/{instanceId}/queries/{id}/results` - Get query results
 //! - `GET /api/v1/instances/{instanceId}/reactions` - List reactions
 //! - `POST /api/v1/instances/{instanceId}/reactions` - Create a reaction
 //! - `GET /api/v1/instances/{instanceId}/reactions/{id}` - Get reaction status

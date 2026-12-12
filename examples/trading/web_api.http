@@ -18,6 +18,7 @@
 
 @hostname = localhost
 @port = 8280
+@sse_port = 8281
 @instanceId = trading-server
 
 ### Health Check
@@ -51,5 +52,5 @@ GET http://{{hostname}}:{{port}}/api/v1/instances/{{instanceId}}/queries
 ### GET LIST of Reactions for specific instance
 GET http://{{hostname}}:{{port}}/api/v1/instances/{{instanceId}}/reactions
 
-### GET specific query results
-GET http://{{hostname}}:{{port}}/api/v1/instances/{{instanceId}}/queries/watchlist-query/results
+### GET specific query results, through the app's SSE reaction (results come only through a reaction)
+GET http://{{hostname}}:{{sse_port}}/snapshot/watchlist-query

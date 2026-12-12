@@ -23,7 +23,7 @@
 # - Build event-driven pipelines from HTTP sources
 #
 # Configuration options:
-# - host: Address to bind (default: 0.0.0.0)
+# - host: Address to bind (default: 127.0.0.1; any other address needs authToken or allowUnauthenticated: true)
 # - port: Port to listen on (required)
 # - endpoint: Custom endpoint path (optional)
 # - timeoutMs: Request timeout in milliseconds (default: 10000)
@@ -56,7 +56,9 @@ instances:
         webhook-receiver:
           kind: drasi.network/http-source
           config:
-            host: 0.0.0.0
+            # Plugins refuse an unauthenticated listener on any address but
+            # loopback; set authToken (or allowUnauthenticated: true) to change it.
+            host: 127.0.0.1
             port: 9000
             timeoutMs: 30000
       transformers:

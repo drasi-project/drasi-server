@@ -38,7 +38,7 @@ Use `127.0.0.1`, not `localhost`, because the command endpoint checks the origin
 **Ctrl-C stops the example.** On subsequent runs, use `./demo start`.
 
 Setup builds the current in-tree React SDK, both UIs, the standard Server and the
-three native plugins (this example's scene source, and Core's SSE sink and
+three plugins (this example's scene source, and Core's SSE reaction and
 geometry transformer). There is no separate UI preparation, historical Git fetch,
 vendored SDK, or generated configuration step. The first native build can take
 many minutes; later builds reuse the Server's Cargo cache. See
@@ -59,7 +59,7 @@ Keyboard users can open details with Enter or Space. Click an arrow for a
 readable schema of its payload, including native graph/query changes, source
 commands, HTTP snapshots and SSE result differences. Arrow details support the
 same click/dismiss interactions. These are documented contracts, not live data;
-catalog-access arrows are explicitly identified as resource access rather than
+results-read arrows are explicitly identified as reads rather than
 graph pipes. On small screens, expand **Connection schemas** for the same details.
 Close the overlay with the **X** at the top
 right (or Escape when no details are open); focus returns to the info button.
@@ -68,9 +68,9 @@ query outputs (the same graph-change schema, carrying Result nodes) and
 result delivery. Its expanded introduction explains the Euclidean-distance
 calculation and why cart radius plus clearance matters even when a path misses
 an obstacle. The three inspection queries are grouped for readability.
-The configured `query-results` sink, host REST API and configured `wall-ui`
-native SSE sink have separate cards; the catalog is explained as a shared resource,
-not an extra component. This is not live graph inspection. On small screens
+The `wall-ui` SSE reaction's two routes, its snapshots and its event stream,
+have separate cards; the Server's REST API serves no query results. This is
+not live graph inspection. On small screens
 it becomes a component list with input connections.
 
 The overview itself has no Drasi provider, API calls, SSE connection or backend
@@ -156,7 +156,7 @@ drasi.standard/geometry (withinDistance: path vs polygon,    |
     v                                                        |
 affected-journeys CQ (cart + journey + destination + cause)  |
     |                                                        |
-    +----------> native SSE sink + real query snapshots -----+
+    +----------> wall-ui SSE reaction + its snapshots ---------+
                                   |
                                   v
                      @drasi/react headless hooks / React
@@ -167,22 +167,19 @@ There is no runnable custom host, alternate query API, synthetic SSE producer,
 browser geometry calculation, or derived-state polling service. The native
 plugins use the real computation-plugin SDK ABI, factory metadata, schema
 validators, lifecycle and `GraphChangeCodec`.
-The Server uses its built-in `drasi/continuous-query` factories, declared
-`memoryIndexes` and `queryCatalog` resources, and one stock
-`drasi/query-results-outlet` sink. Every CQ and the outlet share the same catalog;
-each query's `out` port also connects to the outlet's `in` port. The geometry
-transformer uses the `geo` crate for distance.
+The queries are `drasi.query/indexed` transformers. Each query's output is an
+input of the `wall-ui` SSE reaction (`drasi.network/sse-reaction`); query
+results reach the UI only through that reaction (the Server's API serves no
+results). The geometry transformer uses the `geo` crate for distance.
 
-The `wall-output-snapshots` resource is an immutable allow-list and limits policy
-for the six declared query output ports (`component` plus `port`), with at most
-16 concurrent readers and a five-second readiness timeout. The host combines it
-with the graph's actual output catalogue when it constructs the SSE sink. For
+The SSE reaction also serves the current output of each of its inputs. For
 example, `http://127.0.0.1:8422/snapshot/affected-journeys` streams the current
 state as a JSON array of canonical `ADD` changes (real identity, element and
 complete `after`) and returns `x-drasi-output-epoch` and
 `x-drasi-output-position` headers. This adds no result cache or query executor.
-It is a point-in-time read, not an atomic snapshot/live subscription; the UI's
-existing Server snapshot/subscription flow is unchanged.
+It is a point-in-time read, not an atomic snapshot/live subscription: the UI
+loads each query's snapshot from it, then applies the reaction's live frames,
+and reads the snapshot again after a reconnect.
 
 ### Ports and query roles
 
@@ -196,8 +193,7 @@ existing Server snapshot/subscription flow is unchanged.
 | `geometry` (`drasi.standard/geometry`) | `in`: Result nodes from both footprint queries | `out`: graph-change schema; incrementally inserted/updated/deleted `Obstruction` relation records |
 | `obstructions` | `in`: geometry graph changes | `out`: exact transformer results for inspector/path highlighting |
 | `affected-journeys` | `in`: geometry and scene graph changes | `out`: synthetic joins `CART_TASK`, `TO_DESTINATION`, `BLOCKS`, `CAUSED_BY` enrich each obstruction with active cart, journey, destination and obstacle names |
-| `query-results` | `in`: Result nodes from all six CQs | Stock handled sink publishes into the shared `QueryResultsCatalog` for real snapshots/subscriptions |
-| `wall-ui` | `in`: direct graph-change envelopes with Result nodes from all six CQs | Native SSE on `/events`; the sink writes truthful graph changes (`ADD`/`REPLACE`/`PATCH`/`DELETE` with canonical identity); `@drasi/react` loads the canonical snapshot and applies live changes to its identity-keyed rows |
+| `wall-ui` (`drasi.network/sse-reaction`) | `inputs`: the six CQs | SSE on `/events`; the reaction writes truthful graph changes (`ADD`/`REPLACE`/`PATCH`/`DELETE` with canonical identity); `@drasi/react` loads the canonical snapshot and applies live changes to its identity-keyed rows |
 
 Every pipe in this table uses the same graph-change v2 schema. A query's `RETURN`
 aliases are properties of its Result nodes, whose identities are scoped to that
@@ -207,13 +203,13 @@ graph schema. The Server REST snapshot API remains row JSON; the native SSE
 `/events` and `/snapshot/:alias` carry the graph-change shape at the delivery
 boundary.
 
-The native SSE sink explicitly configures `heartbeatIntervalMs: 5000`. This is
+The SSE reaction explicitly configures `heartbeatIntervalMs: 5000`. This is
 only a connection heartbeat; it never triggers geometry computation.
 The UI uses the current `dev-tools/react` package through a local dependency,
 not an archived SDK or a modified copy. Its public `DrasiClientProvider` binds
-an application-owned client that validates the real native graph, query lifecycle
-and bound query-to-SSE edges instead of requiring a legacy Reaction DTO. It does
-not fabricate a legacy resource, bypass readiness checks or replace the SDK's
+an application-owned client that checks the instance's runtime and the
+`wall-ui` reaction's entry (its kind and inputs). It does not fabricate a
+resource, bypass readiness checks or replace the SDK's
 snapshot/reconnection and result-reconciliation behavior.
 
 The obstruction is a stable graph record representing the relationship
@@ -344,8 +340,8 @@ Run `./demo setup` with the example stopped. It:
 2. Installs the example UI's locked dependencies with local packages linked to
    their source, then type-checks and builds the UI.
 3. Runs the Server's standard `make build`, including its administration UI.
-4. Builds the scene plugin and Core's individual `drasi-computation-sink-sse`
-   and `drasi-computation-transformer-geometry` plugins, then stages those three
+4. Builds the scene plugin and Core's individual `drasi-reaction-sse`
+   and `drasi-transformer-geometry` plugins, then stages those three
    libraries in `.build/plugins`. No other Core network component is built or
    loaded.
 5. Validates the checked-in `server.yaml`, including its nine native components.
@@ -371,26 +367,22 @@ isolated `.build/ui/dist` runtime directory. Server logs are in
 | --- | --- |
 | 5421 | Vite: React assets and same-origin proxy only |
 | 8421 | Stock Drasi Server REST API and administration UI |
-| 8422 | Native `drasi.network/sse-sink`, inside Server |
+| 8422 | `wall-ui` SSE reaction (`drasi.network/sse-reaction`), inside Server |
 | 8423 | Native scene source's input command endpoint, inside Server |
 
 ### Editing the solution
 
 Edit `server.yaml`, not a Rust configuration program or `.build/server.yaml`.
-Each component has a UUID `id`, used by connections, readers and stream names,
-and a readable `name`, used by the REST API and the administration UI. The
-`wall-ui` SSE sink maps readable output aliases to component IDs with `outputs`.
-The same file is used by setup, startup and the Rust query tests. Query text and
-join definitions live there once, rather than being copied into Rust helpers.
+It holds the instance's graph definition: `sources`, `transformers` (the queries
+and the geometry transformer) and `reactions`, each entry under its name with
+its `kind`, `config` and `inputs`. The REST API and the administration UI use the
+same names. The same file is used by setup, startup and the Rust query tests.
+Query text and join definitions live there once, rather than being copied into
+Rust helpers.
 
-`components` names each component's ID, factory `kind`, version and settings.
-`resources` declares the shared query indexes and result catalog. The catalog
-and `query-results` outlet expose real results through the stock Server API;
-`wall-ui` sends those same results over SSE. `connections` specifies where
-records flow. Because these components each have one input/output port, a
-connection needs only the two component names. The Server checks the actual
-port schemas; the YAML does not copy them. Output streams default to
-`component-id/port-id`, with `defaultPipeCapacity: 32`.
+`inputs` specifies where records flow: a query reads `scene` or `geometry`, and
+`wall-ui` reads the six queries. The Server checks the plugins' port schemas;
+the YAML does not copy them.
 
 After a configuration edit:
 
@@ -405,15 +397,14 @@ The initial scene remains the small fixture in `src/model.rs`, loaded by reset.
 ### Confirming startup
 
 The browser should show **Live query results** and two unobstructed journeys.
-For a direct snapshot, use another terminal:
+For a direct snapshot (from the `wall-ui` reaction), use another terminal:
 
 ```sh
-curl --fail --silent --show-error \
-  http://127.0.0.1:8421/api/v1/instances/move-a-wall/queries/scene-status/results
+curl --fail --silent --show-error http://127.0.0.1:8422/snapshot/scene-status
 ```
 
-Before edits, the response's `data` array contains `id: "current"`,
-`revision: 1`, `objects: 9`, and `obstructions: 0`.
+Before edits, the response's one `ADD` change has an `after` with
+`id: "current"`, `revision: 1`, `objects: 9`, and `obstructions: 0`.
 
 ### Stopping, rebuilding and build outputs
 
@@ -483,7 +474,7 @@ Useful actual Server endpoints:
 ```sh
 curl -s http://127.0.0.1:8421/api/v1/instances/move-a-wall/runtime
 curl -s http://127.0.0.1:8421/api/v1/instances/move-a-wall/definition
-curl -s http://127.0.0.1:8421/api/v1/instances/move-a-wall/queries/affected-journeys/results
+curl -s http://127.0.0.1:8422/snapshot/affected-journeys
 curl -N http://127.0.0.1:8422/events
 ```
 
@@ -503,7 +494,7 @@ curl -N http://127.0.0.1:8422/events
 
 If startup fails, inspect `.build/server.log` rather than substituting a local
 result model. Port conflicts fail without touching another service. If a native
-component fails, inspect the computation endpoint and restart the whole example
+component fails, inspect `GET /api/v1/instances/move-a-wall/runtime` and restart the whole example
 after addressing the input/build issue. The default input/query/native state is
 volatile; process restart intentionally starts fresh.
 
@@ -531,35 +522,15 @@ check passed. The fresh verification instance shut down cleanly.
 Native SSE requalification on 2026-10-08 used Core
 `953479729465b412a16764b29c9e56c55a1531e1` and Server
 `de32b37a956563bda8266f57b7de3a2b5e976e81`, including the uncommitted example
-migration. The native network sink, direct graph edges and shared browser
+migration. The SSE reaction, direct graph edges and shared browser
 validator passed live checks and the full Chromium interaction/reconnect run.
 The shared-package JSX regression is covered alongside the graph validator.
 
-Server support constructs a graph-scoped `QueryResultsCatalog` and validates
-query/outlet catalog agreement. It does not replace query evaluation, the Server
-API, or SSE, and requires no example-specific Core modification. An older stock
-binary may reject the resource recipe; build from the compatible checkouts with
-`./demo setup`. Rebuild all three artifacts after a Core/SDK update; an older
-plugin left in `target/` is not evidence that the current source works.
-
-The static file declares this resource alongside `memoryIndexes`:
-
-```yaml
-# Under computation.graph:
-resources:
-  wall-query-catalog:
-    kind: queryCatalog
-```
-
-Each CQ has `resources.catalog: wall-query-catalog` as well as its index
-dependency. The shared stock outlet has the same catalog dependency and handled
-completion; all six query output ports connect to it. Descriptors and schemas
-come from the actual factory implementations, not hand-written equivalents.
-
-The readable `computation.graph` format requires the shared loader and factory
-description support in the current source. The committed revisions above
-document earlier runtime checks, not this configuration change. Older binaries
-do not understand the new format; rebuild the current host with `./demo setup`.
+These records predate the graph definition: `server.yaml` then declared a
+query catalog resource and a separate results component. It now declares only
+the scene source, the queries, the geometry transformer and the `wall-ui` SSE
+reaction. Rebuild all three plugins after a Core/SDK update; an older plugin
+left in `target/` is not evidence that the current source works.
 
 Verified locally on macOS (Apple Silicon); the Linux prerequisites above are
 provided for Linux source builds, not a claim of a Linux validation run:

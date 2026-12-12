@@ -714,7 +714,6 @@ assert sys.argv[1] == "examples/postgres/qualify.py"
                 }
                 overrides = {
                     "SERVER_BIN": str(selected / "custom-server"),
-                    "GENERATOR_BIN": str(selected / "custom-generator"),
                     "LOCAL_PLUGINS_DIR": str(selected / "native-libraries"),
                 }
                 if explicit:
@@ -729,10 +728,10 @@ assert sys.argv[1] == "examples/postgres/qualify.py"
                 command = self.commands()[0]
                 for flag, expected in (
                     ("--server", overrides["SERVER_BIN"] if explicit else str(selected / "debug/drasi-server")),
-                    ("--generator", overrides["GENERATOR_BIN"] if explicit else str(selected / "debug/examples/native-postgres")),
                     ("--plugins", overrides["LOCAL_PLUGINS_DIR"] if explicit else str(selected / "debug")),
                 ):
                     self.assertEqual(command[command.index(flag) + 1], expected)
+                self.assertNotIn("--generator", command)
                 self.assertEqual([command[index + 1] for index, value in enumerate(command) if value == "--case"],
                     ["getting-started-server", *[f"getting-started-step-{n}" for n in range(3, 7)]])
                 self.assertNotIn(str(unrelated), command)

@@ -24,7 +24,7 @@
 # - Integration with gRPC-based microservices
 #
 # Configuration options:
-# - host: Address to bind (default: 0.0.0.0)
+# - host: Address to bind (default: 127.0.0.1; any other address needs authToken or allowUnauthenticated: true)
 # - port: Port to listen on (default: 50051)
 # - endpoint: Custom endpoint (optional)
 # - timeoutMs: Request timeout in milliseconds (default: 5000)
@@ -54,7 +54,9 @@ instances:
         grpc-stream:
           kind: drasi.network/grpc-source
           config:
-            host: 0.0.0.0
+            # Plugins refuse an unauthenticated listener on any address but
+            # loopback; set authToken (or allowUnauthenticated: true) to change it.
+            host: 127.0.0.1
             port: 50051
             timeoutMs: 10000
       transformers:

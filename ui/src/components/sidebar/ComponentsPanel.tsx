@@ -14,7 +14,7 @@ export default function ComponentsPanel({ schema, onStartCreate }: ComponentsPan
   const [filter, setFilter] = useState("");
   const sections = useMemo(() => SECTIONS.map((section) => ({
     section,
-    kinds: schema.kindsFor(section).filter((option) => option.roleKnown && (
+    kinds: schema.kindsFor(section).filter((option) => option.sectionKnown && (
       !filter || option.kind.includes(filter) || option.displayName?.toLowerCase().includes(filter.toLowerCase()))),
   })), [schema, filter]);
 

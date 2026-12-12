@@ -70,9 +70,9 @@ async function webServer(t, dist, options = {}) {
 
 const queryPath = query => `/api/v1/instances/cold-chain/queries/${query}`;
 const statusView = status => ({ success: true, data: { status } });
-const resultView = data => ({ success: true, data });
+const resultView = rows => rows.map((after, id) => ({ operation: 'ADD', identity: { namespace: 'q', id: String(id) }, after }));
 
-test('readiness checks both statuses before results, polling only startup states and incomplete snapshots', bounded, async t => {
+test('readiness checks both statuses before the reaction\'s snapshots, polling only startup states and incomplete snapshots', bounded, async t => {
   const requests = [];
   let round = -1;
   const states = [undefined, 'Starting', 'Reconfiguring', 'Running', 'Running'];
@@ -86,12 +86,12 @@ test('readiness checks both statuses before results, polling only startup states
     response.end(JSON.stringify(data));
   });
   let checks = 0;
-  const snapshots = await waitForQueries(upstream.url, '/owned', () => {
+  const snapshots = await waitForQueries(upstream.url, upstream.url, '/owned', () => {
     assert(++checks <= 5, 'Readiness retried an unexpected response');
   });
   assert.deepEqual(requests, states.flatMap((_, index) => [
     `${queryPath('north-room')}/status`, `${queryPath('south-room')}/status`,
-    ...(index < 3 ? [] : [`${queryPath('north-room')}/results`, `${queryPath('south-room')}/results`]),
+    ...(index < 3 ? [] : ['/snapshot/north-room', '/snapshot/south-room']),
   ]));
   assert.deepEqual(snapshots, {
     'north-room': resultView([{ probeId: 'north' }]),
@@ -113,7 +113,7 @@ for (const [label, body] of [
       response.end(JSON.stringify(request.url.includes('north-room') ? statusView('Starting') : body));
     });
     let checks = 0;
-    await assert.rejects(waitForQueries(upstream.url, '/owned', () => {
+    await assert.rejects(waitForQueries(upstream.url, upstream.url, '/owned', () => {
       assert.equal(++checks, 1, 'Must not retry terminal or malformed responses');
     }), /south-room.*server\.log/);
     assert.deepEqual(requests, [`${queryPath('north-room')}/status`, `${queryPath('south-room')}/status`]);
@@ -127,19 +127,19 @@ for (const status of [401, 403, 404, 409, 500, 503]) {
       requests += 1;
       response.writeHead(status).end('private error details');
     });
-    await assert.rejects(waitForQueries(upstream.url, '/owned', () => {}),
+    await assert.rejects(waitForQueries(upstream.url, upstream.url, '/owned', () => {}),
       new RegExp(`readiness request failed \\(${status}\\)`));
     assert.equal(requests, 1);
   });
 }
 
-test('readiness rejects malformed JSON and malformed result envelopes without retrying', bounded, async t => {
-  for (const raw of ['not json', 'null', '{"success":false,"data":[]}', '{"success":true,"data":{"length":1}}']) {
+test('readiness rejects malformed JSON and malformed snapshots without retrying', bounded, async t => {
+  for (const raw of ['not json', 'null', '{"length":1}', '[{"operation":"DELETE"}]']) {
     let checks = 0;
     const upstream = await localServer(t, (request, response) => {
       response.end(request.url.endsWith('/status') ? JSON.stringify(statusView('Running')) : raw);
     });
-    await assert.rejects(waitForQueries(upstream.url, '/owned', () => {
+    await assert.rejects(waitForQueries(upstream.url, upstream.url, '/owned', () => {
       assert.equal(++checks, 1, 'Must not retry malformed results');
     }), error => error instanceof SyntaxError || /north-room.*server\.log/.test(error.message));
     assert.equal(checks, 1);
@@ -159,13 +159,13 @@ for (const failure of [
       if (requests.length === 2) throw failure;
       return Response.json(url.endsWith('/status') ? statusView('Running') : resultView([{}]));
     });
-    await waitForQueries('http://127.0.0.1:12345', '/owned', () => { checks += 1; });
+    await waitForQueries('http://127.0.0.1:12345', 'http://127.0.0.1:12345', '/owned', () => { checks += 1; });
     assert.equal(checks, 2);
     assert.deepEqual(requests.map(url => new URL(url).pathname + new URL(url).search), [
       ...Array.from({ length: 2 }, () => [
         `${queryPath('north-room')}/status`, `${queryPath('south-room')}/status`,
       ]).flat(),
-      `${queryPath('north-room')}/results`, `${queryPath('south-room')}/results`,
+      '/snapshot/north-room', '/snapshot/south-room',
     ]);
   });
 }
@@ -176,13 +176,13 @@ test('readiness propagates other network errors, cancellation and owned-server e
     new TypeError('programming error'), new DOMException('Cancelled', 'AbortError'),
   ]) {
     const fetch = t.mock.method(globalThis, 'fetch', async () => { throw failure; });
-    await assert.rejects(waitForQueries('http://127.0.0.1:12345', '/owned', () => {}), error => error === failure);
+    await assert.rejects(waitForQueries('http://127.0.0.1:12345', 'http://127.0.0.1:12345', '/owned', () => {}), error => error === failure);
     assert.equal(fetch.mock.callCount(), 1);
     fetch.mock.restore();
   }
   const failure = new Error('Owned server exited');
   const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Must not fetch'); });
-  await assert.rejects(waitForQueries('http://127.0.0.1:12345', '/owned', () => { throw failure; }), error => error === failure);
+  await assert.rejects(waitForQueries('http://127.0.0.1:12345', 'http://127.0.0.1:12345', '/owned', () => { throw failure; }), error => error === failure);
   assert.equal(fetch.mock.callCount(), 0);
 });
 
@@ -190,7 +190,7 @@ test('readiness retains its 60-second bound for perpetually starting resources',
   let now = 0;
   t.mock.method(Date, 'now', () => now);
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(statusView('Starting')));
-  await assert.rejects(waitForQueries('http://127.0.0.1:12345', '/owned', () => { now += 30_000; }),
+  await assert.rejects(waitForQueries('http://127.0.0.1:12345', 'http://127.0.0.1:12345', '/owned', () => { now += 30_000; }),
     /did not become ready in 60 seconds.*\/owned\/server\.log/);
   assert.equal(fetch.mock.callCount(), 4);
 });
@@ -273,7 +273,7 @@ test('read proxy preserves actual upstream bytes, status, query strings and Acce
 test('static-only mode fails visibly and proxy target validation rejects non-owned URL shapes', bounded, async t => {
   const { dist } = await assets(t);
   const web = await webServer(t, dist);
-  for (const path of ['/events', '/api/v1/instances/cold-chain/queries/north-room/results']) {
+  for (const path of ['/events', '/snapshot/north-room', '/api/v1/instances/cold-chain/queries/north-room/status']) {
     const response = await get(web.url + path);
     assert.equal(response.status, 503);
     assert.match(await response.text(), /Static showcase only/);
@@ -312,7 +312,7 @@ test('owned stream outage closes upstream, leaves REST alive, reopens cleanly an
   await ended;
   assert.equal(active.size, 0);
   assert.equal((await get(`${web.url}/events`)).status, 503);
-  const rest = await get(`${web.url}/api/v1/instances/cold-chain/queries/north-room/results`);
+  const rest = await get(`${web.url}/api/v1/instances/cold-chain/queries/north-room/status`);
   assert.equal(rest.status, 200);
   assert.deepEqual(await rest.json(), { alive: true });
   web.setStreamsAvailable(true);

@@ -18,10 +18,6 @@ export type ComponentType =
   | "Service"
   | "BootstrapProvider";
 
-export interface QueryResultRow {
-  [key: string]: unknown;
-}
-
 /** A lifecycle event; `componentId` is the component's UUID. */
 export interface ComponentEvent {
   componentId: string;

@@ -14,7 +14,8 @@
 # limitations under the License.
 
 # View Query Results
-# Fetches current results from all queries via the REST API
+# Reads each query's current rows from the SSE reaction (its
+# /snapshot/{query} route). The Server serves no query results itself.
 
 set -e
 
@@ -28,19 +29,24 @@ if [ -f "$EXAMPLE_DIR/.env" ]; then
     set +a
 fi
 
-API_URL="http://localhost:${SERVER_PORT:-8080}/api/v1/instances/github-webhooks-server"
+SSE_URL="http://localhost:${SSE_PORT:-8081}"
+
+rows() {
+    curl -s "$SSE_URL/snapshot/$1" | python3 -c 'import json, sys; print(json.dumps([change["after"] for change in json.load(sys.stdin)], indent=4))' 2>/dev/null \
+        || curl -s "$SSE_URL/snapshot/$1"
+}
 
 echo "=== GitHub Webhooks - Query Results ==="
 echo
 
 echo "--- Recent Pushes ---"
-curl -s "$API_URL/queries/recent-pushes/results" | python3 -m json.tool 2>/dev/null || curl -s "$API_URL/queries/recent-pushes/results"
+rows recent-pushes
 echo
 
 echo "--- Open Pull Requests ---"
-curl -s "$API_URL/queries/open-pull-requests/results" | python3 -m json.tool 2>/dev/null || curl -s "$API_URL/queries/open-pull-requests/results"
+rows open-pull-requests
 echo
 
 echo "--- Issues Opened ---"
-curl -s "$API_URL/queries/issues-opened/results" | python3 -m json.tool 2>/dev/null || curl -s "$API_URL/queries/issues-opened/results"
+rows issues-opened
 echo

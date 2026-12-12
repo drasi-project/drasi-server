@@ -71,7 +71,7 @@ This repository contains only the server wrapper functionality:
    - `v1/` - API version 1 handlers, routes, and OpenAPI spec
    - `v1/plugin_handlers.rs` - Plugin management API endpoints
    - `v1/handlers/definition_handlers.rs` - Export, apply, merge, preview, schema and the change journal
-   - `v1/handlers/component_handlers.rs` - Component status, lifecycle, removal, events, logs and query results
+   - `v1/handlers/component_handlers.rs` - Component status, lifecycle, removal, events and logs
    - `shared/` - Error types and response types shared across versions
    - `shared/extractor.rs` - `ConfigBody<T>` request-body extractor (JSON/YAML content negotiation). New handlers that accept a config request body should use `ConfigBody<T>` rather than `axum::Json<T>` so JSON and YAML are accepted interchangeably. A definition body is read as YAML text, which JSON also is.
    - `version.rs` - API version constants and utilities
@@ -267,10 +267,13 @@ removal applies the exported definition without it (`ApplyMode::Replace`) at
 the revision it was exported from. Every edit takes `requestId` and
 `expectedRevision`, a removal `data=keep|erase` and `retire=true`, and returns
 the revision and the change. `sources`, `queries` and `reactions` also have
-`start`, `stop`, `events`, `events/stream`, `logs`, `logs/stream`; queries
-have `results` and `attach`; sources have `push`, a proxy to a
+`start`, `stop`, `events`, `events/stream`, `logs`, `logs/stream`; sources
+have `push`, a proxy to a
 `drasi.network/http-source` listener (`source_push.rs`). Refused bodies
-return `issues`, each at its location in the definition.
+return `issues`, each at its location in the definition. The Server serves no
+query results: a client reads them from a reaction in the definition (for a
+browser or program, a `drasi.network/sse-reaction` and its `/events` and
+`/snapshot/{alias}` routes).
 
 ### Plugin Management (Server-Wide)
 
@@ -279,7 +282,7 @@ Plugin endpoints are server-wide (not per-instance) since plugins are shared acr
 - `GET /api/v1/plugins/{pluginId}` - Get plugin details
 - `POST /api/v1/plugins/load` - Load a plugin from disk
 - `POST /api/v1/plugins/install` - Install from remote OCI registry
-- `GET /api/v1/plugins/kinds` - List every registered component, bootstrap and provider kind
+- `GET /api/v1/plugins/kinds` - List every registered kind, grouped by the definition section its entries are written in
 - `GET /api/v1/plugins/kinds/{kind}/schema` - Get the `config` schema of a component kind
 
 ## Important Patterns

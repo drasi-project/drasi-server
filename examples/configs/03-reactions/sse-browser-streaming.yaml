@@ -24,7 +24,10 @@
 # - Any web UI that needs live updates
 #
 # Configuration options:
-# - host: Address to bind (default: 0.0.0.0)
+# - host: Address to bind (default: 127.0.0.1); any other address also needs
+#   authToken or allowUnauthenticated: true
+# - corsAllowedOrigins: Origins of the pages that read the stream (the page's
+#   origin here comes from SSE_ALLOWED_ORIGIN, default http://localhost:3000)
 # - port: Port to listen on (default: 8080)
 # - ssePath: Event stream endpoint path (default: /events)
 # - heartbeatIntervalMs: Keep-alive interval (default: 30000)
@@ -36,7 +39,7 @@
 # Run with: cargo run -- --config examples/configs/03-reactions/sse-browser-streaming.yaml
 #
 # Connect from browser:
-#   const events = new EventSource('http://localhost:8081/events');
+#   const events = new EventSource('http://127.0.0.1:8081/events');
 #   events.onmessage = (e) => console.log(JSON.parse(e.data));
 
 apiVersion: drasi.io/v1
@@ -94,7 +97,11 @@ instances:
           kind: drasi.network/sse-reaction
           inputs: [sensor-readings, sensor-alerts, sensor-summary]
           config:
-            host: 0.0.0.0
+            # The SSE plugin refuses an unauthenticated listener on any address
+            # but loopback; set authToken (or allowUnauthenticated: true) to change it.
+            host: 127.0.0.1
+            # The dashboard page's origin, which reads the stream cross-origin.
+            corsAllowedOrigins: ['${env:SSE_ALLOWED_ORIGIN:-http://localhost:3000}']
             port: 8081
             ssePath: /events
             heartbeatIntervalMs: 15000

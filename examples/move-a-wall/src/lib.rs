@@ -7,7 +7,7 @@ pub use plugin::plugin;
 mod tests;
 
 pub const INSTANCE: &str = "move-a-wall";
-/// The query outputs the UI reads through the native SSE sink.
+/// The query outputs the UI reads through the `wall-ui` SSE reaction.
 pub const QUERIES: [&str; 6] = [
     "scene-inputs",
     "scene-status",

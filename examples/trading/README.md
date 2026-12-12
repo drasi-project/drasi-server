@@ -191,7 +191,7 @@ This starts PostgreSQL with:
 
 ```bash
 # From the Server root; build matching libraries first.
-export DRASI_HTTP_PRICE_FEED_HOST=0.0.0.0 DRASI_HTTP_PRICE_FEED_PORT=9100
+export DRASI_HTTP_PRICE_FEED_HOST=127.0.0.1 DRASI_HTTP_PRICE_FEED_PORT=9100
 export POSTGRES_PASSWORD=drasi_password
 ./target/release/drasi-server \
     --config examples/trading/server/trading-sources-only.yaml \

@@ -334,11 +334,15 @@ try {
           assert.equal(init.credentials, auth.credentials ?? 'same-origin');
           assert.equal(new Headers(init.headers).get('X-Consumer'),
             authentication === 'default' ? null : headers['X-Consumer']);
-          assert(path.startsWith('/api/v1/instances/warehouse-west/'));
           requests.push(path);
+          if (path === '/snapshot/temperatures') {
+            assert.equal(new URL(url).origin, new URL(options.reaction.endpoint).origin);
+            const changes = rows.map((after, id) => ({ operation: 'ADD', identity: { namespace: 'temperatures', id: String(id) }, after }));
+            return new Response(JSON.stringify(changes), { headers: { 'content-type': 'application/json' } });
+          }
+          assert(path.startsWith('/api/v1/instances/warehouse-west/'));
           const reactionPath = path.includes('/reactions/');
-          const data = path.endsWith('/results') ? rows
-            : path.endsWith('/status') ? status(reactionPath ? 'warehouse-events' : 'temperatures', reactionPath ? 'reaction' : 'query')
+          const data = path.endsWith('/status') ? status(reactionPath ? 'warehouse-events' : 'temperatures', reactionPath ? 'reaction' : 'query')
               : reactionPath ? reactionEntry : queryEntry;
           return new Response(JSON.stringify({ success: true, data }), { headers: { 'content-type': 'application/json' } });
         };

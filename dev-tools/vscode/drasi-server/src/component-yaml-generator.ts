@@ -6,10 +6,10 @@ import { componentKinds } from './drasi-schema';
 import { ConnectionRegistry } from './sdk/config';
 import { isGraphDefinition } from './drasi-yaml';
 
-/** A definition section a generated entry is written in, and the kind role it takes. */
+/** A definition section a generated entry is written in. */
 type Section = 'sources' | 'transformers' | 'reactions';
 
-const ROLES: Record<Section, string> = {
+const NOUNS: Record<Section, string> = {
   sources: 'source',
   transformers: 'transformer',
   reactions: 'reaction',
@@ -41,21 +41,25 @@ export class ComponentYamlGenerator {
     await this.createComponentYaml('reactions');
   }
 
-  /** The role of each kind the Server's plugins provide. */
-  private async kindRoles(): Promise<Map<string, string>> {
-    const roles = new Map<string, string>();
+  /** The definition section of each kind the Server's plugins provide (`GET /plugins/kinds` groups them). */
+  private async kindSections(): Promise<Map<string, string>> {
+    const sections = new Map<string, string>();
     try {
       const { url } = this.registry.getCurrentConnection();
       const res = await axios.get(`${url}/api/v1/plugins/kinds`, { validateStatus: () => true, timeout: 10000 });
-      for (const entry of res.data?.kinds ?? []) {
-        if (typeof entry?.kind === 'string' && typeof entry?.role === 'string') {
-          roles.set(entry.kind, entry.role);
+      if (res.status === 200 && res.data && typeof res.data === 'object') {
+        for (const [section, kinds] of Object.entries(res.data as Record<string, unknown>)) {
+          for (const entry of Array.isArray(kinds) ? kinds : []) {
+            if (typeof entry?.kind === 'string') {
+              sections.set(entry.kind, section);
+            }
+          }
         }
       }
     } catch {
-      // Without roles every kind is offered.
+      // Without sections every kind is offered.
     }
-    return roles;
+    return sections;
   }
 
   private async createComponentYaml(section: Section) {
@@ -66,17 +70,17 @@ export class ComponentYamlGenerator {
       vscode.window.showErrorMessage('Drasi schemas are not available yet. Select an instance and try Refresh Schemas.');
       return;
     }
-    const roles = await this.kindRoles();
+    const sections = await this.kindSections();
     const options = Array.from(kinds.keys())
-      .filter((kind) => !roles.has(kind) || roles.get(kind) === ROLES[section])
+      .filter((kind) => !sections.has(kind) || sections.get(kind) === section)
       .sort()
-      .map((kind) => ({ label: kind, description: roles.has(kind) ? undefined : 'role not reported by the Server' }));
-    const picked = await vscode.window.showQuickPick(options, { placeHolder: `Select the ${ROLES[section]} kind` });
+      .map((kind) => ({ label: kind, description: sections.has(kind) ? undefined : 'section not reported by the Server' }));
+    const picked = await vscode.window.showQuickPick(options, { placeHolder: `Select the ${NOUNS[section]} kind` });
     if (!picked) {
       return;
     }
 
-    const name = await promptForText(`${ROLES[section]} name`, true);
+    const name = await promptForText(`${NOUNS[section]} name`, true);
     if (!name) {
       return;
     }

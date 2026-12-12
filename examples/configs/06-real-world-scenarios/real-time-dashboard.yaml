@@ -34,7 +34,8 @@
 # 4. Charts - Time-series data for charts
 #
 # Frontend integration:
-#   // Connect to different streams
+#   // Connect to different streams (from the origin in SSE_ALLOWED_ORIGIN,
+#   // default http://localhost:3000)
 #   const kpiStream = new EventSource('http://localhost:8081/kpis');
 #   const activityStream = new EventSource('http://localhost:8081/activity');
 #   const alertStream = new EventSource('http://localhost:8081/alerts');
@@ -175,7 +176,11 @@ instances:
           kind: drasi.network/sse-reaction
           inputs: [kpi-total-sales, kpi-active-users, kpi-system-health, sales-by-category]
           config:
-            host: 0.0.0.0
+            # The SSE plugin refuses an unauthenticated listener on any address
+            # but loopback; set authToken (or allowUnauthenticated: true) to change it.
+            host: 127.0.0.1
+            # The dashboard page's origin, which reads the stream cross-origin.
+            corsAllowedOrigins: ['${env:SSE_ALLOWED_ORIGIN:-http://localhost:3000}']
             port: 8081
             ssePath: /kpis
             heartbeatIntervalMs: 5000
@@ -204,7 +209,11 @@ instances:
           kind: drasi.network/sse-reaction
           inputs: [recent-sales, user-events]
           config:
-            host: 0.0.0.0
+            # The SSE plugin refuses an unauthenticated listener on any address
+            # but loopback; set authToken (or allowUnauthenticated: true) to change it.
+            host: 127.0.0.1
+            # The dashboard page's origin, which reads the stream cross-origin.
+            corsAllowedOrigins: ['${env:SSE_ALLOWED_ORIGIN:-http://localhost:3000}']
             port: 8082
             ssePath: /activity
             heartbeatIntervalMs: 10000
@@ -219,7 +228,11 @@ instances:
           kind: drasi.network/sse-reaction
           inputs: [high-value-sales, system-warnings]
           config:
-            host: 0.0.0.0
+            # The SSE plugin refuses an unauthenticated listener on any address
+            # but loopback; set authToken (or allowUnauthenticated: true) to change it.
+            host: 127.0.0.1
+            # The dashboard page's origin, which reads the stream cross-origin.
+            corsAllowedOrigins: ['${env:SSE_ALLOWED_ORIGIN:-http://localhost:3000}']
             port: 8083
             ssePath: /alerts
             heartbeatIntervalMs: 10000

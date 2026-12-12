@@ -83,8 +83,8 @@ try {
   const graph = page.locator('.architecture-server'), client = nodes.filter({ hasText: 'React UI' });
   assert.equal(await graph.textContent(), 'DRASI SERVER', 'No subtitle after the host name');
   assert.equal(await page.locator('footer,.architecture-takeaway').count(), 0, 'No bottom-of-page text');
-  assert.equal(await page.locator('[data-component="results"] > strong').textContent(), 'Query results outlet');
-  assert.equal(await page.locator('[data-component="results"] .architecture-node-summary').textContent(), 'query-results');
+  assert.equal(await page.locator('[data-component="results"] > strong').textContent(), 'Current results');
+  assert.equal(await page.locator('[data-component="api"] > strong').textContent(), 'Snapshots');
   assert.equal(await page.locator('[data-component="delivery"]').count(), 0, 'REST and SSE are no longer combined');
   const hostBounds = await graph.boundingBox(), clientBounds = await client.boundingBox();
   assert.ok(clientBounds.x + clientBounds.width < hostBounds.x, 'Browser is outside the stock Server boundary');
@@ -148,8 +148,8 @@ try {
     'inspection-results': [/scene-inputs Result node properties/, /obstructions Result node properties/, /scene-status Result node properties/],
     'catalog-api': [/Row values, selected by query ID/, /affected-journeys:/],
     'catalog-sse': [/same graph-change v2 schema/, /Result node/, /scoped to that query output/, /generation, sequence and snapshot markers/],
-    'api-browser': [/success: true/, /data: Row\[\]/, /error: null/],
-    'sse-browser': [/queryId: string/, /results: ResultDiff\[\]/, /type: "aggregation"/, /Heartbeat/],
+    'api-browser': [/operation: "ADD"/, /identity: \{ namespace: string, id: string \}/, /Row values, selected by query ID/],
+    'sse-browser': [/alias: string/, /operation: "ADD" \| "REPLACE" \| "PATCH" \| "DELETE"/, /removedProperties/, /Heartbeat/],
   };
   for (const [id, patterns] of Object.entries(contracts)) {
     const point = await clickFlow(id);
@@ -166,9 +166,9 @@ try {
     if (id === 'catalog-api') assert.match(await tooltip.innerText(), /not a graph pipe/);
     if (id === 'catalog-sse') {
       assert.match(await tooltip.innerText(), /Six independent bounded graph pipes/);
-      assert.match(await tooltip.innerText(), /without catalog subscriptions or a reaction queue/);
+      assert.match(await tooltip.innerText(), /writes one frame per change/);
     }
-    if (id === 'sse-browser') assert.doesNotMatch(schema, /\bsequence\s*:/, 'Default SSE must not promise a query sequence');
+    if (id === 'sse-browser') assert.match(schema, /\bsequence: integer/, 'The reaction numbers its frames');
   }
   await clickFlow('geometry-impact');
   await page.getByRole('tooltip').hover();

@@ -1,53 +1,45 @@
 import * as assert from 'assert';
-import { parseQuerySseEvent, processSseBuffer } from '../../query-sse';
+import { processSseBuffer, sseData } from '../../query-sse';
+import { SSE_REACTION_KIND, applyChange, frameChanges, liveViewEndpoint, readSnapshot, readsQuery } from '../../live-view';
 
-suite('QueryWatcher SSE Parsing', () => {
-  test('parses data events correctly', () => {
-    const result = parseQuerySseEvent('data: {"query_id":"123","results":[]}');
-    assert.strictEqual(result?.kind, 'changes');
-    if (result?.kind === 'changes') {
-      assert.deepStrictEqual(result.payload, { query_id: '123', results: [] });
-    }
+suite('QueryWatcher SSE data', () => {
+  test('joins data lines and ignores comments, ids and event names', () => {
+    assert.strictEqual(sseData(': keep-alive\nevent: message\nid: 7\ndata: {"a":\ndata:1}'), '{"a":\n1}');
+    assert.strictEqual(sseData(': keep-alive'), '');
   });
 
-  test('handles heartbeat comments', () => {
-    const chunk = ': heartbeat';
-    assert.strictEqual(parseQuerySseEvent(chunk), undefined);
+  test('frames of other inputs and heartbeats carry no changes for the view', () => {
+    const frame = (alias: string) => JSON.stringify({ output: { alias, component: 'c', port: 'out' }, sequence: 1, publishedAt: 1, changes: [] });
+    assert.deepStrictEqual(frameChanges(frame('orders'), 'orders'), []);
+    assert.strictEqual(frameChanges(frame('other'), 'orders'), undefined);
+    assert.strictEqual(frameChanges('{"type":"heartbeat","ts":1}', 'orders'), undefined);
+    assert.throws(() => frameChanges('not-json', 'orders'));
   });
+});
 
-  test('handles multiple lines in a chunk', () => {
-    const chunk = ': heartbeat\nevent: snapshot\ndata: [{"foo":"bar"}]';
-    assert.deepStrictEqual(parseQuerySseEvent(chunk), {
-      kind: 'snapshot', rows: [{ foo: 'bar' }],
+suite('QueryWatcher live view', () => {
+  const defaults = (setting: string) => ({ host: '127.0.0.1', port: 8080, ssePath: '/events' } as Record<string, unknown>)[setting];
+
+  test('reads a query through an SSE reaction that reads it', () => {
+    const entry = { kind: SSE_REACTION_KIND, inputs: ['orders'], config: { host: '0.0.0.0', port: 9001, outputs: { mine: { component: 'orders' } } } };
+    assert.ok(readsQuery(entry, 'orders'));
+    assert.ok(!readsQuery({ ...entry, kind: 'drasi.standard/log' }, 'orders'));
+    assert.deepStrictEqual(liveViewEndpoint(entry, 'orders', 'http://drasi.example:8080', defaults), {
+      events: 'http://drasi.example:9001/events',
+      snapshot: 'http://drasi.example:9001/snapshot/mine',
+      alias: 'mine',
     });
+    assert.match(String(liveViewEndpoint({ ...entry, config: { authToken: 'x' } }, 'orders', 'http://h', defaults)), /token/);
   });
 
-  test('rejects invalid JSON rather than treating it as successful data', () => {
-    assert.throws(() => parseQuerySseEvent('data: not-valid-json'));
-  });
-
-  test('ignores event IDs while preserving the event type', () => {
-    assert.deepStrictEqual(parseQuerySseEvent('event: snapshot\nid: 12345\ndata: []'), {
-      kind: 'snapshot', rows: [],
-    });
-    assert.throws(() => parseQuerySseEvent('event: custom\ndata: {"results":[]}'));
-  });
-
-  test('handles data: with no space', () => {
-    assert.strictEqual(parseQuerySseEvent('data:{"results":[]}')?.kind, 'changes');
-  });
-
-  test('handles empty data payload', () => {
-    const chunk = 'data: ';
-    assert.strictEqual(parseQuerySseEvent(chunk), undefined);
-  });
-
-  test('joins multiline JSON and validates snapshot rows', () => {
-    assert.deepStrictEqual(parseQuerySseEvent('event: snapshot\ndata: [\ndata: {"value":1}]'), {
-      kind: 'snapshot', rows: [{ value: 1 }],
-    });
-    assert.throws(() => parseQuerySseEvent('event: snapshot\ndata: [42]'));
-    assert.throws(() => parseQuerySseEvent('event: snapshot\ndata: {"rows":[]}'));
+  test('applies a snapshot and graph changes by canonical identity', () => {
+    const identity = (id: string) => ({ namespace: 'q', id });
+    const rows = readSnapshot([{ operation: 'ADD', identity: identity('a'), after: { n: 1 } }]);
+    applyChange(rows, { operation: 'PATCH', identity: identity('a'), after: { m: 2 }, removedProperties: ['n'] });
+    applyChange(rows, { operation: 'ADD', identity: identity('b'), after: { n: 3 } });
+    applyChange(rows, { operation: 'DELETE', identity: identity('b') });
+    assert.deepStrictEqual([...rows.values()], [{ m: 2 }]);
+    assert.throws(() => readSnapshot([{ operation: 'DELETE', identity: identity('a') }]));
   });
 });
 

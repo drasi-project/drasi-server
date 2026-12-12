@@ -19,6 +19,7 @@
 # API Documentation: http://localhost:8080/api/v1/docs/
 
 @baseUrl = http://localhost:8080
+@sseUrl = http://localhost:8081
 
 ### ==========================================================================
 ### Health & Info
@@ -69,8 +70,9 @@ POST {{baseUrl}}/api/v1/instances/getting-started-server/sources/postgres-messag
 ### List the query entries
 GET {{baseUrl}}/api/v1/instances/getting-started-server/queries
 
-### Get the hello-world-from query results
-GET {{baseUrl}}/api/v1/instances/getting-started-server/queries/hello-world-from/results
+### Get the hello-world-from query's current rows. Results come only through
+### reactions: this reads the snapshot route of the SSE reaction sse-stream.
+GET {{sseUrl}}/snapshot/hello-world-from
 
 ### Add the hello-world-senders query
 POST {{baseUrl}}/api/v1/instances/getting-started-server/queries
@@ -85,17 +87,26 @@ Content-Type: application/json
     }
 }
 
-### Get the hello-world-senders query results
-GET {{baseUrl}}/api/v1/instances/getting-started-server/queries/hello-world-senders/results
+### Let the SSE reaction read hello-world-senders too (a merge patch replaces
+### the whole inputs list)
+PATCH {{baseUrl}}/api/v1/instances/getting-started-server/reactions/sse-stream
+Content-Type: application/json
 
-### Get the message-count query results
-GET {{baseUrl}}/api/v1/instances/getting-started-server/queries/message-count/results
+{
+    "inputs": ["hello-world-from", "message-count", "inactive-people", "hello-world-senders"]
+}
+
+### Get the hello-world-senders query's current rows, through the SSE reaction
+GET {{sseUrl}}/snapshot/hello-world-senders
+
+### Get the message-count query's current rows, through the SSE reaction
+GET {{sseUrl}}/snapshot/message-count
 
 ### Get the inactive-people query status
 GET {{baseUrl}}/api/v1/instances/getting-started-server/queries/inactive-people/status
 
-### Get the inactive-people query results
-GET {{baseUrl}}/api/v1/instances/getting-started-server/queries/inactive-people/results
+### Get the inactive-people query's current rows, through the SSE reaction
+GET {{sseUrl}}/snapshot/inactive-people
 
 ### ==========================================================================
 ### Reactions

@@ -133,11 +133,9 @@ test_query_results() {
   log_info "  Waiting for mock data (6 s)..."
   sleep 6
 
-  local resp
-  resp=$(curl -sf http://localhost:$SERVER_PORT/api/v1/instances/hello-world-server/queries/all-sensors/results)
-  echo "  Results: $resp"
-  # Should contain at least one SensorId field
-  echo "$resp" | grep -q "SensorId"
+  # Results come only through reactions: the log reaction console-logger
+  # writes each added sensor to the server log.
+  grep -m1 "\[+\] Sensor" "$SERVER_LOG"
 }
 
 # ── Main ───────────────────────────────────────────────────────────────────

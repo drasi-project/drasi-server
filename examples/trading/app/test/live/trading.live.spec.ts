@@ -107,6 +107,16 @@ test('real Trading services: fresh provisioning, CRUD/live/delete, existing relo
     if (body && typeof body === 'object' && 'data' in body) return body.data;
     return body;
   };
+  // Results come only through a reaction: a query's rows are read from the
+  // snapshot route of the app's SSE reaction.
+  const rows = async (queryId: string) => {
+    const path = `/snapshot/${queryId}`;
+    const response = await request.get(`${endpoints.events}${path}`);
+    expect(response.ok(), `${path}: ${await response.text()}`).toBe(true);
+    const body = await response.json() as { after: unknown }[];
+    snapshots.push({ path, recordedAt: new Date().toISOString(), body });
+    return body.map(change => change.after);
+  };
   const price = async (value: number) => {
     const response = await request.post(`${endpoints.price}/sources/price-feed/events`, { data: {
       operation: 'update',
@@ -125,7 +135,7 @@ test('real Trading services: fresh provisioning, CRUD/live/delete, existing relo
     await expect(page.getByText('Connected', { exact: true })).toBeVisible();
     await expect(page.getByRole('table')).toHaveCount(7);
     await expectSymbols(page, 'Watchlist', ['AAPL', 'MSFT']);
-    await expect.poll(() => get(`${instancePath}/queries/portfolio-summary-query/results`)).toEqual(
+    await expect.poll(() => rows('portfolio-summary-query')).toEqual(
       [expect.objectContaining({ totalValue: 2000, totalCost: 1800, positionCount: 2 })],
     );
     observations.initialSummary = await panel(page, 'Portfolio').locator('.drasi-query-table__header-slot').innerText();
@@ -142,9 +152,9 @@ test('real Trading services: fresh provisioning, CRUD/live/delete, existing relo
     await get(`${instancePath}/queries/portfolio-summary-query?view=full`);
     await get(`${instancePath}/queries/watchlist-query?view=full`);
     await get(`${instancePath}/reactions/sse-stream?view=full`);
-    await get(`${instancePath}/queries/watchlist-query/results`);
-    await get(`${instancePath}/queries/portfolio-query/results`);
-    expect(await get(`${instancePath}/queries/portfolio-summary-query/results`)).toEqual([
+    await rows('watchlist-query');
+    await rows('portfolio-query');
+    expect(await rows('portfolio-summary-query')).toEqual([
       expect.objectContaining({ totalValue: 2000, totalCost: 1800, positionCount: 2 }),
     ]);
 
@@ -197,7 +207,7 @@ test('real Trading services: fresh provisioning, CRUD/live/delete, existing relo
     await expect(row(page, 'Watchlist', 'AAPL')).toContainText('$115.00');
     await expect(panel(page, 'Portfolio').getByText('Total Value', { exact: true })).toBeVisible();
     observations.reloadedSummary = await panel(page, 'Portfolio').locator('.drasi-query-table__header-slot').innerText();
-    expect(await get(`${instancePath}/queries/portfolio-summary-query/results`)).toEqual([
+    expect(await rows('portfolio-summary-query')).toEqual([
       expect.objectContaining({ totalValue: 2050, totalCost: 1800, positionCount: 2 }),
     ]);
     await expect.soft(panel(page, 'Portfolio').getByText('$2,050.00')).toBeVisible();
@@ -212,17 +222,17 @@ test('real Trading services: fresh provisioning, CRUD/live/delete, existing relo
     await price(125);
     expect((await request.delete(`${endpoints.api}/api/watchlist/MSFT`)).ok()).toBe(true);
     // Wait for server-side processing, not an assumed fixed sleep or browser refresh.
-    await expect.poll(() => get(`${instancePath}/queries/portfolio-summary-query/results`)).toEqual(
+    await expect.poll(() => rows('portfolio-summary-query')).toEqual(
       [expect.objectContaining({ totalValue: 2150, totalCost: 1800, positionCount: 2 })],
     );
-    const settledSummary = await get(`${instancePath}/queries/portfolio-summary-query/results`);
+    const settledSummary = await rows('portfolio-summary-query');
     await expectSymbols(page, 'Watchlist', ['AAPL', 'MSFT']);
     expect((await request.post(`${endpoints.control}/reconnect`)).ok()).toBe(true);
     await expect(page.getByText('Connected', { exact: true })).toBeVisible();
     await expectSymbols(page, 'Watchlist', ['AAPL']);
     await expect(row(page, 'Watchlist', 'AAPL')).toContainText('$125.00');
     observations.reconnectedSummary = await panel(page, 'Portfolio').locator('.drasi-query-table__header-slot').innerText();
-    await get(`${instancePath}/queries/watchlist-query/results`);
+    await rows('watchlist-query');
     expect(wire.length).toBeGreaterThan(0);
     expect(reconnectNavigations).toBe(0);
     expect(errors).toEqual([]);

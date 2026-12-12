@@ -9,7 +9,7 @@ import { DrasiError } from '../src/client';
 import { DrasiProvider, type UseDrasiQueryOptions } from '../src/react';
 import { QueryTable, type QueryTableProps } from '../src/components';
 import { fakeEventSourceFactory } from './FakeEventSource';
-import { ReadServer, deferred, json, refs } from './server';
+import { ReadServer, deferred, isSnapshot, json, refs } from './server';
 
 interface Reading { code: string; amount: number }
 const queryOptions: UseDrasiQueryOptions<Reading> = {
@@ -89,7 +89,7 @@ it('keeps errors typed and query-local retry isolated from another real table su
   await waitFor(() => expect(stream.instances).toHaveLength(1));
   act(() => stream.instances[0].open());
   await waitFor(() => expect(screen.getAllByText('42')).toHaveLength(2));
-  const snapshots = (id: string) => server.fetch.mock.calls.filter(([input]) => String(input).endsWith(`/queries/${id}/results`)).length;
+  const snapshots = (id: string) => server.fetch.mock.calls.filter(([input]) => isSnapshot(input, id)).length;
   const firstBefore = snapshots('stocks');
   const secondBefore = snapshots('other');
   act(() => stream.instances[0].message({ queryId: 'stocks', timestamp: 1, results: [{ type: 'ADD', data: false }] }));

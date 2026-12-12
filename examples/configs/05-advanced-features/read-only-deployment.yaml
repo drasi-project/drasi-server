@@ -103,7 +103,9 @@ instances:
           kind: drasi.network/sse-reaction
           inputs: [monitoring-query]
           config:
-            host: 0.0.0.0
+            # The SSE plugin refuses an unauthenticated listener on any address
+            # but loopback; set authToken (or allowUnauthenticated: true) to change it.
+            host: 127.0.0.1
             port: 8081
             ssePath: /monitoring
             heartbeatIntervalMs: 30000

@@ -45,7 +45,7 @@ another path/origin. The UI helper returns
 
 `test/fixtures/server-v1-definition/contract.json` contains **actual response
 bodies** of a local Server: a query's entry and status, an SSE reaction's
-entry and status and the query's snapshot, with the Server and drasi-core
+entry and status and the reaction's snapshot of the query, with the Server and drasi-core
 revisions they were captured from. Tests consume those records and separately
 mutate them to exercise malformed, unauthorized and cross-instance cases. See
 [verified compatibility](testing.md#verified-compatibility).
@@ -174,7 +174,7 @@ immediately, without resubscribing or reopening the stream.
 `useDrasiClient().retry()` restarts that provider's **shared**, read-only
 connection/snapshot lifecycle. A retained retry from an obsolete configuration
 does not restart its replacement. `useDrasiQuery(...).retry()` and a direct
-subscription's `.retry()` refresh only that subscription's REST baseline.
+subscription's `.retry()` refresh only that subscription's snapshot baseline.
 Automatic transient snapshot retries are also query-local and do not disconnect
 other queries. A query-local retry cannot repair a failed shared connection.
 A direct `DrasiClient` has immutable configuration: construct/disconnect a new

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Qualify the real MySQL native Server consumer using only an owned fresh database."""
+"""Qualify the MySQL Server example using only an owned fresh database."""
 
 import argparse
 import hashlib
@@ -17,11 +17,15 @@ from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 from uuid import uuid4
 
+import yaml
+
 EXAMPLE = Path(__file__).resolve().parent
 LIBRARIES = (
-    "drasi_computation_source_mysql",
-    "drasi_computation_bootstrap_mysql",
-    "drasi_computation_sink_storedproc_mysql",
+    "drasi_source_mysql",
+    "drasi_bootstrap_mysql",
+    "drasi_transformer_query",
+    "drasi_reaction_storedproc_mysql",
+    "drasi_reaction_sse",
 )
 
 
@@ -42,7 +46,7 @@ class Qualification:
         for name in LIBRARIES:
             library = args.plugins.resolve() / f"lib{name}{suffix}"
             if not library.is_file():
-                raise ValueError(f"Build the matching native library first: {library}")
+                raise ValueError(f"Build the matching plugin library first: {library}")
             shutil.copy2(library, self.plugins / library.name)
             hashes[library.name] = hashlib.sha256(library.read_bytes()).hexdigest()
         self.observations["libraries"] = hashes
@@ -155,29 +159,21 @@ class Qualification:
             END //
             DELIMITER ;
         """)
-        generated = self.evidence / "generated.yaml"
-        repeated = self.evidence / "repeated.yaml"
-        for output in [generated, repeated]:
-            self.run([
-                str(self.args.generator.resolve()), "generate", str(self.plugins),
-                str(EXAMPLE / "recipe.json"), str(output),
-            ])
-        if generated.read_bytes() != repeated.read_bytes():
-            raise AssertionError("canonical MySQL generation is not reproducible")
-        checked_in = EXAMPLE / "server.yaml"
-        if generated.read_bytes() != checked_in.read_bytes():
-            raise AssertionError("checked-in MySQL definition differs from current factory metadata")
-        config = json.loads(self.run([
-            str(self.args.generator.resolve()), "inspect", str(generated),
-        ]).stdout)
-        with socket.socket() as listener:
+        config = yaml.safe_load((EXAMPLE / "server.yaml").read_text())
+        with socket.socket() as listener, socket.socket() as results:
             listener.bind(("127.0.0.1", 0))
+            results.bind(("127.0.0.1", 0))
             self.api_port = listener.getsockname()[1]
-        config["port"] = self.api_port
+            self.results_port = results.getsockname()[1]
+        config.update({"host": "127.0.0.1", "port": self.api_port, "enableUi": False})
+        # This run reads the queries' results through an SSE reaction of its own.
+        config["instances"][0]["definition"]["reactions"]["qualification-results"] = {
+            "kind": "drasi.network/sse-reaction", "inputs": ["all-items", "selected-items"],
+            "config": {"host": "127.0.0.1", "port": self.results_port},
+        }
         self.config = self.evidence / "server.json"
         self.config.write_text(json.dumps(config, indent=2) + "\n")
         self.api = f"http://127.0.0.1:{self.api_port}"
-        self.observations["canonical_generation"] = "repeat and checked-in definition match"
 
     def environment(self):
         source = {
@@ -194,17 +190,13 @@ class Qualification:
             templates[name] = {"template":
                 "CALL effect({{param output.alias}},{{param operation}},"
                 + "{{param " + row + ".id}}," + value + ")"}
-        sink = {
+        reaction = {
             "host": "127.0.0.1", "port": self.database_port, "database": "test",
             "user": "root", "password": self.password, "sslMode": "disable",
-            "outputs": {
-                name: {"component": name, "port": "out"}
-                for name in ("all-items", "selected-items")
-            },
             "defaultTemplate": templates,
         }
         environment = dict(os.environ)
-        for prefix, settings in (("DRASI_MYSQL", source), ("DRASI_MYSQL_SINK", sink)):
+        for prefix, settings in (("DRASI_MYSQL", source), ("DRASI_MYSQL_REACTION", reaction)):
             for field, value in settings.items():
                 name = prefix + "_" + re.sub(r"([A-Z])", r"_\1", field).upper()
                 environment[name] = json.dumps(value)
@@ -223,12 +215,14 @@ class Qualification:
             raise
 
     def rows(self, query):
-        url = f"{self.api}/api/v1/instances/mysql/queries/{query}/results"
+        """The query's current rows, from the run's results reaction: results
+        come only through reactions."""
+        url = f"http://127.0.0.1:{self.results_port}/snapshot/{query}"
         with urlopen(url, timeout=5) as response:
-            body = json.load(response)
-        if body.get("success") is not True or not isinstance(body.get("data"), list):
-            raise AssertionError(body)
-        return sorted(body["data"], key=lambda row: row["id"])
+            changes = json.load(response)
+        if not isinstance(changes, list) or any(change.get("operation") != "ADD" for change in changes):
+            raise AssertionError(changes)
+        return sorted((change["after"] for change in changes), key=lambda row: row["id"])
 
     def expect_rows(self, all_items, selected):
         return self.rows("all-items") == all_items and self.rows("selected-items") == selected
@@ -346,7 +340,6 @@ class Qualification:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server", type=Path, required=True)
-    parser.add_argument("--generator", type=Path, required=True)
     parser.add_argument("--plugins", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
     args = parser.parse_args()

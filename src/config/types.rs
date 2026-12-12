@@ -20,9 +20,11 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
+use super::telemetry::{integer_schema, string_schema, TelemetryConfig};
 use crate::api::mappings::DtoMapper;
 use crate::api::models::ConfigValue;
 use crate::managed_configuration::ConfigurationStoreConfig;
+use crate::telemetry::MetricsConfig;
 use drasi_lib::definition::{GraphDefinition, GraphDefinitionExt};
 
 /// Serde helper: returns `true` for use as `#[serde(default = "default_true")]`.
@@ -43,12 +45,15 @@ pub struct DrasiServerConfig {
     pub api_version: Option<String>,
     /// Server bind address
     #[serde(default = "default_host")]
+    #[schema(schema_with = string_schema)]
     pub host: ConfigValue<String>,
     /// Server port
     #[serde(default = "default_port")]
+    #[schema(schema_with = integer_schema)]
     pub port: ConfigValue<u16>,
     /// Log level (trace, debug, info, warn, error)
     #[serde(default = "default_log_level")]
+    #[schema(schema_with = string_schema)]
     pub log_level: ConfigValue<String>,
     /// Enable automatic persistence of API changes to config file
     #[serde(default = "default_persist_config")]
@@ -91,10 +96,10 @@ pub struct DrasiServerConfig {
     pub cors_allowed_origins: Vec<String>,
     /// Optional application-owned OpenTelemetry progress metrics export.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub metrics: Option<crate::telemetry::MetricsConfig>,
+    pub metrics: Option<MetricsConfig>,
     /// Startup-only process-wide telemetry policy; changes require a restart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub telemetry: Option<super::telemetry::TelemetryConfig>,
+    pub telemetry: Option<TelemetryConfig>,
     /// Explicit instances. Omitted or empty lists do not create an implicit instance.
     #[serde(default)]
     pub instances: Vec<DrasiLibInstanceConfig>,

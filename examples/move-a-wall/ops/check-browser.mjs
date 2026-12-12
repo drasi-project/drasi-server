@@ -124,16 +124,14 @@ try {
     assert.equal(await stage.getAttribute('aria-pressed'),'true');
     assert.equal(await flow.locator('button[aria-pressed="true"]').count(),1);
     assert.equal(await stage.getAttribute('aria-controls'),'query-records');
-    const response = await page.request.get(`http://127.0.0.1:5421/api/v1/instances/move-a-wall/queries/${id}/results`);
+    const response = await page.request.get(`http://127.0.0.1:5421/snapshot/${id}`);
     assert.equal(response.ok(),true);
-    const body = await response.json();
-    assert.equal(body.success,true);
-    const expected = body.data;
+    const expected = (await response.json()).map(change => change.after);
     for (const row of expected) {
       assert.equal(Object.hasOwn(row,'floor'),false,`${id} must not return the removed field`);
       assert.equal(Object.hasOwn(row,'payload'),false,`${id} must return plain columns`);
     }
-    // Query results are unordered sets; the SDK and REST snapshot may order rows differently.
+    // Query results are unordered sets; the SDK and the snapshot may order rows differently.
     const ordered = rows => rows.map(row => JSON.stringify(row)).sort();
     assert.deepEqual(ordered(JSON.parse(await inspector.getByTestId('query-records').textContent())),ordered(expected),`${label} must display its actual query records`);
   }

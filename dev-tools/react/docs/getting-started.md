@@ -145,7 +145,8 @@ batch to settle, then checks the reaction and opens **one** SSE connection.
 Initialization, subscriptions, reconnect and retry perform **GETs only**.
 There is no resource-management mode, implicit instance, query-language choice
 or deployment reconciler. Each subscription's `getQueryResults` also validates
-its query resource before fetching the snapshot. These required validation GETs
+its query resource before fetching the snapshot from the reaction's
+`/snapshot/:outputId` route; the Server serves no query results. These required validation GETs
 are distinct from optional, app-triggered query-definition inspection.
 
 ### Example workspace

@@ -211,8 +211,9 @@ EOF
   log_info "Waiting for change to propagate..."
   sleep 5
 
-  # Verify the new message appears in query results
-  local response=$(curl -s http://localhost:$SERVER_PORT/api/v1/instances/integration-test-server/queries/hello-world-from/results)
+  # Verify the new message appears in the query's results, read through the
+  # SSE reaction sse-stream (results come only through reactions)
+  local response=$(curl -s http://localhost:${SSE_PORT:-8081}/snapshot/hello-world-from)
   echo "Updated hello-world-from results: $response"
   echo "$response" | grep -q "Alice"
 }

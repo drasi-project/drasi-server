@@ -43,7 +43,7 @@ if [ ! -x "$SERVER_BIN" ]; then
 fi
 : "${POSTGRES_PASSWORD:?Export the configured drasi_user password before starting}"
 # The source's connection settings (server-config.yaml), from the example's
-# PostgreSQL settings and the defaults of ../postgres/recipes/getting-started-server.yaml.
+# PostgreSQL settings and the tutorial's defaults.
 export DRASI_PG_POSTGRES_MESSAGES_HOST="${DRASI_PG_POSTGRES_MESSAGES_HOST:-${POSTGRES_HOST:-localhost}}"
 export DRASI_PG_POSTGRES_MESSAGES_PORT="${DRASI_PG_POSTGRES_MESSAGES_PORT:-${POSTGRES_PORT:-5432}}"
 export DRASI_PG_POSTGRES_MESSAGES_DATABASE="${DRASI_PG_POSTGRES_MESSAGES_DATABASE:-${POSTGRES_DATABASE:-getting_started}}"

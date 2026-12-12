@@ -13,17 +13,26 @@ import {
   useDrasiQuery, useDrasiQueryDefinition, type DrasiContextValue,
 } from '../src/react/DrasiContext';
 import { fakeEventSourceFactory } from './FakeEventSource';
-import { componentStatus, deferred, failure, json, queryEntry, refs } from './server';
+import {
+  asReactionSnapshot, componentStatus, deferred, failure, graphSnapshot, isSnapshot, json, queryEntry, refs,
+} from './server';
 
 afterEach(() => vi.useRealTimers());
 
 function fixture() {
   const factory = fakeEventSourceFactory();
+  // A reaction's snapshot URL names no instance: the rows name the instance
+  // whose query a client read just before it.
+  let lastInstance = '';
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     init?.signal?.throwIfAborted();
     const url = new URL(String(input)), segments = url.pathname.split('/');
+    if (isSnapshot(url)) {
+      const id = decodeURIComponent(segments[2]);
+      return asReactionSnapshot(json([{ device: lastInstance, query: id, value: 1 }]), id);
+    }
     const instance = decodeURIComponent(segments[4]), kind = segments[5], id = decodeURIComponent(segments[6]);
-    if (url.pathname.endsWith('/results')) return json([{ device: instance, query: id, value: 1 }]);
+    lastInstance = instance;
     if (segments[7] === 'status') return json(componentStatus(id));
     if (kind === 'queries') return json(queryEntry(id, { description: instance }));
     return json({
@@ -31,7 +40,7 @@ function fixture() {
       config: { host: '127.0.0.1', port: 9999, ssePath: '/events' },
     });
   });
-  return { factory, fetcher };
+  return { factory, fetcher, lastInstance: () => lastInstance };
 }
 
 function Probe({ observe, queryId = 'stocks' }: {
@@ -160,11 +169,11 @@ describe('real provider configuration and ownership', () => {
   });
 
   it('cancels an old instance snapshot and suppresses late fulfillment after reconfiguration', async () => {
-    const { factory, fetcher } = fixture(), snapshot = deferred<Response>();
+    const { factory, fetcher, lastInstance } = fixture(), snapshot = deferred<Response>();
     let oldSignal: AbortSignal | null | undefined;
     const read = fetcher.getMockImplementation()!;
     fetcher.mockImplementation((input, init) => {
-      if (String(input).includes(encodeURIComponent(refs.instanceId)) && String(input).endsWith('/results')) {
+      if (lastInstance() === refs.instanceId && isSnapshot(input)) {
         oldSignal = init?.signal;
         return snapshot.promise;
       }
@@ -182,7 +191,7 @@ describe('real provider configuration and ownership', () => {
     await waitFor(() => expect(factory.instances).toHaveLength(2));
     act(() => factory.instances[1].open());
     await waitFor(() => expect(screen.getByTestId('data').textContent).toContain('new-instance'));
-    await act(async () => { snapshot.resolve(json([{ device: 'late-old-instance' }])); });
+    await act(async () => { snapshot.resolve(new Response(JSON.stringify(graphSnapshot([{ device: 'late-old-instance' }])))); });
     expect(screen.getByTestId('data').textContent).not.toContain('late-old-instance');
     view.unmount();
   });
@@ -293,7 +302,7 @@ describe('real provider configuration and ownership', () => {
     const { factory, fetcher } = fixture(), read = fetcher.getMockImplementation()!;
     let failed = false;
     fetcher.mockImplementation((input, init) => {
-      if (String(input).endsWith('/stocks/results') && !failed) { failed = true; return Promise.resolve(failure(503)); }
+      if (isSnapshot(input, 'stocks') && !failed) { failed = true; return Promise.resolve(failure(503)); }
       return read(input, init);
     });
     const client = new DrasiClient({

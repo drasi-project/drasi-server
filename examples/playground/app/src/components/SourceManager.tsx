@@ -18,6 +18,11 @@ import { Source } from '@/types';
 
 /** The playground's sources receive data through Server's push proxy. */
 const HTTP_SOURCE_KIND = 'drasi.network/http-source';
+/**
+ * Data arrives through Server's push proxy, so the sources listen on loopback;
+ * the plugin refuses an unauthenticated listener on any other address.
+ */
+const LOOPBACK = '127.0.0.1';
 
 interface SourceManagerProps {
   onSourceSelect?: (sourceId: string) => void;
@@ -37,7 +42,7 @@ export function SourceManager({ onSourceSelect, selectedSourceId }: SourceManage
           await createSource({
             id: 'demo-source',
             kind: HTTP_SOURCE_KIND,
-            config: { host: '0.0.0.0', port: 9000, timeoutMs: 10000 },
+            config: { host: LOOPBACK, port: 9000, timeoutMs: 10000 },
           });
           console.log('Created demo-source automatically');
         } catch (err) {
@@ -66,7 +71,7 @@ export function SourceManager({ onSourceSelect, selectedSourceId }: SourceManage
         id: formData.id,
         kind: HTTP_SOURCE_KIND,
         autoStart: formData.auto_start,
-        config: { host: '0.0.0.0', port: 9000 + sources.length, timeoutMs: 10000 },
+        config: { host: LOOPBACK, port: 9000 + sources.length, timeoutMs: 10000 },
       });
       setShowCreateForm(false);
       setFormData({ id: '', auto_start: true });
@@ -120,7 +125,7 @@ export function SourceManager({ onSourceSelect, selectedSourceId }: SourceManage
                   await createSource({
                     id: 'product-catalog',
                     kind: HTTP_SOURCE_KIND,
-                    config: { host: '0.0.0.0', port: 9000 + sources.length, timeoutMs: 10000 },
+                    config: { host: LOOPBACK, port: 9000 + sources.length, timeoutMs: 10000 },
                   });
                   alert('Example source "product-catalog" created! Now go to the Data tab to load example products.');
                 } catch (err: any) {

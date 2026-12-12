@@ -23,7 +23,18 @@ import YamlConfigEditor from "./YamlConfigEditor";
 
 /** What the editor edits: a new component of a section, or an existing one. */
 export type EditorTarget =
-  | { mode: "create"; section: Section; kind?: string }
+  | {
+      mode: "create";
+      section: Section;
+      kind?: string;
+      /** A proposed name and entry, which the user reviews before it is added. */
+      name?: string;
+      entry?: ComponentEntry;
+      /** Settings the form shows even though the proposed entry leaves them to the user. */
+      settings?: string[];
+      /** Why the entry is proposed and what the user still has to choose. */
+      note?: string;
+    }
   | { mode: "edit"; component: GraphComponent };
 
 interface ComponentEditorProps {
@@ -52,13 +63,15 @@ function inputText(input: InputEntry): string {
  */
 export default function ComponentEditor({ instanceId, target, components, schema, onClose, onSaved }: ComponentEditorProps) {
   const existing = target.mode === "edit" ? target.component : undefined;
+  const proposed = target.mode === "create" ? target : undefined;
+  const initial = existing?.entry ?? proposed?.entry;
   const section = existing?.section ?? (target.mode === "create" ? target.section : "sources");
-  const [name, setName] = useState(existing?.name ?? "");
-  const [kind, setKind] = useState(existing?.entry.kind ?? (target.mode === "create" ? target.kind ?? "" : ""));
-  const [description, setDescription] = useState(existing?.entry.description ?? "");
-  const [inputs, setInputs] = useState<InputEntry[]>(existing?.entry.inputs ?? []);
-  const [autoStart, setAutoStart] = useState<boolean | undefined>(existing?.entry.autoStart);
-  const [config, setConfig] = useState<Record<string, unknown>>((existing?.entry.config as Record<string, unknown>) ?? {});
+  const [name, setName] = useState(existing?.name ?? proposed?.name ?? "");
+  const [kind, setKind] = useState(initial?.kind ?? proposed?.kind ?? "");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [inputs, setInputs] = useState<InputEntry[]>(initial?.inputs ?? []);
+  const [autoStart, setAutoStart] = useState<boolean | undefined>(initial?.autoStart);
+  const [config, setConfig] = useState<Record<string, unknown>>((initial?.config as Record<string, unknown>) ?? {});
   const kept = useMemo(
     () => Object.fromEntries(Object.entries(existing?.entry ?? {}).filter(([field]) => !FORM_FIELDS.has(field))),
     [existing],
@@ -80,7 +93,10 @@ export default function ComponentEditor({ instanceId, target, components, schema
   // The settings the form shows: the required ones and those the entry sets,
   // or every setting the kind has.
   const [allSettings, setAllSettings] = useState(false);
-  const [setKeys] = useState(() => new Set(Object.keys((existing?.entry.config as object | undefined) ?? {})));
+  const [setKeys] = useState(() => new Set([
+    ...Object.keys((initial?.config as object | undefined) ?? {}),
+    ...(proposed?.settings ?? []),
+  ]));
   const formSchema = useMemo(() => {
     if (!configSchema || allSettings) return configSchema;
     const required = new Set((configSchema.required as string[] | undefined) ?? []);
@@ -204,6 +220,11 @@ export default function ComponentEditor({ instanceId, target, components, schema
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {proposed?.note && (
+          <p className="text-[11px] text-drasi-text-secondary bg-drasi-bg border border-drasi-border rounded-lg p-2">
+            {proposed.note}
+          </p>
+        )}
         <Field label="Name" error={fieldError("name")}>
           <input
             value={name}
@@ -246,13 +267,13 @@ export default function ComponentEditor({ instanceId, target, components, schema
                 >
                   <option value="">Select a kind…</option>
                   <optgroup label={`${SECTION_NOUN[section]} kinds`}>
-                    {kinds.filter((option) => option.roleKnown).map((option) => (
+                    {kinds.filter((option) => option.sectionKnown).map((option) => (
                       <option key={option.kind} value={option.kind}>{option.displayName ?? option.kind}</option>
                     ))}
                   </optgroup>
-                  {kinds.some((option) => !option.roleKnown) && (
-                    <optgroup label="Built-in kinds (role not reported)">
-                      {kinds.filter((option) => !option.roleKnown).map((option) => (
+                  {kinds.some((option) => !option.sectionKnown) && (
+                    <optgroup label="Built-in kinds (section not reported)">
+                      {kinds.filter((option) => !option.sectionKnown).map((option) => (
                         <option key={option.kind} value={option.kind}>{option.kind}</option>
                       ))}
                     </optgroup>

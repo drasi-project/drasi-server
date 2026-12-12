@@ -95,12 +95,7 @@ export function queryResultsView(webview: vscode.Webview, extensionUri: vscode.U
               errors.appendChild(newItem);
               break;
             case 'results':
-              resultValues = dedupeResults(message.results || []);
-              renderTable();
-              break;
-            case 'stream':
-              appendRaw(message.raw);
-              applyStreamUpdate(message.payload);
+              resultValues = message.results || [];
               renderTable();
               break;
             case 'raw':
@@ -190,98 +185,6 @@ export function queryResultsView(webview: vscode.Webview, extensionUri: vscode.U
             .replace(/'/g, '&#39;');
         }
 
-        function applyStreamUpdate(payload) {
-          if (!payload || !Array.isArray(payload.results)) {
-            return;
-          }
-          payload.results.forEach((entry) => {
-            switch (entry.type) {
-              case 'ADD':
-                upsertRow(entry.data);
-                break;
-              case 'DELETE':
-                removeRow(entry.data);
-                break;
-              case 'UPDATE':
-                replaceRow(entry.before, entry.after);
-                break;
-              case 'aggregation':
-                if (entry.after) {
-                  replaceRow(entry.before, entry.after);
-                }
-                break;
-              case 'noop':
-                break;
-            }
-          });
-        }
-
-        function dedupeResults(values) {
-          const seen = new Set();
-          const deduped = [];
-          values.forEach((item) => {
-            const key = stableKey(item);
-            if (seen.has(key)) {
-              return;
-            }
-            seen.add(key);
-            deduped.push(item);
-          });
-          return deduped;
-        }
-
-        function upsertRow(target) {
-          const targetKey = stableKey(target);
-          const index = resultValues.findIndex((item) => stableKey(item) === targetKey);
-          if (index >= 0) {
-            resultValues[index] = target;
-          } else {
-            resultValues.push(target);
-          }
-        }
-
-        function removeRow(target) {
-          const targetKey = stableKey(target);
-          const index = resultValues.findIndex((item) => stableKey(item) === targetKey);
-          if (index >= 0) {
-            resultValues.splice(index, 1);
-          }
-        }
-
-        function replaceRow(before, after) {
-          const beforeKey = stableKey(before);
-          const index = resultValues.findIndex((item) => stableKey(item) === beforeKey);
-          if (index >= 0 && after) {
-            resultValues[index] = after;
-          } else if (after) {
-            const afterKey = stableKey(after);
-            const afterIndex = resultValues.findIndex((item) => stableKey(item) === afterKey);
-            if (afterIndex >= 0) {
-              resultValues[afterIndex] = after;
-            } else {
-              resultValues.push(after);
-            }
-          }
-        }
-
-        function stableKey(value) {
-          return JSON.stringify(normalizeValue(value));
-        }
-
-        function normalizeValue(value) {
-          if (Array.isArray(value)) {
-            return value.map((item) => normalizeValue(item));
-          }
-          if (value && typeof value === 'object') {
-            const keys = Object.keys(value).sort();
-            const normalized = {};
-            keys.forEach((key) => {
-              normalized[key] = normalizeValue(value[key]);
-            });
-            return normalized;
-          }
-          return value;
-        }
       </script>
     </body>
     </html>
