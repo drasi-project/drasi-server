@@ -77,14 +77,19 @@ Key environment variables:
 Your `config/server.yaml` can reference environment variables:
 
 ```yaml
-sources:
-  - kind: postgres
-    id: my-db
-    host: "${DB_HOST}"
-    port: "${DB_PORT:-5432}"
-    database: "${DB_NAME}"
-    user: "${DB_USER}"
-    password: "${DB_PASSWORD}"
+instances:
+  - definition:
+      version: 1
+      sources:
+        my-db:
+          kind: drasi.postgres/changes
+          config:
+            host: ${env:DB_HOST}
+            port: ${env:DB_PORT:-5432}
+            database: ${env:DB_NAME}
+            user: ${env:DB_USER}
+            password: ${env:DB_PASSWORD}
+            publication: ${env:DB_PUBLICATION}
 ```
 
 ## Deployment Options

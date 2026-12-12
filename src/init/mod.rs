@@ -30,12 +30,6 @@ use std::fs;
 use std::path::PathBuf;
 
 /// Resolve the default plugins directory (next to the current executable).
-fn default_plugins_dir() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|p| p.join("plugins")))
-}
-
 /// Run the interactive configuration initialization.
 ///
 /// This function guides the user through selecting:
@@ -50,15 +44,11 @@ fn default_plugins_dir() -> Option<PathBuf> {
 /// can also install additional plugins from a registry at each step.
 ///
 /// The resulting configuration is written to the specified output file.
-pub async fn run_init(
-    output_path: PathBuf,
-    force: bool,
-    plugins_dir: Option<PathBuf>,
-) -> Result<()> {
+pub async fn run_init(output_path: PathBuf, force: bool) -> Result<()> {
     let preparation = drasi_server::telemetry::StandaloneTelemetry::prepare("info".into());
     let cleanup = preparation.cleanup_handle();
     let runtime = preparation.finish().await?;
-    let outcome = run_init_body(output_path, force, plugins_dir).await;
+    let outcome = run_init_body(output_path, force).await;
     let stopped = cleanup
         .wait_until(tokio::time::Instant::now() + std::time::Duration::from_secs(30))
         .await;
@@ -74,11 +64,7 @@ pub async fn run_init(
     }
 }
 
-async fn run_init_body(
-    output_path: PathBuf,
-    force: bool,
-    plugins_dir: Option<PathBuf>,
-) -> Result<()> {
+async fn run_init_body(output_path: PathBuf, force: bool) -> Result<()> {
     // Check if file already exists
     if output_path.exists() && !force {
         println!(
@@ -96,67 +82,11 @@ async fn run_init_body(
     println!("This wizard will help you create a configuration file.");
     println!();
 
-    let effective_plugins_dir = plugins_dir.or_else(default_plugins_dir);
-
-    // Step 1: Server settings
     let server_settings = prompts::prompt_server_settings()?;
     let server_port = server_settings.port;
     let telemetry = telemetry::prompt_telemetry(server_port)?;
 
-    // Step 2: Source selection
-    println!();
-    println!("Data Sources");
-    println!("------------");
-    let source_kinds = prompts::select_or_install_plugins(
-        "source",
-        effective_plugins_dir.as_deref(),
-        server_settings.plugin_registry.as_str(),
-    )
-    .await?;
-
-    // Step 3: Configure each source + bootstrap
-    let mut sources = Vec::new();
-    for kind in &source_kinds {
-        println!();
-        let mut source = prompts::prompt_source_by_kind(kind)?;
-
-        // Bootstrap for this source
-        println!();
-        println!("Bootstrap provider for source '{}':", source.id());
-        let bootstrap_kinds = prompts::select_or_install_plugins(
-            "bootstrap",
-            effective_plugins_dir.as_deref(),
-            server_settings.plugin_registry.as_str(),
-        )
-        .await?;
-        if let Some(boot_kind) = bootstrap_kinds.first() {
-            source = prompts::attach_bootstrap_to_source(source, boot_kind)?;
-        }
-        sources.push(source);
-    }
-
-    // Step 4: Reaction selection
-    println!();
-    println!("Reactions");
-    println!("---------");
-    let reaction_kinds = prompts::select_or_install_plugins(
-        "reaction",
-        effective_plugins_dir.as_deref(),
-        server_settings.plugin_registry.as_str(),
-    )
-    .await?;
-
-    // Step 5: Configure each reaction
-    let source_ids: Vec<String> = sources.iter().map(|s| s.id().to_string()).collect();
-    let mut reactions = Vec::new();
-    for kind in &reaction_kinds {
-        println!();
-        let reaction = prompts::prompt_reaction_by_kind(kind, &source_ids)?;
-        reactions.push(reaction);
-    }
-
-    // Build the configuration
-    let mut config = builder::build_config(server_settings, sources, reactions);
+    let mut config = builder::build_config(server_settings)?;
     config.telemetry = telemetry;
     config.validate()?;
     if let Some(policy) = config.resolved_telemetry(
@@ -183,7 +113,8 @@ async fn run_init_body(
     println!();
     println!("Next steps:");
     println!("  1. Review and edit {} as needed", output_path.display());
-    println!("  2. Run: drasi-server --config {}", output_path.display());
+    println!("  2. Install the plugins its definition names (drasi-server plugin install ...)");
+    println!("  3. Run: drasi-server --config {}", output_path.display());
 
     Ok(())
 }

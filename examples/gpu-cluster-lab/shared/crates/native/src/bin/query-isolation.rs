@@ -3,7 +3,7 @@ use drasi_core::{
     computation::{ComputationIndexProvider, InMemoryComputationProvider},
     models::{Element, ElementValue, SourceChange},
 };
-use drasi_lib::{computation::v1::*, DrasiLib};
+use drasi_lib::{graph::*, DrasiLib};
 use gpu_native::{inputs, projections, wire::Emitter};
 use serde_json::{json, Value};
 use std::{

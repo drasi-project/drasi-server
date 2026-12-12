@@ -94,7 +94,7 @@ pub async fn auto_install_plugins(
     verification.enabled = true;
 
     let client =
-        OciRegistryClient::with_verifier(registry_config, CosignVerifier::new(verification));
+        OciRegistryClient::with_verifier(registry_config, CosignVerifier::new(verification))?;
 
     // Build host version info from compiled-in dependency versions
     let host_info = PluginOperations::host_version_info();
@@ -143,7 +143,6 @@ pub async fn auto_install_plugins(
                     version: rp.version.clone(),
                     digest: rp.digest.clone(),
                     sdk_version: rp.sdk_version.clone(),
-                    abi_family: Some(rp.abi_family.clone()),
                     abi_version: Some(rp.abi_version.clone()),
                     core_version: rp.core_version.clone(),
                     lib_version: rp.lib_version.clone(),
@@ -189,11 +188,6 @@ pub async fn auto_install_plugins(
     Ok(resolved)
 }
 
-fn major_minor(version: &str) -> Option<(u64, u64)> {
-    let mut parts = version.split('.');
-    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
-}
-
 fn lock_entry_matches_resolution(entry: &LockedPlugin, resolved: &ResolvedPlugin) -> bool {
     entry.reference == resolved.reference
         && entry.version == resolved.version
@@ -215,31 +209,12 @@ fn validate_plugin_metadata(
     metadata: &PluginMetadataSummary,
     expected_version: Option<&str>,
 ) -> Result<()> {
-    match metadata.abi_family.as_deref() {
-        Some("computation") => {
-            let host_abi_version = drasi_host_sdk::computation::ABI_VERSION;
-            if metadata.abi_version.as_deref() != Some(host_abi_version) {
-                bail!(
-                    "plugin ABI mismatch: plugin=computation/{}, server=computation/{}",
-                    metadata.abi_version.as_deref().unwrap_or("<missing>"),
-                    host_abi_version
-                );
-            }
-        }
-        Some("ordinary") => {
-            let abi_version = metadata.abi_version.as_deref().with_context(|| {
-                format!(
-                    "plugin '{}' declares the ordinary ABI family without a version",
-                    metadata.file_path.display()
-                )
-            })?;
-            validate_legacy_abi(metadata, abi_version)?
-        }
-        Some(family) => bail!(
-            "plugin '{}' reports unsupported ABI family '{family}'",
-            metadata.file_path.display()
-        ),
-        None => validate_legacy_abi(metadata, &metadata.sdk_version)?,
+    if !drasi_host_sdk::loader::supported_plugin_abi(&metadata.abi_version) {
+        bail!(
+            "plugin ABI mismatch: plugin={}, server={}",
+            metadata.abi_version,
+            drasi_host_sdk::plugins::ABI_VERSION
+        );
     }
     if metadata.target_triple != env!("TARGET_TRIPLE") {
         bail!(
@@ -261,27 +236,7 @@ fn validate_plugin_metadata(
     Ok(())
 }
 
-fn validate_legacy_abi(metadata: &PluginMetadataSummary, plugin_abi_version: &str) -> Result<()> {
-    let plugin_abi = major_minor(plugin_abi_version).with_context(|| {
-        format!(
-            "plugin '{}' reports invalid ABI version '{}'",
-            metadata.file_path.display(),
-            plugin_abi_version
-        )
-    })?;
-    let host_abi_version = drasi_plugin_sdk::ffi::metadata::FFI_SDK_VERSION;
-    let host_abi = major_minor(host_abi_version)
-        .with_context(|| format!("server reports invalid ABI version '{host_abi_version}'"))?;
-
-    if plugin_abi != host_abi {
-        bail!(
-            "plugin ABI mismatch: plugin={plugin_abi_version}, server={host_abi_version} (major.minor must match)"
-        );
-    }
-    Ok(())
-}
-
-pub(crate) fn plugin_compatibility_errors(dir: &Path) -> Vec<(PathBuf, String)> {
+pub fn plugin_compatibility_errors(dir: &Path) -> Vec<(PathBuf, String)> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) => {
@@ -402,7 +357,7 @@ async fn download_plugin_replacing(
         Ok(download) => download,
         Err(error) => {
             let _ = std::fs::remove_dir_all(&staging_dir);
-            return Err(error);
+            return Err(error.into());
         }
     };
 
@@ -467,9 +422,7 @@ async fn install_if_missing(
 
         // An ABI is never inferred from the filename or SDK version, so an
         // entry written without one must be re-resolved without --locked.
-        let (Some(abi_family), Some(abi_version)) =
-            (&locked_entry.abi_family, &locked_entry.abi_version)
-        else {
+        let Some(abi_version) = &locked_entry.abi_version else {
             anyhow::bail!(
                 "plugins.lock entry for '{}' declares no plugin ABI; run without --locked to re-resolve it",
                 dep.reference
@@ -479,7 +432,6 @@ async fn install_if_missing(
             reference: locked_entry.reference.clone(),
             version: locked_entry.version.clone(),
             sdk_version: locked_entry.sdk_version.clone(),
-            abi_family: abi_family.clone(),
             abi_version: abi_version.clone(),
             core_version: locked_entry.core_version.clone(),
             lib_version: locked_entry.lib_version.clone(),
@@ -639,9 +591,7 @@ async fn auto_install_from_local_dir(
                     );
                 }
 
-                let (Some(abi_family), Some(abi_version)) =
-                    (info.abi_family.clone(), info.abi_version.clone())
-                else {
+                let Some(abi_version) = info.abi_version.clone() else {
                     anyhow::bail!(
                         "local plugin '{}' declares no plugin ABI",
                         plugin_dep.reference
@@ -652,7 +602,6 @@ async fn auto_install_from_local_dir(
                     version: info.version.clone(),
                     digest: String::new(),
                     sdk_version: info.sdk_version.clone(),
-                    abi_family: info.abi_family.clone(),
                     abi_version: info.abi_version.clone(),
                     core_version: String::new(),
                     lib_version: String::new(),
@@ -676,7 +625,6 @@ async fn auto_install_from_local_dir(
                     reference: format!("file://{}", info.file_path.display()),
                     version: info.version,
                     sdk_version: info.sdk_version,
-                    abi_family,
                     abi_version,
                     core_version: String::new(),
                     lib_version: String::new(),
@@ -725,8 +673,7 @@ mod tests {
             reference: "ghcr.io/drasi-project/source/http@sha256:abc".to_string(),
             version: "0.2.8".to_string(),
             sdk_version: "0.10.0".to_string(),
-            abi_family: "ordinary".to_string(),
-            abi_version: "0.10.0".to_string(),
+            abi_version: drasi_host_sdk::plugins::ABI_VERSION.to_string(),
             core_version: "0.5.8".to_string(),
             lib_version: "0.8.9".to_string(),
             platform: "darwin/arm64".to_string(),
@@ -742,7 +689,6 @@ mod tests {
             version: resolved.version,
             digest: resolved.digest,
             sdk_version: resolved.sdk_version,
-            abi_family: Some(resolved.abi_family),
             abi_version: Some(resolved.abi_version),
             core_version: resolved.core_version,
             lib_version: resolved.lib_version,
@@ -759,9 +705,8 @@ mod tests {
         PluginMetadataSummary {
             plugin_id: "source/http".to_string(),
             version: "0.2.13".to_string(),
-            sdk_version: drasi_plugin_sdk::ffi::metadata::FFI_SDK_VERSION.to_string(),
-            abi_family: None,
-            abi_version: None,
+            sdk_version: "0.11.3".to_string(),
+            abi_version: drasi_host_sdk::plugins::ABI_VERSION.to_string(),
             core_version: "0.5.10".to_string(),
             target_triple: env!("TARGET_TRIPLE").to_string(),
             git_commit: String::new(),
@@ -776,7 +721,7 @@ mod tests {
         validate_plugin_metadata(&valid, Some("0.2.13")).unwrap();
 
         let mut wrong_abi = valid.clone();
-        wrong_abi.sdk_version = "999.0.0".to_string();
+        wrong_abi.abi_version = "999.0.0".to_string();
         assert!(validate_plugin_metadata(&wrong_abi, None)
             .unwrap_err()
             .to_string()
@@ -796,47 +741,6 @@ mod tests {
     }
 
     #[test]
-    fn validates_computation_family_abi_independently_of_legacy_sdk() {
-        let host_abi = drasi_host_sdk::computation::ABI_VERSION;
-        let valid = PluginMetadataSummary {
-            sdk_version: host_abi.to_string(),
-            abi_family: Some("computation".to_string()),
-            abi_version: Some(host_abi.to_string()),
-            ..plugin_metadata()
-        };
-        validate_plugin_metadata(&valid, Some("0.2.13")).unwrap();
-
-        for abi_version in [None, Some("99.0.0".to_string())] {
-            let wrong_abi = PluginMetadataSummary {
-                abi_version,
-                ..valid.clone()
-            };
-            assert!(validate_plugin_metadata(&wrong_abi, None)
-                .unwrap_err()
-                .to_string()
-                .contains("plugin ABI mismatch: plugin=computation/"));
-        }
-
-        let unknown_family = PluginMetadataSummary {
-            abi_family: Some("future".to_string()),
-            ..valid.clone()
-        };
-        assert!(validate_plugin_metadata(&unknown_family, None)
-            .unwrap_err()
-            .to_string()
-            .contains("unsupported ABI family 'future'"));
-
-        let wrong_target = PluginMetadataSummary {
-            target_triple: "incompatible-target".to_string(),
-            ..valid
-        };
-        assert!(validate_plugin_metadata(&wrong_target, None)
-            .unwrap_err()
-            .to_string()
-            .contains("plugin target mismatch"));
-    }
-
-    #[test]
     fn missing_or_mismatched_lock_entry_cannot_reuse_cache() {
         let path = Path::new("fixture-plugin");
         assert!(validate_cached_plugin(path, &resolved_plugin(), None)
@@ -851,13 +755,6 @@ mod tests {
                 .to_string()
                 .contains("does not match the resolved plugin")
         );
-    }
-
-    #[test]
-    fn parses_major_minor_version() {
-        assert_eq!(major_minor("0.13.0"), Some((0, 13)));
-        assert_eq!(major_minor("1.2"), Some((1, 2)));
-        assert_eq!(major_minor("invalid"), None);
     }
 
     #[test]

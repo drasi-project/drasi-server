@@ -8,7 +8,7 @@ use std::{fmt, sync::Arc, time::Duration};
 use anyhow::{ensure, Context, Result};
 use drasi_lib::{
     observability::{
-        ComponentLogRuntime, MetricRegistrationContext, NativeSpanCollector, TelemetryOptions,
+        ComponentLogRuntime, MetricRegistrationContext, PluginSpanCollector, TelemetryOptions,
         TelemetrySettings, TraceContextAdapter,
     },
     DrasiLib, DrasiLibBuilder,
@@ -64,7 +64,7 @@ pub struct TelemetryBindings {
     logging: ComponentLogRuntime,
     metrics: Option<MetricRegistrationContext>,
     context_adapter: Option<Arc<dyn TraceContextAdapter>>,
-    native_spans: Option<NativeSpanCollector>,
+    native_spans: Option<PluginSpanCollector>,
     shutdown_timeout_seconds: u64,
 }
 
@@ -105,7 +105,7 @@ impl TelemetryBindings {
     }
 
     /// Borrow native span collection without taking responsibility for shutdown.
-    pub fn with_native_span_collector(mut self, collector: NativeSpanCollector) -> Self {
+    pub fn with_plugin_span_collector(mut self, collector: PluginSpanCollector) -> Self {
         self.native_spans = Some(collector);
         self
     }
@@ -125,20 +125,6 @@ impl TelemetryBindings {
 
     pub(crate) fn logging(&self) -> ComponentLogRuntime {
         self.logging.clone()
-    }
-
-    pub(crate) fn plugin_callback_context(&self) -> Result<Arc<drasi_host_sdk::CallbackContext>> {
-        Ok(Arc::new(drasi_host_sdk::CallbackContext {
-            instance_id: String::new(),
-            runtime_handle: tokio::runtime::Handle::try_current()?,
-            log_registry: self.logging.registry(),
-            source_event_history: Arc::new(tokio::sync::RwLock::new(
-                drasi_lib::observability::ComponentEventHistory::new(),
-            )),
-            reaction_event_history: Arc::new(tokio::sync::RwLock::new(
-                drasi_lib::observability::ComponentEventHistory::new(),
-            )),
-        }))
     }
 
     pub(crate) fn with_configured_policy(
@@ -192,7 +178,7 @@ impl TelemetryBindings {
             options = options.with_context_adapter(adapter.clone());
         }
         if let Some(collector) = &self.native_spans {
-            options = options.with_native_span_collector(collector.clone());
+            options = options.with_plugin_span_collector(collector.clone());
         }
         Ok(builder
             .with_telemetry(options)
@@ -219,9 +205,9 @@ impl TelemetryBindings {
                 && actual.sampling() == expected.sampling()
                 && actual.metric_exclusions() == expected.metric_exclusions()
                 && actual.distributed_tracing_required() == expected.distributed_tracing_required()
-                && actual.native_metrics_required() == expected.native_metrics_required()
-                && actual.native_query_observations_required()
-                    == expected.native_query_observations_required()
+                && actual.plugin_metrics_required() == expected.plugin_metrics_required()
+                && actual.plugin_query_observations_required()
+                    == expected.plugin_query_observations_required()
                 && actual.handled_branch_limits() == expected.handled_branch_limits(),
             "Prebuilt Core telemetry policy does not match the bindings"
         );
@@ -230,7 +216,7 @@ impl TelemetryBindings {
                 .scope()
                 .context("Prebuilt Core is missing its telemetry instance scope")?;
             ensure!(
-                scope.instance_id() == core.get_config().id && scope.component_id().is_none(),
+                scope.instance_id() == core.config().id && scope.component_id().is_none(),
                 "Prebuilt Core telemetry scope does not match its actual instance"
             );
         } else {

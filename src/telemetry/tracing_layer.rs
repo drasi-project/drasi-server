@@ -78,7 +78,7 @@ mod tests {
     use super::*;
     use drasi_lib::observability::{
         ExecutionContext, OpenTelemetryContextAdapter, RootSampling, TelemetryProfile,
-        TelemetrySampler, TelemetrySettings, TraceContextAdapter, TraceContextV1,
+        TelemetrySampler, TelemetrySettings, TraceContext, TraceContextAdapter,
     };
     use opentelemetry::trace::TracerProvider;
     use opentelemetry_sdk::trace::{InMemorySpanExporter, Sampler, SdkTracerProvider};
@@ -109,7 +109,7 @@ mod tests {
                 .resolve()?,
         )?;
         for sampled in [true, false] {
-            let parent = ExecutionContext::new(TraceContextV1::new(
+            let parent = ExecutionContext::new(TraceContext::new(
                 [1; 16],
                 [2; 8],
                 u8::from(sampled),

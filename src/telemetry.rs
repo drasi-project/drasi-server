@@ -2,8 +2,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 use anyhow::{Context, Result};
-use drasi_lib::context::workers::spawn_owned_blocking_worker;
 use drasi_lib::observability::{MetricRegistrationContext, RegistrationLimits};
+use drasi_lib::workers::spawn_owned_blocking_worker;
 use opentelemetry_otlp::{MetricExporter, Protocol, WithExportConfig, WithHttpConfig};
 use opentelemetry_sdk::{
     error::{OTelSdkError, OTelSdkResult},

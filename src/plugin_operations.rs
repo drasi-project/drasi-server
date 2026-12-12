@@ -192,7 +192,7 @@ impl PluginOperations {
     /// Compute SHA-256 hash of a plugin file.
     pub fn compute_file_hash(&self, filename: &str) -> Result<String> {
         let path = self.plugins_dir.join(filename);
-        compute_file_hash(&path)
+        Ok(compute_file_hash(&path)?)
     }
 
     // ── Registry auth and verification ──
@@ -223,12 +223,7 @@ impl PluginOperations {
     ///
     /// This replaces the duplicated `build_host_version_info` / `cli_host_version_info`.
     pub fn host_version_info() -> HostVersionInfo {
-        HostVersionInfo {
-            sdk_version: env!("DRASI_PLUGIN_SDK_VERSION").to_string(),
-            core_version: env!("DRASI_CORE_VERSION").to_string(),
-            lib_version: env!("DRASI_LIB_VERSION").to_string(),
-            target_triple: env!("TARGET_TRIPLE").to_string(),
-        }
+        HostVersionInfo::new(env!("TARGET_TRIPLE"))
     }
 
     /// Build verification config from server configuration.
@@ -281,26 +276,26 @@ impl PluginOperations {
     /// Replaces the duplicated `cli_registry_client` helper.
     pub fn build_registry_client(
         config: RegistryConfig,
-    ) -> drasi_host_sdk::registry::OciRegistryClient {
+    ) -> Result<drasi_host_sdk::registry::OciRegistryClient> {
         let verification = VerificationConfig {
             enabled: true,
             ..Default::default()
         };
-        drasi_host_sdk::registry::OciRegistryClient::with_verifier(
+        Ok(drasi_host_sdk::registry::OciRegistryClient::with_verifier(
             config,
             drasi_host_sdk::registry::CosignVerifier::new(verification),
-        )
+        )?)
     }
 
     /// Build an OCI registry client with explicit verification config.
     pub fn build_registry_client_with_verification(
         config: RegistryConfig,
         verification: VerificationConfig,
-    ) -> drasi_host_sdk::registry::OciRegistryClient {
-        drasi_host_sdk::registry::OciRegistryClient::with_verifier(
+    ) -> Result<drasi_host_sdk::registry::OciRegistryClient> {
+        Ok(drasi_host_sdk::registry::OciRegistryClient::with_verifier(
             config,
             drasi_host_sdk::registry::CosignVerifier::new(verification),
-        )
+        )?)
     }
 
     /// Load trusted signing identities from config, with a default fallback
@@ -415,7 +410,7 @@ impl PluginOperations {
                     default_registry: registry_value.clone(),
                     auth: Self::registry_auth(),
                 };
-                let client = Self::build_registry_client(config);
+                let client = Self::build_registry_client(config)?;
                 let results = client.search_plugins(query).await?;
                 Ok(results
                     .into_iter()
@@ -460,7 +455,6 @@ impl PluginOperations {
                 version: resolved.version,
                 digest: String::new(),
                 sdk_version: resolved.sdk_version,
-                abi_family: resolved.abi_family,
                 abi_version: resolved.abi_version,
                 core_version: String::new(),
                 lib_version: String::new(),
@@ -498,7 +492,7 @@ impl PluginOperations {
             enabled: true,
             ..Default::default()
         };
-        let client = OciRegistryClient::with_verifier(config, CosignVerifier::new(verification));
+        let client = OciRegistryClient::with_verifier(config, CosignVerifier::new(verification))?;
 
         let host_info = Self::host_version_info();
         let resolver = PluginResolver::new(&client, &host_info);
@@ -541,7 +535,6 @@ impl PluginOperations {
                 version: resolved.version,
                 digest: resolved.digest,
                 sdk_version: resolved.sdk_version,
-                abi_family: Some(resolved.abi_family),
                 abi_version: Some(resolved.abi_version),
                 core_version: resolved.core_version,
                 lib_version: resolved.lib_version,
@@ -643,7 +636,6 @@ mod tests {
     #[test]
     fn test_host_version_info() {
         let info = PluginOperations::host_version_info();
-        assert!(!info.sdk_version.is_empty());
         assert!(!info.target_triple.is_empty());
     }
 

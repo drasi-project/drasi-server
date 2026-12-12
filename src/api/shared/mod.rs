@@ -19,12 +19,8 @@
 
 pub mod error;
 pub mod extractor;
-pub mod handlers;
-pub mod managed_components;
 pub mod responses;
-pub mod solutions;
 
 pub use error::*;
 pub use extractor::*;
-pub use handlers::*;
 pub use responses::*;

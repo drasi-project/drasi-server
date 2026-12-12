@@ -313,7 +313,7 @@ impl Drop for StandaloneTelemetry {
 mod tests {
     use super::*;
     use crate::server::{lifecycle::test_support::owner_liveness, CleanupPhase};
-    use drasi_lib::observability::{ComponentLogKey, ComponentLogType, LogLevel, LogMessage};
+    use drasi_lib::observability::{ComponentLogKey, LogLevel, LogMessage};
     use std::{
         process::Command,
         sync::{mpsc, Arc, Condvar, Mutex},
@@ -508,7 +508,7 @@ mod tests {
             "capture admitted after its last public waiter disappeared",
             "initializer",
             component(),
-            ComponentLogType::Source,
+            drasi_lib::ComponentSemanticKind::Source,
         )));
         before_return.release();
         timeout(WAIT, async {
@@ -518,7 +518,11 @@ mod tests {
         })
         .await?;
         assert!(logging.is_closed(), "cleanup released its unjoined capture");
-        let key = ComponentLogKey::new("initializer", ComponentLogType::Source, component());
+        let key = ComponentLogKey::new(
+            "initializer",
+            drasi_lib::ComponentSemanticKind::Source,
+            component(),
+        );
         assert!(logging
             .registry()
             .get_history_by_key(&key)

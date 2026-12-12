@@ -89,6 +89,9 @@ pub mod error_codes {
     pub const PLUGIN_NO_DIRECTORY: &str = "PLUGIN_NO_DIRECTORY";
     pub const PLUGIN_KIND_NOT_FOUND: &str = "PLUGIN_KIND_NOT_FOUND";
     pub const PLUGIN_INVALID_CATEGORY: &str = "PLUGIN_INVALID_CATEGORY";
+
+    pub const COMPONENT_NOT_FOUND: &str = "COMPONENT_NOT_FOUND";
+    pub const UPSTREAM_UNAVAILABLE: &str = "UPSTREAM_UNAVAILABLE";
 }
 
 /// API error response structure
@@ -100,7 +103,22 @@ pub struct ErrorResponse {
     pub message: String,
     /// Additional error details
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub details: Option<ErrorDetail>,
+    pub details: Option<Box<ErrorDetail>>,
+    /// The problems of a refused definition or component, each at its place
+    /// in the definition (for example `sources.orders.config.port`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub issues: Vec<IssueDto>,
+}
+
+/// One problem of a refused definition or component.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct IssueDto {
+    /// Where the problem is: a path of keys and list indices in the
+    /// definition, such as `transformers.late-orders.config.query`. Empty for
+    /// the document itself.
+    pub location: String,
+    /// What is wrong.
+    pub message: String,
 }
 
 /// Additional error details
@@ -124,12 +142,31 @@ impl ErrorResponse {
             code: code.into(),
             message: message.into(),
             details: None,
+            issues: Vec::new(),
         }
+    }
+
+    /// An invalid-request error carrying each problem of `error` at its
+    /// location.
+    pub fn from_definition_error(
+        message: impl Into<String>,
+        error: &drasi_lib::definition::DefinitionError,
+    ) -> Self {
+        let mut response = Self::new(error_codes::INVALID_REQUEST, message);
+        response.issues = error
+            .issues
+            .iter()
+            .map(|issue| IssueDto {
+                location: issue.location.clone(),
+                message: issue.message.clone(),
+            })
+            .collect();
+        response
     }
 
     /// Add details to the error response
     pub fn with_details(mut self, details: ErrorDetail) -> Self {
-        self.details = Some(details);
+        self.details = Some(Box::new(details));
         self
     }
 
@@ -157,6 +194,9 @@ impl ErrorResponse {
         });
         if let Some(details) = &self.details {
             body["details"] = serde_json::to_value(details).unwrap_or_default();
+        }
+        if !self.issues.is_empty() {
+            body["issues"] = serde_json::to_value(&self.issues).unwrap_or_default();
         }
         (status, axum::Json(body))
     }
@@ -230,6 +270,7 @@ impl From<anyhow::Error> for ErrorResponse {
 fn status_from_code(code: &str) -> StatusCode {
     match code {
         error_codes::SOURCE_NOT_FOUND
+        | error_codes::COMPONENT_NOT_FOUND
         | error_codes::QUERY_NOT_FOUND
         | error_codes::REACTION_NOT_FOUND
         | error_codes::INSTANCE_NOT_FOUND
@@ -259,9 +300,9 @@ fn status_from_code(code: &str) -> StatusCode {
 
         // Plugin install/search talk to an external OCI registry; surface
         // upstream failures as 502 Bad Gateway rather than 500.
-        error_codes::PLUGIN_INSTALL_FAILED | error_codes::PLUGIN_SEARCH_FAILED => {
-            StatusCode::BAD_GATEWAY
-        }
+        error_codes::PLUGIN_INSTALL_FAILED
+        | error_codes::PLUGIN_SEARCH_FAILED
+        | error_codes::UPSTREAM_UNAVAILABLE => StatusCode::BAD_GATEWAY,
 
         // PLUGIN_LOAD_FAILED keeps the default 500 — it usually indicates a
         // server-side failure loading a local cdylib (ABI mismatch, dlopen
@@ -276,13 +317,38 @@ impl From<DrasiError> for ErrorResponse {
         use DrasiError::*;
 
         if matches!(
-            err.downcast_ref::<drasi_lib::computation::v1::GraphError>(),
+            err.downcast_ref::<drasi_lib::graph::GraphError>(),
             Some(
-                drasi_lib::computation::v1::GraphError::DuplicateComponentId { .. }
-                    | drasi_lib::computation::v1::GraphError::DuplicateComponentName { .. }
+                drasi_lib::graph::GraphError::DuplicateComponentId { .. }
+                    | drasi_lib::graph::GraphError::DuplicateComponentName { .. }
             )
         ) {
             return ErrorResponse::new(error_codes::DUPLICATE_RESOURCE, "Resource already exists");
+        }
+        if let Some(error) = err.downcast_ref::<drasi_lib::definition::DefinitionError>() {
+            return ErrorResponse::from_definition_error(
+                crate::config::validation::describe(error),
+                error,
+            );
+        }
+        if let Some(error) = err.downcast_ref::<drasi_lib::management::RecoveryTransitionRequired>()
+        {
+            return ErrorResponse::new(
+                error_codes::CONFIGURATION_TRANSITION_REQUIRED,
+                error.to_string(),
+            );
+        }
+        if let Some(error) = err.downcast_ref::<drasi_lib::management::ManagementError>() {
+            use drasi_lib::management::ManagementError as M;
+            let code = match error {
+                M::RevisionConflict { .. } | M::RequestConflict | M::RequestExpired => {
+                    error_codes::CONFIGURATION_CONFLICT
+                }
+                M::ConfigurationUnconfirmed => error_codes::CONFIGURATION_UNCONFIRMED,
+                M::ChangesNotRetained { .. } => error_codes::INVALID_REQUEST,
+                _ => error_codes::INTERNAL_ERROR,
+            };
+            return ErrorResponse::new(code, error.to_string());
         }
         match err.classification() {
             ComponentNotFound {
@@ -363,7 +429,7 @@ mod tests {
 
     #[test]
     fn typed_graph_conflicts_survive_public_operation_context() {
-        use drasi_lib::computation::v1::{
+        use drasi_lib::graph::{
             ComponentConflict, ComponentId, ComponentName, ComponentSemanticKind, GraphError,
         };
         let existing = ComponentConflict {

@@ -3,11 +3,11 @@
 
 use anyhow::{Context, Result};
 use drasi_lib::{
-    context::workers::try_spawn_owned_worker,
     observability::{
-        NativeSpanCollector, NativeTelemetryError, OpenTelemetryContextAdapter,
-        OpenTelemetrySpanProcessor, RootSampling, TraceContextAdapter,
+        OpenTelemetryContextAdapter, OpenTelemetrySpanProcessor, PluginSpanCollector,
+        PluginTelemetryError, RootSampling, TraceContextAdapter,
     },
+    workers::try_spawn_owned_worker,
 };
 use opentelemetry::{trace::TracerProvider, Array, KeyValue, Value};
 use opentelemetry_otlp::{Protocol, WithExportConfig, WithHttpConfig};
@@ -51,7 +51,7 @@ const LOSS_WARNING_INTERVAL: Duration = Duration::from_secs(30);
 pub(crate) struct TraceCollection {
     pub tracer: SdkTracer,
     pub context_adapter: Arc<dyn TraceContextAdapter>,
-    pub native_spans: NativeSpanCollector,
+    pub native_spans: PluginSpanCollector,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -335,7 +335,7 @@ fn sdk_error(_: anyhow::Error) -> OTelSdkError {
 type Terminal = std::result::Result<(), Arc<anyhow::Error>>;
 struct TraceHandles {
     provider: SdkTracerProvider,
-    native_spans: NativeSpanCollector,
+    native_spans: PluginSpanCollector,
 }
 
 pub(crate) struct TraceRuntime {
@@ -438,7 +438,7 @@ impl TraceRuntime {
                     })
                     .build();
                 let native_spans =
-                    NativeSpanCollector::new(Arc::new(processor), Default::default())?;
+                    PluginSpanCollector::new(Arc::new(processor), Default::default())?;
                 let collection = TraceCollection {
                     tracer: provider.tracer("drasi.core"),
                     context_adapter: Arc::new(OpenTelemetryContextAdapter),
@@ -539,7 +539,7 @@ impl TraceRuntime {
             loop {
                 match collector.shutdown(allowance).await {
                     Ok(()) => break,
-                    Err(error @ NativeTelemetryError::TimedOut(_)) => {
+                    Err(error @ PluginTelemetryError::TimedOut(_)) => {
                         if !expired {
                             failures.push(error.into());
                             expired = true;
@@ -1217,7 +1217,7 @@ mod tests {
 
     #[tokio::test]
     async fn trace_native_records_use_the_prepared_context_and_processor() -> anyhow::Result<()> {
-        use drasi_lib::{computation::v1::*, observability::*};
+        use drasi_lib::{graph::*, observability::*};
         use tracing_subscriber::prelude::*;
         let receiver = MockServer::start().await;
         Mock::given(method("POST"))
@@ -1236,13 +1236,13 @@ mod tests {
         )?;
         let parent = collection.context_adapter.span_context(&host);
         let parent = parent.trace().unwrap();
-        let graph = ComputationGraph::builder("trace-test")
+        let graph = drasi_lib::graph::Graph::builder("trace-test")
             .with_telemetry(
                 TelemetryOptions::new(
                     TelemetrySettings::new(TelemetryProfile::Basic).with_metrics(false),
                 )
                 .with_instance_id("native")
-                .with_native_span_collector(collection.native_spans.clone()),
+                .with_plugin_span_collector(collection.native_spans.clone()),
             )
             .build()?;
         let scope = TelemetryScope::graph("native", "trace-test")?.component(
@@ -1254,7 +1254,7 @@ mod tests {
         let native = CompletedSpan {
             name: "plugin.operation".into(),
             target: "test".into(),
-            context: TraceContextV1::new(parent.trace_id(), [9; 8], 1, None)?,
+            context: TraceContext::new(parent.trace_id(), [9; 8], 1, None)?,
             parent_span_id: Some(parent.span_id()),
             links: Vec::new(),
             start_time_unix_ns: 1,
@@ -1297,7 +1297,7 @@ mod tests {
     #[tokio::test]
     async fn trace_fractional_roots_and_parent_decisions_share_the_prepared_sampler() -> Result<()>
     {
-        use drasi_lib::{computation::v1::*, observability::*};
+        use drasi_lib::{graph::*, observability::*};
         use opentelemetry::trace::{
             SpanContext, SpanId, TraceContextExt, TraceFlags, TraceId, TraceState,
         };
@@ -1307,7 +1307,7 @@ mod tests {
             .mount(&receiver)
             .await;
         let (runtime, collection) = prepared_ratio(&receiver, 0.5).await?;
-        let graph = ComputationGraph::builder("fractional")
+        let graph = drasi_lib::graph::Graph::builder("fractional")
             .with_telemetry(
                 TelemetryOptions::new(
                     TelemetrySettings::new(TelemetryProfile::Basic)
@@ -1315,7 +1315,7 @@ mod tests {
                         .with_sampling(RootSampling::Ratio(SamplingRatio::new(0.5)?)),
                 )
                 .with_instance_id("fractional")
-                .with_native_span_collector(collection.native_spans.clone()),
+                .with_plugin_span_collector(collection.native_spans.clone()),
             )
             .build()?;
         let binding = graph.telemetry().plugin_binding(
@@ -1376,7 +1376,7 @@ mod tests {
     #[tokio::test]
     async fn trace_mixed_batches_preserve_128_links_and_truncation() -> Result<()> {
         use drasi_lib::observability::{
-            BatchTraceParent, ExecutionContext, RootSampling, TraceContextV1, TraceLinkLimits,
+            BatchTraceParent, ExecutionContext, RootSampling, TraceContext, TraceLinkLimits,
         };
         use tracing_subscriber::prelude::*;
         let receiver = MockServer::start().await;
@@ -1386,9 +1386,7 @@ mod tests {
             .await;
         let (runtime, collection) = prepared(&receiver).await?;
         let contexts: Vec<_> = (1..=129u8)
-            .map(|id| {
-                ExecutionContext::new(TraceContextV1::new([id; 16], [id; 8], 1, None).unwrap())
-            })
+            .map(|id| ExecutionContext::new(TraceContext::new([id; 16], [id; 8], 1, None).unwrap()))
             .collect();
         assert_eq!(
             BatchTraceParent::select(contexts.iter(), Default::default())

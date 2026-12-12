@@ -10,42 +10,41 @@ autoInstallPlugins: false
 # Launch through demo.sh live-postgres against an existing, isolated database.
 # The launcher never starts, creates or deletes a database, slot or publication.
 # Credentials are environment references only; never write resolved values here.
+
+# Each instance is described by its graph definition.
 instances:
-  - id: "${DRASI_DEMO_INSTANCE}"
-    persistIndex: false
-    sources:
-      - kind: postgres
-        name: observations
-        autoStart: true
-        host: "${DRASI_DEMO_PG_HOST}"
-        port: "${DRASI_DEMO_PG_PORT:-5432}"
-        database: "${DRASI_DEMO_PG_DATABASE}"
-        user: "${DRASI_DEMO_PG_USER}"
-        password: "${DRASI_DEMO_PG_PASSWORD}"
-        sslMode: prefer
-        tables:
-          - observation
-        slotName: "${DRASI_DEMO_PG_SLOT:-drasi_observability_slot}"
-        publicationName: "${DRASI_DEMO_PG_PUBLICATION:-drasi_observability_pub}"
-        tableKeys:
-          - table: observation
-            keyColumns:
-              - id
-    queries:
-      # Bootstrap is disabled, so no bootstrap plugin is bundled or required.
-      - name: observed-values
-        autoStart: true
-        query: "MATCH (n:observation) RETURN n.id AS id, n.value AS value"
-        queryLanguage: Cypher
-        enableBootstrap: false
-        inputs:
-          - observations
-    reactions:
-      - kind: log
-        name: observed-log
-        autoStart: true
-        queries:
-          - observed-values
+  - definition:
+      version: 1
+      instance:
+        id: drasi-demo
+        telemetry:
+          profile: ${env:DRASI_DEMO_PROFILE:-persistence}
+      sources:
+        observations:
+          kind: drasi.postgres/changes
+          config:
+            host: ${env:DRASI_DEMO_PG_HOST}
+            port: ${env:DRASI_DEMO_PG_PORT:-5432}
+            database: ${env:DRASI_DEMO_PG_DATABASE}
+            user: ${env:DRASI_DEMO_PG_USER}
+            password: ${env:DRASI_DEMO_PG_PASSWORD}
+            sslMode: prefer
+            tables: [observation]
+            publication: ${env:DRASI_DEMO_PG_PUBLICATION:-drasi_observability_pub}
+            tableKeys:
+            - table: observation
+              keyColumns: [id]
+      transformers:
+        observed-values:
+          kind: drasi.query/indexed
+          inputs: [observations]
+          bootstrap: none
+          config:
+            query: MATCH (n:observation) RETURN n.id AS id, n.value AS value
+      reactions:
+        observed-log:
+          kind: drasi.standard/log
+          inputs: [observed-values]
 
 telemetry:
   profile: "${DRASI_DEMO_PROFILE:-persistence}"

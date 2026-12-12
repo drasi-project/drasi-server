@@ -31,7 +31,6 @@ use drasi_host_sdk::lifecycle::PluginLifecycleManager;
 use drasi_host_sdk::plugin_registry::PluginRegistry;
 use drasi_host_sdk::plugin_types::{PluginEvent, PluginKindEntry, PluginStatus};
 use drasi_host_sdk::registry::VerificationConfig;
-use drasi_host_sdk::CallbackContext;
 
 use crate::dynamic_loading::StartupPluginRecord;
 use crate::plugin_operations::PluginOperations;
@@ -162,13 +161,7 @@ impl PluginOrchestrator {
             bound.same_instances(&instances),
             "plugin orchestrator is already bound to another instance registry"
         );
-        let plugins = self
-            .registry()
-            .read()
-            .await
-            .computation_plugins()
-            .cloned()
-            .collect();
+        let plugins = self.registry().read().await.plugins().cloned().collect();
         Self::register_factories(bound, plugins).await
     }
 
@@ -180,10 +173,9 @@ impl PluginOrchestrator {
             .registry()
             .read()
             .await
-            .computation_plugins()
+            .plugins()
             .filter(|plugin| {
-                drasi_host_sdk::plugin_registry::computation_plugin_id(plugin.metadata())
-                    == plugin_id
+                drasi_host_sdk::plugin_registry::plugin_id(plugin.metadata()) == plugin_id
             })
             .cloned()
             .collect();
@@ -192,7 +184,7 @@ impl PluginOrchestrator {
 
     async fn register_factories(
         instances: &crate::instance_registry::InstanceRegistry,
-        plugins: Vec<Arc<drasi_host_sdk::computation::NativePlugin>>,
+        plugins: Vec<Arc<drasi_host_sdk::plugins::PluginLibrary>>,
     ) -> anyhow::Result<()> {
         let mut failures = Vec::new();
         for (id, core) in instances.list().await {
@@ -239,30 +231,6 @@ impl PluginOrchestrator {
         }
     }
 
-    fn callback_context(
-        &self,
-        supplied: Option<Arc<CallbackContext>>,
-    ) -> Option<Arc<CallbackContext>> {
-        let Some(log_registry) = self
-            .instances
-            .get()
-            .and_then(|registry| registry.plugin_log_registry())
-        else {
-            return supplied;
-        };
-        Some(Arc::new(CallbackContext {
-            instance_id: String::new(),
-            runtime_handle: tokio::runtime::Handle::current(),
-            log_registry,
-            source_event_history: Arc::new(RwLock::new(
-                drasi_lib::observability::ComponentEventHistory::new(),
-            )),
-            reaction_event_history: Arc::new(RwLock::new(
-                drasi_lib::observability::ComponentEventHistory::new(),
-            )),
-        }))
-    }
-
     /// Get the current verification config.
     pub fn verification_config(&self) -> &VerificationConfig {
         &self.verification_config
@@ -279,7 +247,6 @@ impl PluginOrchestrator {
         &self,
         reference: &str,
         registry_override: Option<&str>,
-        callback_context: Option<Arc<CallbackContext>>,
     ) -> anyhow::Result<PluginInfo> {
         if let Some(cleanup) = self.unowned_request() {
             let this = self.clone();
@@ -287,13 +254,13 @@ impl PluginOrchestrator {
             let registry = registry_override.map(str::to_owned);
             return cleanup
                 .start_management(move || async move {
-                    this.install_and_load_inner(&reference, registry.as_deref(), callback_context)
+                    this.install_and_load_inner(&reference, registry.as_deref())
                         .await
                 })?
                 .finish()
                 .await?;
         }
-        self.install_and_load_inner(reference, registry_override, callback_context)
+        self.install_and_load_inner(reference, registry_override)
             .await
     }
 
@@ -301,7 +268,6 @@ impl PluginOrchestrator {
         &self,
         reference: &str,
         registry_override: Option<&str>,
-        callback_context: Option<Arc<CallbackContext>>,
     ) -> anyhow::Result<PluginInfo> {
         let ops = self
             .plugin_ops
@@ -327,7 +293,7 @@ impl PluginOrchestrator {
 
         self.verify_if_enabled(&path).await?;
 
-        self.load_plugin_inner(&path, callback_context).await
+        self.load_plugin_inner(&path).await
     }
 
     /// Load a plugin from disk with directory locking and optional verification.
@@ -335,32 +301,22 @@ impl PluginOrchestrator {
     /// Use this instead of [`load_plugin`] when the call originates from an
     /// external trigger (API request, hot-reload watcher) that could race with
     /// other directory operations.
-    pub async fn load_plugin_locked(
-        &self,
-        path: &Path,
-        callback_context: Option<Arc<CallbackContext>>,
-    ) -> anyhow::Result<PluginInfo> {
+    pub async fn load_plugin_locked(&self, path: &Path) -> anyhow::Result<PluginInfo> {
         if let Some(cleanup) = self.unowned_request() {
             let this = self.clone();
             let path = path.to_owned();
             return cleanup
-                .start_management(move || async move {
-                    this.load_plugin_verified(&path, callback_context).await
-                })?
+                .start_management(move || async move { this.load_plugin_verified(&path).await })?
                 .finish()
                 .await?;
         }
-        self.load_plugin_verified(path, callback_context).await
+        self.load_plugin_verified(path).await
     }
 
-    async fn load_plugin_verified(
-        &self,
-        path: &Path,
-        callback_context: Option<Arc<CallbackContext>>,
-    ) -> anyhow::Result<PluginInfo> {
+    async fn load_plugin_verified(&self, path: &Path) -> anyhow::Result<PluginInfo> {
         let _guard = self.dir_mutex.lock().await;
         self.verify_if_enabled(path).await?;
-        self.load_plugin_inner(path, callback_context).await
+        self.load_plugin_inner(path).await
     }
 
     /// Verify a plugin if verification is enabled in the server configuration.
@@ -435,20 +391,12 @@ impl PluginOrchestrator {
     ///
     /// Creates a `PluginInfo` record tracking the operational state.
     /// Uses the same locking and verification policy as API and watcher loads.
-    pub async fn load_plugin(
-        &self,
-        path: &std::path::Path,
-        callback_context: Option<Arc<CallbackContext>>,
-    ) -> anyhow::Result<PluginInfo> {
-        self.load_plugin_locked(path, callback_context).await
+    pub async fn load_plugin(&self, path: &std::path::Path) -> anyhow::Result<PluginInfo> {
+        self.load_plugin_locked(path).await
     }
 
     /// Internal: load + register without locking or verification.
-    async fn load_plugin_inner(
-        &self,
-        path: &std::path::Path,
-        callback_context: Option<Arc<CallbackContext>>,
-    ) -> anyhow::Result<PluginInfo> {
+    async fn load_plugin_inner(&self, path: &std::path::Path) -> anyhow::Result<PluginInfo> {
         let canonical_path = path.canonicalize().context("Cannot resolve plugin file")?;
         for info in self.plugin_infos.read().await.values() {
             if info.file_path == canonical_path
@@ -480,10 +428,7 @@ impl PluginOrchestrator {
             }
         }
 
-        let (plugin_id, kinds) = self
-            .lifecycle
-            .load_plugin(path, self.callback_context(callback_context))
-            .await?;
+        let (plugin_id, kinds) = self.lifecycle.load_plugin(path).await?;
 
         let info = PluginInfo {
             id: plugin_id.clone(),
@@ -655,10 +600,13 @@ mod tests {
                 plugin_id: "source/mock".to_string(),
                 file_path: PathBuf::from("libdrasi_source_mock.so"),
                 kinds: vec![PluginKindEntry {
-                    category: PluginCategory::Source,
+                    category: PluginCategory::Component,
                     kind: "mock".to_string(),
                     config_version: "1.0.0".to_string(),
                     config_schema_name: "MockSourceConfig".to_string(),
+                    display_name: None,
+                    description: None,
+                    icon: None,
                 }],
                 plugin_version: "0.5.0".to_string(),
                 sdk_version: "0.1.0".to_string(),
@@ -667,10 +615,13 @@ mod tests {
                 plugin_id: "reaction/log".to_string(),
                 file_path: PathBuf::from("libdrasi_reaction_log.so"),
                 kinds: vec![PluginKindEntry {
-                    category: PluginCategory::Reaction,
+                    category: PluginCategory::Component,
                     kind: "log".to_string(),
                     config_version: "1.0.0".to_string(),
                     config_schema_name: "LogReactionConfig".to_string(),
+                    display_name: None,
+                    description: None,
+                    icon: None,
                 }],
                 plugin_version: "0.3.0".to_string(),
                 sdk_version: "0.1.0".to_string(),
@@ -771,10 +722,13 @@ mod tests {
             plugin_id: "source/test".to_string(),
             file_path: PathBuf::from("libdrasi_source_test.so"),
             kinds: vec![PluginKindEntry {
-                category: PluginCategory::Source,
+                category: PluginCategory::Component,
                 kind: "test".to_string(),
                 config_version: "1.0.0".to_string(),
                 config_schema_name: "TestConfig".to_string(),
+                display_name: None,
+                description: None,
+                icon: None,
             }],
             plugin_version: "0.1.0".to_string(),
             sdk_version: "0.1.0".to_string(),
@@ -794,7 +748,6 @@ mod tests {
                 assert_eq!(version, "0.1.0");
                 assert_eq!(kinds.len(), 1);
             }
-            other => panic!("Expected PluginEvent::Loaded, got {other:?}"),
         }
     }
 

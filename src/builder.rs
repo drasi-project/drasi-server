@@ -12,11 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use drasi_lib::secret_store::SecretStoreProvider;
-use drasi_lib::state_store::StateStoreProvider;
-use drasi_lib::{DrasiError, DrasiLib, DrasiLibBuilder, Query};
-use drasi_lib::{IndexBackendPlugin, Reaction as ReactionTrait, Source as SourceTrait};
-use std::collections::HashMap;
+use drasi_lib::definition::GraphDefinition;
+use drasi_lib::{DrasiError, DrasiLib, DrasiLibBuilder};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use anyhow::{ensure, Context};
@@ -27,6 +25,7 @@ use crate::{
     builder_result::{DrasiServerWithHandles, DrasiServerWithOwnedHandles},
     config::telemetry::{MetricsBackend, TelemetryConfig},
     instance_registry::InstanceRegistry,
+    plugin_registry::PluginRegistry,
     server::{DrasiServer, ServerCleanupHandle, ServerPreparation},
     telemetry::{runtime::PreparedCollection, StandaloneTelemetry},
     TelemetryBindings,
@@ -42,6 +41,7 @@ pub struct DrasiServerBuilder {
     config_file_path: Option<String>,
     telemetry_config: Option<TelemetryConfig>,
     telemetry_bindings: Option<TelemetryBindings>,
+    plugins: Option<PluginRegistry>,
 }
 
 impl Default for DrasiServerBuilder {
@@ -55,6 +55,7 @@ impl Default for DrasiServerBuilder {
             config_file_path: None,
             telemetry_config: None,
             telemetry_bindings: None,
+            plugins: None,
         }
     }
 }
@@ -68,13 +69,43 @@ impl DrasiServerBuilder {
         self
     }
 
-    /// Explicitly register the query plugin for the primary instance.
-    pub fn with_query_factory(
+    /// Build every instance with the factories of these plugins, the
+    /// provider registry they offer and the Host SDK's resource resolver.
+    pub fn with_plugin_registry(mut self, plugins: PluginRegistry) -> Self {
+        self.plugins = Some(plugins);
+        self
+    }
+
+    /// Seed the primary instance from a graph definition.
+    pub fn with_definition(mut self, definition: GraphDefinition) -> Self {
+        let builder = self.primary_builder_mut();
+        *builder = std::mem::take(builder).with_definition(definition);
+        self
+    }
+
+    /// Seed the primary instance from a graph definition written as YAML.
+    pub fn with_definition_yaml(mut self, text: impl Into<String>) -> Self {
+        let builder = self.primary_builder_mut();
+        *builder = std::mem::take(builder).with_definition_yaml(text);
+        self
+    }
+
+    /// Supply the constructor of the primary instance's application
+    /// component `name` (`kind: application` in its definition).
+    pub fn with_application_component(
         mut self,
-        factory: Arc<dyn drasi_lib::computation::v1::ComponentFactory>,
+        name: &str,
+        constructor: impl drasi_lib::application::ApplicationConstructor,
     ) -> Self {
         let builder = self.primary_builder_mut();
-        *builder = std::mem::take(builder).with_query_factory(factory);
+        *builder = std::mem::take(builder).with_application_component(name, constructor);
+        self
+    }
+
+    /// The parameter values of the primary instance's run.
+    pub fn with_parameters(mut self, values: BTreeMap<String, serde_json::Value>) -> Self {
+        let builder = self.primary_builder_mut();
+        *builder = std::mem::take(builder).with_parameters(values);
         self
     }
 
@@ -136,118 +167,6 @@ impl DrasiServerBuilder {
         let builder = self.primary_builder_mut();
         *builder = std::mem::take(builder).with_id(id);
         self
-    }
-
-    /// Add a pre-built source instance (ownership transferred).
-    /// Requires `with_allow_external_component_ids(true)`.
-    pub fn with_source(
-        mut self,
-        name: drasi_lib::ComponentName,
-        source: impl SourceTrait + 'static,
-    ) -> Self {
-        let builder = self.primary_builder_mut();
-        *builder = std::mem::take(builder).with_source(name, source);
-        self
-    }
-
-    /// Add a pre-built reaction instance (ownership transferred).
-    /// Requires `with_allow_external_component_ids(true)`.
-    pub fn with_reaction(
-        mut self,
-        name: drasi_lib::ComponentName,
-        reaction: impl ReactionTrait + 'static,
-    ) -> Self {
-        let builder = self.primary_builder_mut();
-        *builder = std::mem::take(builder).with_reaction(name, reaction);
-        self
-    }
-
-    /// Register a named index backend provider and make it the instance default.
-    ///
-    /// By default, DrasiLib uses in-memory indexes. Use this method to inject a
-    /// persistent provider (e.g. RocksDB) under `name` and mark it as the default
-    /// backend: every query without an explicit `storageBackend` is persisted to
-    /// it. When a per-query `storageBackend` references a named provider, it must
-    /// specify this same `name`.
-    ///
-    /// This mirrors [`DrasiLibBuilder::with_default_index_provider`]. drasi-server
-    /// registers its built-in RocksDB provider under
-    /// [`crate::PERSISTENT_INDEX_PROVIDER_NAME`] (`"rocksdb"`).
-    pub fn with_default_index_provider(
-        mut self,
-        name: impl Into<String>,
-        provider: Arc<dyn IndexBackendPlugin>,
-    ) -> Self {
-        let builder = self.primary_builder_mut();
-        *builder = std::mem::take(builder).with_default_index_provider(name, provider);
-        self
-    }
-
-    /// Add a state store provider for plugin state persistence
-    ///
-    /// By default, DrasiLib uses an in-memory state store. Use this method to inject
-    /// a persistent state store provider like REDB for plugins to persist runtime state.
-    ///
-    /// # Arguments
-    ///
-    /// * `provider` - An Arc-wrapped StateStoreProvider implementation
-    ///
-    /// # Example
-    ///
-    /// ```rust,ignore
-    /// use drasi_state_store_redb::RedbStateStoreProvider;
-    ///
-    /// let state_store = RedbStateStoreProvider::new("./data/state.redb")?;
-    /// let server = DrasiServerBuilder::new()
-    ///     .with_state_store_provider(Arc::new(state_store))
-    ///     .build()
-    ///     .await?;
-    /// ```
-    pub fn with_state_store_provider(mut self, provider: Arc<dyn StateStoreProvider>) -> Self {
-        let builder = self.primary_builder_mut();
-        *builder = std::mem::take(builder).with_state_store_provider(provider);
-        self
-    }
-
-    /// Add a secret store provider for resolving ConfigValue::Secret references
-    ///
-    /// When set, component configs can use `{ kind: Secret, name: "..." }` values
-    /// whose actual values are resolved at runtime by the configured provider.
-    pub fn with_secret_store_provider(mut self, provider: Arc<dyn SecretStoreProvider>) -> Self {
-        let builder = self.primary_builder_mut();
-        *builder = std::mem::take(builder).with_secret_store_provider(provider);
-        self
-    }
-
-    /// Add a query configuration helper (creates a Cypher query)
-    /// For GQL queries, use with_query() with Query::gql() builder instead
-    pub fn with_query_config(
-        mut self,
-        id: impl Into<String>,
-        query_str: impl Into<String>,
-        sources: Vec<String>,
-    ) -> anyhow::Result<Self> {
-        let mut query_builder =
-            Query::cypher(drasi_lib::ComponentName::try_new(id.into())?).query(query_str);
-
-        for source in sources {
-            query_builder =
-                query_builder.from_input_by_name(drasi_lib::ComponentName::try_new(source)?);
-        }
-
-        let builder = self.primary_builder_mut();
-        *builder = std::mem::take(builder).with_query(query_builder.build()?);
-        Ok(self)
-    }
-
-    /// Add a query with simple parameters
-    pub fn with_simple_query(
-        self,
-        id: impl Into<String>,
-        query_str: impl Into<String>,
-        sources: Vec<String>,
-    ) -> anyhow::Result<Self> {
-        self.with_query_config(id, query_str, sources)
     }
 
     /// Add an additional DrasiLibBuilder to run as a separate DrasiLib instance
@@ -467,10 +386,31 @@ impl DrasiServerBuilder {
         if only_primary {
             self.core_builders.truncate(1);
         }
+        let plugins = self
+            .plugins
+            .as_ref()
+            .map(|plugins| -> anyhow::Result<_> {
+                Ok((
+                    plugins.factory_registry()?,
+                    plugins.provider_registry()?.definition_registry()?,
+                    Arc::new(drasi_host_sdk::management::HostManagementResources::new(
+                        plugins,
+                        crate::instance_host::middleware_registry(),
+                    )?),
+                ))
+            })
+            .transpose()?;
         let builders = self
             .core_builders
             .into_iter()
             .map(|builder| {
+                let builder = match &plugins {
+                    Some((factories, providers, resources)) => builder
+                        .with_component_factories(factories.clone())
+                        .with_provider_registry(providers.clone())
+                        .with_management_resources(resources.clone()),
+                    None => builder,
+                };
                 if let Some(bindings) = &bindings {
                     bindings.apply_to(builder)
                 } else if let Some(logging) = &legacy_logging {
@@ -490,7 +430,7 @@ impl DrasiServerBuilder {
             for builder in builders {
                 let core = Arc::new(builder.build().await.context("Core construction failed")?);
                 owner.retain_core(core.clone())?;
-                let id = core.get_config().id.clone();
+                let id = core.config().id.clone();
                 ensure!(
                     !servers.contains_key(&id),
                     "Duplicate Core instance ID '{id}'"
@@ -580,8 +520,7 @@ mod tests {
 
     #[test]
     fn test_builder_defaults() {
-        let builder =
-            DrasiServerBuilder::new().with_query_factory(crate::query_test_support::factory());
+        let builder = DrasiServerBuilder::new();
         assert_eq!(builder.host, Some("127.0.0.1".to_string()));
         assert_eq!(builder.port, Some(8080));
         assert!(!builder.enable_api);
@@ -590,15 +529,8 @@ mod tests {
     #[test]
     fn test_builder_fluent_api() {
         let builder = DrasiServerBuilder::new()
-            .with_query_factory(crate::query_test_support::factory())
-            .with_simple_query(
-                "test_query",
-                "MATCH (n) RETURN n",
-                vec!["test_source".to_string()],
-            )
-            .unwrap()
+            .with_definition_yaml("version: 1")
             .with_port(9090);
-
         assert!(builder.enable_api);
         assert_eq!(builder.port, Some(9090));
     }

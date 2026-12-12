@@ -14,7 +14,7 @@
 
 //! Server settings mapper
 
-use crate::api::mappings::core::mapper::DtoMapper;
+use crate::api::mappings::core::DtoMapper;
 use crate::config::types::DrasiServerConfig;
 use anyhow::Result;
 

@@ -14,55 +14,29 @@
 
 //! Dynamic plugin loading using the Drasi Host SDK.
 //!
-//! Plugins are self-contained cdylib `.so`/`.dylib`/`.dll` files with their own
-//! tokio runtime, communicating with the host via `#[repr(C)]` vtable structs.
-//!
-//! Each plugin is fully self-contained and communicates through a stable C ABI.
-//! No shared runtime, `RTLD_GLOBAL`, or identical compiler versions are required.
+//! Plugins are cdylib `.so`/`.dylib`/`.dll` files that export the plugin ABI.
+//! Each registers its component, bootstrap and provider factories with the
+//! Server's plugin registry, from which every instance is built.
 
 use crate::plugin_registry::PluginRegistry;
 use anyhow::Result;
-use drasi_host_sdk::callbacks::{self, CallbackContext};
-use drasi_host_sdk::loader::{LoadedPluginFamily, PluginLoader, PluginLoaderConfig};
-use drasi_host_sdk::plugin_types::{PluginCategory, PluginKindEntry};
-use drasi_host_sdk::ConfigResolverFn;
-use drasi_plugin_sdk::descriptor::SecretStorePluginDescriptor;
-use drasi_plugin_sdk::{
-    BootstrapPluginDescriptor, IdentityProviderPluginDescriptor, ReactionPluginDescriptor,
-    SourcePluginDescriptor,
-};
+use drasi_host_sdk::loader::{PluginLoader, PluginLoaderConfig};
+use drasi_host_sdk::plugin_types::PluginKindEntry;
 use log::{debug, info, warn};
-use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-/// File patterns for discovering cdylib plugins.
-///
-/// Matches on the Drasi plugin filename prefix rather than enumerating every
-/// plugin type.  This means a new plugin type is never silently skipped just
-/// because its type name was not added to this list.
-///
-/// Filename matching only selects candidates. `PluginLoader::load_all_families`
-/// dispatches native ComputationGraph ABI 0.1.0 and legacy plugin ABI 0.19 explicitly.
-/// Invalid native declarations never fall back to the legacy entry point.
-///
-/// The two entries cover:
-/// - Unix shared libraries (`libdrasi_<type>_<name>.so` / `.dylib`)
-/// - Windows DLLs (`drasi_<type>_<name>.dll`)
-///
-/// Both underscored and hyphenated type names (e.g. `secret_store` vs
-/// `secret-store`) are matched because both begin with the `drasi_` prefix.
+/// File patterns for discovering cdylib plugins: Unix shared libraries
+/// (`libdrasi_<name>.so` / `.dylib`) and Windows DLLs (`drasi_<name>.dll`).
 ///
 /// # Security note
 ///
-/// `dlopen` executes shared-library constructor functions before
-/// `drasi_plugin_metadata()` is checked, so any file matched by these patterns
-/// and present in the plugin directory will have its constructors run.  When
-/// plugin signature verification is enabled (the default), `load_plugins` only
-/// loads files from the cosign-verified allowlist, which limits this surface to
-/// signed binaries.  **When `--skip-verification` is used or `verifyPlugins:
-/// false` is set, the plugin directory must be treated as a trust boundary —
-/// only place files there that you trust to execute.**
+/// `dlopen` executes shared-library constructor functions before the plugin
+/// ABI is checked, so any file matched by these patterns and present in the
+/// plugin directory will have its constructors run. When plugin signature
+/// verification is enabled (the default), `load_plugins` only loads files
+/// from the cosign-verified allowlist. **When `--skip-verification` is used or
+/// `verifyPlugins: false` is set, the plugin directory must be treated as a
+/// trust boundary — only place files there that you trust to execute.**
 const PLUGIN_FILE_PATTERNS: &[&str] = &["libdrasi_*", "drasi_*"];
 
 /// Statistics from a cdylib plugin loading operation.
@@ -70,53 +44,18 @@ const PLUGIN_FILE_PATTERNS: &[&str] = &["libdrasi_*", "drasi_*"];
 pub struct PluginLoadStats {
     pub plugins_loaded: usize,
     pub plugins_failed: usize,
-    /// Number of regular shared-library files in the plugin directory that did
-    /// not match any plugin file pattern and were therefore not attempted.
-    /// A non-zero value may indicate a misnamed or unrecognised shared library.
+    /// Shared libraries in the plugin directory that match no plugin file
+    /// pattern and were not attempted.
     pub plugins_skipped: usize,
-    pub source_descriptors: usize,
-    pub reaction_descriptors: usize,
-    pub bootstrap_descriptors: usize,
-    pub secret_store_descriptors: usize,
-    pub identity_provider_descriptors: usize,
-    pub computation_factories: usize,
-    /// Rejected candidates, including incompatible or incomplete ABI declarations.
+    /// The factories the loaded plugins registered.
+    pub factories: usize,
+    /// Rejected candidates, including incompatible ABI declarations.
     pub failures: Vec<(PathBuf, String)>,
     /// Per-plugin information for orchestrator registration.
     pub loaded_plugins: Vec<StartupPluginRecord>,
-    /// Config resolver injection handles for all loaded plugin cdylibs.
-    /// Stored as raw fn ptrs because `LoadedPlugin` is consumed during registration.
-    config_resolver_injectors: Vec<ConfigResolverInjector>,
-}
-
-/// Saved config resolver injection handle for a single loaded plugin cdylib.
-struct ConfigResolverInjector {
-    set_fn: extern "C" fn(*mut c_void, ConfigResolverFn),
-}
-
-// Debug impl for ConfigResolverInjector
-impl std::fmt::Debug for ConfigResolverInjector {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ConfigResolverInjector").finish()
-    }
-}
-
-impl PluginLoadStats {
-    /// Inject a config value resolver callback into all loaded plugins.
-    ///
-    /// Must be called after the secret store is created and before any
-    /// source/reaction creation calls, so the plugins' `DtoMapper` can
-    /// resolve `ConfigValue::Secret` references through the host.
-    pub fn inject_config_resolver_into_all(&self, ctx: *mut c_void, callback: ConfigResolverFn) {
-        for injector in &self.config_resolver_injectors {
-            (injector.set_fn)(ctx, callback);
-        }
-    }
 }
 
 /// Information about a single plugin loaded at startup.
-///
-/// Used by the orchestrator to create PluginInfo records.
 #[derive(Debug, Clone)]
 pub struct StartupPluginRecord {
     pub plugin_id: String,
@@ -126,20 +65,13 @@ pub struct StartupPluginRecord {
     pub sdk_version: String,
 }
 
-/// Load cdylib plugins from a directory and register their descriptors.
+/// Load cdylib plugins from a directory and register them.
 ///
-/// Uses the Drasi Host SDK to scan, load, validate, and wire plugins.
-/// When a `callback_context` is provided, plugin logs and lifecycle events
-/// are routed into DrasiLib's ComponentLogRegistry and ComponentEventHistory,
-/// making them visible through the REST API.
-///
-/// When `allowed_files` is `Some`, only plugins whose filename matches the
-/// allowlist will be loaded. This is used when `--skip-verification` is NOT set
-/// to ensure only verified plugins are loaded.
+/// When `allowed_files` is `Some`, only plugins whose filename is in the
+/// allowlist are loaded (plugin verification is enabled).
 pub fn load_plugins(
     dir: &Path,
     registry: &mut PluginRegistry,
-    callback_context: Option<Arc<CallbackContext>>,
     allowed_files: Option<&std::collections::HashSet<String>>,
 ) -> Result<PluginLoadStats> {
     if !dir.exists() {
@@ -149,9 +81,6 @@ pub fn load_plugins(
 
     info!("Loading cdylib plugins from: {}", dir.display());
 
-    // Count shared-library files in the directory that are not matched by any
-    // plugin file pattern so callers can distinguish an empty directory from
-    // one that contains unrecognised libraries.
     let skipped_count = count_unmatched_shared_libs(dir, PLUGIN_FILE_PATTERNS);
     if skipped_count > 0 {
         warn!(
@@ -167,8 +96,6 @@ pub fn load_plugins(
                 .all(|name| !name.contains(['*', '?', '[', ']', '/', '\\'])),
             "verified plugin allowlist must contain literal filenames, not patterns"
         );
-        // When an allowlist is provided, only load verified plugins.
-        // Warn about any plugin files on disk that are being skipped.
         if let Ok(entries) = std::fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().to_string();
@@ -191,20 +118,7 @@ pub fn load_plugins(
         }
     };
 
-    let loader = PluginLoader::new(config);
-
-    // Build context pointer for callbacks (null if no context provided)
-    let ctx_ptr = callback_context
-        .map(|c| c.into_raw())
-        .unwrap_or(std::ptr::null_mut());
-
-    let batch = loader.load_all_families(
-        ctx_ptr,
-        callbacks::default_log_callback_fn(),
-        ctx_ptr,
-        callbacks::default_lifecycle_callback_fn(),
-    )?;
-
+    let batch = PluginLoader::new(config).load_all()?;
     let mut stats = PluginLoadStats {
         plugins_skipped: skipped_count,
         plugins_failed: batch.failures.len(),
@@ -215,219 +129,43 @@ pub fn load_plugins(
         warn!("Failed to load plugin '{}': {error}", path.display());
     }
 
-    for family in batch.loaded {
-        let mut plugin = match family {
-            LoadedPluginFamily::Legacy(plugin) => plugin,
-            LoadedPluginFamily::Computation { file_path, plugin } => {
-                let metadata = plugin.metadata();
-                let plugin_id = drasi_host_sdk::plugin_registry::computation_plugin_id(metadata);
-                let plugin_version = metadata.plugin.version.to_string();
-                let sdk_version = metadata.abi_version.clone();
-                match registry.register_computation_plugin(plugin) {
-                    Ok(kinds) => {
-                        info!(
-                            "  [cdylib/computation] {plugin_id}: {} factories (ABI {sdk_version})",
-                            kinds.len()
-                        );
-                        stats.computation_factories += kinds.len();
-                        stats.loaded_plugins.push(StartupPluginRecord {
-                            plugin_id,
-                            file_path,
-                            kinds,
-                            plugin_version,
-                            sdk_version,
-                        });
-                        stats.plugins_loaded += 1;
-                    }
-                    Err(error) => {
-                        warn!(
-                            "Failed to register native plugin '{}': {error:#}",
-                            file_path.display()
-                        );
-                        stats.plugins_failed += 1;
-                        stats.failures.push((file_path, format!("{error:#}")));
-                    }
-                }
-                continue;
+    for loaded in batch.loaded {
+        let metadata = loaded.plugin.metadata().clone();
+        let plugin_id = drasi_host_sdk::plugin_registry::plugin_id(&metadata);
+        match registry.register_plugin(loaded.plugin) {
+            Ok(kinds) => {
+                info!(
+                    "  [cdylib] {plugin_id}: {} kinds (ABI {})",
+                    kinds.len(),
+                    metadata.abi_version
+                );
+                stats.factories += kinds.len();
+                stats.plugins_loaded += 1;
+                stats.loaded_plugins.push(StartupPluginRecord {
+                    plugin_id,
+                    file_path: loaded.file_path,
+                    kinds,
+                    plugin_version: metadata.plugin.version.to_string(),
+                    sdk_version: metadata.abi_version.to_string(),
+                });
             }
-        };
-        let package_version = plugin.plugin_version();
-        if package_version.is_none() {
-            log::warn!(
-                "Loaded plugin '{}' has no package version metadata",
-                plugin.file_path.display()
-            );
-        }
-        let meta = plugin.metadata_info.as_deref().unwrap_or("no metadata");
-
-        let plugin_version = package_version.clone().unwrap_or_default();
-        let sdk_version = meta
-            .split_whitespace()
-            .find_map(|s| s.strip_prefix("abi="))
-            .unwrap_or("")
-            .to_string();
-
-        let mut plugin_kinds = Vec::new();
-
-        // Save the config resolver injection handle before consuming the plugin.
-        // This allows the server to inject a config resolver callback later
-        // (after the secret store is created) so plugins can resolve secrets.
-        stats
-            .config_resolver_injectors
-            .push(ConfigResolverInjector {
-                set_fn: plugin.config_resolver_injection_fn(),
-            });
-
-        // Derive a plugin_id from the first descriptor kind.
-        // This mirrors how the lifecycle manager groups descriptors by plugin.
-        let mut plugin_id_parts: Vec<String> = Vec::new();
-
-        for proxy in std::mem::take(&mut plugin.source_plugins) {
-            let kind = proxy.kind().to_string();
-            if plugin_id_parts.is_empty() {
-                plugin_id_parts.push(format!("source/{kind}"));
+            Err(error) => {
+                warn!(
+                    "Failed to register plugin '{}': {error:#}",
+                    loaded.file_path.display()
+                );
+                stats.plugins_failed += 1;
+                stats
+                    .failures
+                    .push((loaded.file_path, format!("{error:#}")));
             }
-            info!("  [cdylib] source: {kind} ({meta})");
-            plugin_kinds.push(PluginKindEntry {
-                category: PluginCategory::Source,
-                kind: kind.clone(),
-                config_version: proxy.config_version().to_string(),
-                config_schema_name: proxy.config_schema_name().to_string(),
-            });
-            registry.register_source_with_package_version(
-                Arc::new(proxy),
-                &plugin_id_parts[0],
-                package_version.as_deref(),
-            );
-            stats.source_descriptors += 1;
         }
-
-        for proxy in std::mem::take(&mut plugin.reaction_plugins) {
-            let kind = proxy.kind().to_string();
-            if plugin_id_parts.is_empty() {
-                plugin_id_parts.push(format!("reaction/{kind}"));
-            }
-            info!("  [cdylib] reaction: {kind} ({meta})");
-            plugin_kinds.push(PluginKindEntry {
-                category: PluginCategory::Reaction,
-                kind: kind.clone(),
-                config_version: proxy.config_version().to_string(),
-                config_schema_name: proxy.config_schema_name().to_string(),
-            });
-            registry.register_reaction_with_package_version(
-                Arc::new(proxy),
-                &plugin_id_parts[0],
-                package_version.as_deref(),
-            );
-            stats.reaction_descriptors += 1;
-        }
-
-        for proxy in std::mem::take(&mut plugin.bootstrap_plugins) {
-            let kind = proxy.kind().to_string();
-            if plugin_id_parts.is_empty() {
-                plugin_id_parts.push(format!("bootstrap/{kind}"));
-            }
-            info!("  [cdylib] bootstrap: {kind} ({meta})");
-            plugin_kinds.push(PluginKindEntry {
-                category: PluginCategory::Bootstrap,
-                kind: kind.clone(),
-                config_version: proxy.config_version().to_string(),
-                config_schema_name: proxy.config_schema_name().to_string(),
-            });
-            registry.register_bootstrapper_with_package_version(
-                Arc::new(proxy),
-                &plugin_id_parts[0],
-                package_version.as_deref(),
-            );
-            stats.bootstrap_descriptors += 1;
-        }
-
-        for proxy in std::mem::take(&mut plugin.secret_store_plugins) {
-            let kind = proxy.kind().to_string();
-            if plugin_id_parts.is_empty() {
-                plugin_id_parts.push(format!("secret_store/{kind}"));
-            }
-            info!("  [cdylib] secret_store: {kind} ({meta})");
-            plugin_kinds.push(PluginKindEntry {
-                category: PluginCategory::SecretStore,
-                kind: kind.clone(),
-                config_version: proxy.config_version().to_string(),
-                config_schema_name: proxy.config_schema_name().to_string(),
-            });
-            registry.register_secret_store_with_package_version(
-                Arc::new(proxy),
-                &plugin_id_parts[0],
-                package_version.as_deref(),
-            );
-            stats.secret_store_descriptors += 1;
-        }
-
-        for proxy in std::mem::take(&mut plugin.identity_provider_plugins) {
-            let kind = proxy.kind().to_string();
-            if plugin_id_parts.is_empty() {
-                plugin_id_parts.push(format!("identity/{kind}"));
-            }
-            info!("  [cdylib] identity: {kind} ({meta})");
-            plugin_kinds.push(PluginKindEntry {
-                category: PluginCategory::IdentityProvider,
-                kind: kind.clone(),
-                config_version: proxy.config_version().to_string(),
-                config_schema_name: proxy.config_schema_name().to_string(),
-            });
-            registry.register_identity_provider_with_package_version(
-                Arc::new(proxy),
-                &plugin_id_parts[0],
-                package_version.as_deref(),
-            );
-            stats.identity_provider_descriptors += 1;
-        }
-
-        let derived_plugin_id = plugin_id_parts
-            .into_iter()
-            .next()
-            .unwrap_or_else(|| "unknown".to_string());
-
-        stats.loaded_plugins.push(StartupPluginRecord {
-            plugin_id: derived_plugin_id,
-            file_path: plugin.file_path.clone(),
-            kinds: plugin_kinds,
-            plugin_version,
-            sdk_version,
-        });
-
-        stats.plugins_loaded += 1;
     }
 
-    let total_descriptors = stats.source_descriptors
-        + stats.reaction_descriptors
-        + stats.bootstrap_descriptors
-        + stats.secret_store_descriptors
-        + stats.identity_provider_descriptors
-        + stats.computation_factories;
-
-    if stats.plugins_loaded > 0 {
-        info!(
-            "cdylib plugin loading complete: {} loaded, {} failed, {} unrecognised (skipped), {} descriptors ({} sources, {} reactions, {} bootstraps, {} secret_stores, {} identity providers, {} computation factories)",
-            stats.plugins_loaded,
-            stats.plugins_failed,
-            stats.plugins_skipped,
-            total_descriptors,
-            stats.source_descriptors,
-            stats.reaction_descriptors,
-            stats.bootstrap_descriptors,
-            stats.secret_store_descriptors,
-            stats.identity_provider_descriptors,
-            stats.computation_factories,
-        );
-    } else if stats.plugins_failed > 0 {
-        warn!(
-            "No plugins loaded; {} candidate(s) failed",
-            stats.plugins_failed
-        );
-    } else {
-        debug!("No cdylib plugins found in '{}'", dir.display());
-    }
-
+    info!(
+        "cdylib plugin loading complete: {} loaded, {} failed, {} kinds",
+        stats.plugins_loaded, stats.plugins_failed, stats.factories
+    );
     Ok(stats)
 }
 

@@ -10,31 +10,27 @@ use super::{
 use crate::TelemetryBindings;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use drasi_config_store_redb::RedbConfigurationStore;
 use drasi_lib::{
-    channels::{ComponentStatus, SubscriptionResponse},
-    computation::v1::{
-        ComponentBatch, GraphError, ResourceCleanup, ResourceHandle, ResourceId, ResourceOwnership,
-        ResourceRole, ResourceSpecification,
-    },
-    config::SourceSubscriptionSettings,
-    context::SourceRuntimeContext,
+    application::{ApplicationContext, ApplicationSource},
     error::{DrasiError, OperationFailures},
+    graph::{
+        Component, ComponentBatch, ConstructedComponent, EnvelopeSource, GraphError,
+        ResourceCleanup, ResourceHandle, ResourceId, ResourceOwnership, ResourceRole,
+        ResourceSpecification,
+    },
     management::{
-        AcceptanceReceipt, AcceptedComponentCreation, AcceptedComponentUpdate,
-        CommittedConfiguration, ComponentUpdateCompletion, ConfigurationSession,
-        ConfigurationSnapshotSummary, ConfigurationStore, ConfigurationStoreGuarantees,
-        DesiredInstance,
+        AcceptanceReceipt, AcceptedComponentCreation, CommittedConfiguration,
+        ComponentUpdateCompletion, ConfigurationSession, ConfigurationSnapshotSummary,
+        ConfigurationStore, ConfigurationStoreGuarantees, DesiredInstance,
     },
     observability::{
-        ComponentLogKey, ComponentLogRuntime, ComponentLogType, LogLevel, LogMessage, LogPolicy,
+        ComponentLogKey, ComponentLogRuntime, LogLevel, LogMessage, LogPolicy,
         OpenTelemetryContextAdapter, TelemetryProfile, TelemetrySettings,
     },
-    ComponentId, ComponentName, DrasiLib, DrasiLibBuilder, ShutdownCompletion, Source,
+    ComponentName, DrasiLib, DrasiLibBuilder, ShutdownCompletion,
 };
-use drasi_source_application::{ApplicationSource, ApplicationSourceConfig};
-use drasi_state_store_redb::RedbConfigurationStore;
 use std::{
-    collections::HashMap,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Weak,
@@ -416,7 +412,7 @@ async fn normal_source_log_sse_shutdown(owned_logging: bool) -> Result<()> {
     let component_id = core.component_by_name(&name("input")?)?.id().clone();
     let key = ComponentLogKey::new(
         "normal-log-sse",
-        ComponentLogType::Source,
+        drasi_lib::ComponentSemanticKind::Source,
         component_id.clone(),
     );
     let (_, mut independent_logs) = logging.registry().subscribe_by_key(&key).await;
@@ -451,7 +447,7 @@ async fn normal_source_log_sse_shutdown(owned_logging: bool) -> Result<()> {
         "normal SSE is responsive",
         "normal-log-sse",
         component_id.clone(),
-        ComponentLogType::Source,
+        drasi_lib::ComponentSemanticKind::Source,
     )));
     timeout(WAIT, async {
         let mut bytes = Vec::new();
@@ -497,7 +493,7 @@ async fn normal_source_log_sse_shutdown(owned_logging: bool) -> Result<()> {
             "independent subscription survives",
             "normal-log-sse",
             component_id.clone(),
-            ComponentLogType::Source,
+            drasi_lib::ComponentSemanticKind::Source,
         )));
         timeout(WAIT, async {
             loop {
@@ -592,7 +588,7 @@ async fn source_log_sse_shutdown_is_server_local() -> Result<()> {
         "B remains subscribed",
         "log-server-b",
         component_b.clone(),
-        ComponentLogType::Source,
+        drasi_lib::ComponentSemanticKind::Source,
     )));
     for body in [&mut body_b, &mut legacy] {
         timeout(WAIT, async {
@@ -616,12 +612,6 @@ async fn source_log_sse_shutdown_is_server_local() -> Result<()> {
     logging.shutdown(WAIT).await?;
     Ok(())
 }
-
-#[path = "task5_tests.rs"]
-mod task5;
-
-#[path = "metrics_tests.rs"]
-mod metrics;
 
 #[derive(Debug, thiserror::Error)]
 #[error("injected preparation failure")]
@@ -665,73 +655,98 @@ impl Control {
     }
 }
 
-// Keep the real application source's dispatch task, context and cleanup. Only
-// its stop and disposal boundaries are controlled by the fixture.
+// Keep the real application source's input and lifecycle. Only its stop and
+// disposal boundaries are controlled by the fixture.
 struct GatedSource {
     inner: ApplicationSource,
     control: Arc<Control>,
 }
 
 #[async_trait]
-impl Source for GatedSource {
-    fn id(&self) -> &ComponentId {
-        self.inner.id()
+impl Component for GatedSource {
+    fn descriptor(&self) -> &drasi_lib::graph::ComponentDescriptor {
+        self.inner.descriptor()
     }
 
-    fn type_name(&self) -> &str {
-        self.inner.type_name()
+    fn description(&self) -> drasi_lib::graph::ComponentDescription {
+        self.inner.description()
     }
 
-    fn properties(&self) -> HashMap<String, serde_json::Value> {
-        self.inner.properties()
+    fn configuration(&self) -> Result<serde_json::Value> {
+        self.inner.configuration()
     }
 
-    fn supports_replay(&self) -> bool {
-        self.inner.supports_replay()
+    async fn initialize(&mut self, context: &drasi_lib::graph::InitializeContext) -> Result<()> {
+        self.inner.initialize(context).await
     }
 
-    async fn start(&self) -> Result<()> {
-        self.inner.start().await
+    async fn start(&mut self, context: &drasi_lib::graph::StartContext) -> Result<()> {
+        self.inner.start(context).await
     }
 
-    async fn stop(&self) -> Result<()> {
+    async fn pause(&mut self, context: &drasi_lib::graph::PauseContext) -> Result<()> {
+        self.inner.pause(context).await
+    }
+
+    async fn resume(&mut self, context: &drasi_lib::graph::ResumeContext) -> Result<()> {
+        self.inner.resume(context).await
+    }
+
+    async fn stop(&mut self, context: &drasi_lib::graph::StopContext) -> Result<()> {
         self.control.stops.fetch_add(1, Ordering::SeqCst);
         self.control.stop_entered.notify_one();
         if self.control.block_stop {
             self.control.stop_release.acquire().await?.forget();
         }
-        self.inner.stop().await
+        self.inner.stop(context).await
     }
 
-    async fn dispose(&self) -> Result<()> {
+    async fn dispose(&mut self, context: &drasi_lib::graph::DisposeContext) -> Result<()> {
         self.control.dispose_entered.notify_one();
         if self.control.block_dispose.load(Ordering::SeqCst) {
             self.control.dispose_release.acquire().await?.forget();
         }
         self.control.disposals.fetch_add(1, Ordering::SeqCst);
-        self.inner.dispose().await?;
+        self.inner.dispose(context).await?;
         self.control.disposed.notify_one();
         Ok(())
     }
+}
 
-    async fn status(&self) -> ComponentStatus {
-        self.inner.status().await
+#[async_trait]
+impl EnvelopeSource for GatedSource {
+    async fn next(&mut self) -> Result<Option<drasi_lib::graph::OutputEnvelope>> {
+        self.inner.next().await
     }
+}
 
-    async fn subscribe(
-        &self,
-        settings: SourceSubscriptionSettings,
-    ) -> Result<SubscriptionResponse> {
-        self.inner.subscribe(settings).await
+/// A definition with the application source `input`, built as a
+/// [`GatedSource`] counted by `control`.
+fn with_gated_input(
+    builder: DrasiLibBuilder,
+    control: Arc<Control>,
+    query: Option<&str>,
+) -> DrasiLibBuilder {
+    let mut definition = "version: 1\nsources:\n  input: {kind: application}\n".to_string();
+    if let Some(query) = query {
+        definition.push_str(&format!(
+            "transformers:\n  items:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [input]\n    config: {{query: {}}}\n",
+            serde_json::to_string(query).expect("query text")
+        ));
     }
-
-    async fn bind_runtime_context(&self, context: SourceRuntimeContext) {
-        self.inner.bind_runtime_context(context).await;
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
+    builder
+        .with_definition_yaml(definition)
+        .with_application_component("input", move |context: ApplicationContext| {
+            control.constructors.fetch_add(1, Ordering::SeqCst);
+            let (inner, _) = ApplicationSource::channel_for(
+                &context,
+                std::num::NonZeroUsize::new(64).expect("capacity"),
+            )?;
+            Ok(ConstructedComponent::source(Box::new(GatedSource {
+                inner,
+                control: control.clone(),
+            })))
+        })
 }
 
 // This resource is owned and released by Core itself, after its graph driver
@@ -795,11 +810,26 @@ impl ConfigurationSession for PanicAfterCloseSession {
         request_id: &str,
         desired: &DesiredInstance,
         creation: Option<&AcceptedComponentCreation>,
-        updates: &[AcceptedComponentUpdate],
+        change: Option<&drasi_contracts::configuration_change::ConfigurationChange>,
     ) -> Result<AcceptanceReceipt> {
         self.inner
-            .commit(expected_revision, request_id, desired, creation, updates)
+            .commit(expected_revision, request_id, desired, creation, change)
             .await
+    }
+
+    async fn configuration_changes(
+        &self,
+        after_revision: u64,
+    ) -> Result<Vec<drasi_contracts::configuration_change::ConfigurationChange>> {
+        self.inner.configuration_changes(after_revision).await
+    }
+
+    async fn initialize_if_absent(
+        &self,
+        request_id: &str,
+        seed: drasi_lib::management::ConfigurationSeed<'_>,
+    ) -> Result<Option<AcceptanceReceipt>> {
+        self.inner.initialize_if_absent(request_id, seed).await
     }
 
     async fn complete_updates(
@@ -867,6 +897,14 @@ fn bindings() -> Result<(TelemetryBindings, ComponentLogRuntime)> {
 }
 
 fn controlled_core_builder(id: &str, control: Arc<Control>) -> Result<DrasiLibBuilder> {
+    controlled_core_builder_with(id, control, None)
+}
+
+fn controlled_core_builder_with(
+    id: &str,
+    control: Arc<Control>,
+    query: Option<&str>,
+) -> Result<DrasiLibBuilder> {
     let resource = Arc::new(GatedResource(control.clone()));
     let resource_id = ResourceId::try_new("lifecycle-test-resource")?;
     let resources = ComponentBatch::builder()
@@ -881,20 +919,13 @@ fn controlled_core_builder(id: &str, control: Arc<Control>) -> Result<DrasiLibBu
             ResourceHandle::new(ResourceRole::StateStore, resource.clone()).with_cleanup(resource),
         )?
         .build()?;
-    Ok(DrasiLib::builder()
-        .with_id(id)
-        .with_components(resources)
-        .with_source_factory(name("input")?, true, move |id| {
-            control.constructors.fetch_add(1, Ordering::SeqCst);
-            let (inner, _) = ApplicationSource::new(
-                id,
-                ApplicationSourceConfig {
-                    properties: Default::default(),
-                    durability: None,
-                },
-            )?;
-            Ok(GatedSource { inner, control })
-        }))
+    // The test resource is process-local: the Host SDK's resolver, which a
+    // query needs, has no entry for it.
+    let builder = match query {
+        Some(_) => crate::test_support::builder(),
+        None => DrasiLib::builder().with_components(resources),
+    };
+    Ok(with_gated_input(builder.with_id(id), control, query))
 }
 
 async fn core(
@@ -1276,7 +1307,7 @@ async fn unpublished_preparations_release_admission() -> Result<()> {
                         .with_runtime_context(bindings.clone(), owner.clone());
                     owner.retain_registry(registry.clone())?;
                     registry
-                        .publish_instance(core.get_config().id.clone(), core.clone())
+                        .publish_instance(core.config().id.clone(), core.clone())
                         .await?;
                     let server = super::DrasiServer::from_prepared_cores(
                         vec![(core.as_ref().clone(), None)],
@@ -1528,7 +1559,7 @@ async fn owned_capture_survives_rollback_and_cancelled_wait() -> Result<()> {
     let component_id = timeout(WAIT, ready).await??;
     let key = ComponentLogKey::new(
         "owned-capture",
-        ComponentLogType::Source,
+        drasi_lib::ComponentSemanticKind::Source,
         component_id.clone(),
     );
     {
@@ -1542,7 +1573,7 @@ async fn owned_capture_survives_rollback_and_cancelled_wait() -> Result<()> {
         "capture retained during construction rollback",
         "owned-capture",
         component_id.clone(),
-        ComponentLogType::Source,
+        drasi_lib::ComponentSemanticKind::Source,
     )));
     release.send(()).expect("construction remains owned");
     notified(&control.stop_entered).await?;
@@ -1557,7 +1588,7 @@ async fn owned_capture_survives_rollback_and_cancelled_wait() -> Result<()> {
         "capture retained after cancelled cleanup wait",
         "owned-capture",
         component_id.clone(),
-        ComponentLogType::Source,
+        drasi_lib::ComponentSemanticKind::Source,
     )));
     control.stop_release.add_permits(1);
     let error = timeout(WAIT, operation.wait_until(Instant::now() + WAIT))
@@ -1592,18 +1623,11 @@ async fn actual_producer_then_legacy_export_then_owned_logging() -> Result<()> {
     let control = Control::new(true, false);
     let core = Arc::new(
         bindings
-            .apply_to(
-                controlled_core_builder("actual-shutdown-order", control.clone())?
-                    .with_query_factory(crate::query_test_support::factory())
-                    .with_query(
-                        drasi_lib::Query::cypher(name("items")?)
-                            .query("MATCH (n:Item) RETURN n")
-                            .from_input_by_name(name("input")?)
-                            .enable_bootstrap(false)
-                            .auto_start(true)
-                            .build()?,
-                    ),
-            )?
+            .apply_to(controlled_core_builder_with(
+                "actual-shutdown-order",
+                control.clone(),
+                Some("MATCH (n:Item) RETURN n"),
+            )?)?
             .build()
             .await?,
     );
@@ -1954,18 +1978,21 @@ fn pending_two_core_builder(
     control: Arc<Control>,
     gate: Arc<BuilderOpenGate>,
 ) -> Result<crate::DrasiServerBuilder> {
-    control.constructors.fetch_add(1, Ordering::SeqCst);
-    let (inner, _) = ApplicationSource::new(
-        ComponentId::generate(),
-        ApplicationSourceConfig {
-            properties: Default::default(),
-            durability: None,
-        },
-    )?;
+    let constructed = control.clone();
     Ok(crate::DrasiServerBuilder::new()
         .with_id("builder-first")
-        .with_allow_external_component_ids(true)
-        .with_source(name("input")?, GatedSource { inner, control })
+        .with_definition_yaml("version: 1\nsources:\n  input: {kind: application}\n")
+        .with_application_component("input", move |context: ApplicationContext| {
+            constructed.constructors.fetch_add(1, Ordering::SeqCst);
+            let (inner, _) = ApplicationSource::channel_for(
+                &context,
+                std::num::NonZeroUsize::new(64).expect("capacity"),
+            )?;
+            Ok(ConstructedComponent::source(Box::new(GatedSource {
+                inner,
+                control: constructed.clone(),
+            })))
+        })
         .add_instance_builder(
             DrasiLib::builder()
                 .with_id("builder-second")

@@ -1,0 +1,297 @@
+// Copyright 2026 The Drasi Authors.
+// Licensed under the Apache License, Version 2.0.
+
+//! A Server hosts each instance from its graph definition: the instance is
+//! seeded from the definition and converges, and applying a definition
+//! through the API records a configuration change.
+
+use std::path::Path;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use serde_json::{json, Value};
+
+use super::DrasiServer;
+use crate::TelemetryBindings;
+
+const DEFINITION: &str = r#"
+version: 1
+instance:
+  id: counters
+sources:
+  ticks:
+    kind: drasi.standard/mock
+    config:
+      dataType: {type: counter}
+      intervalMs: 50
+transformers:
+  all-ticks:
+    kind: drasi.query/indexed
+    bootstrap: none
+    inputs: [ticks]
+    config:
+      query: MATCH (c:Counter) RETURN c.value AS value
+reactions:
+  printer:
+    kind: drasi.standard/log
+    inputs: [all-ticks]
+"#;
+
+const ADDED_QUERY: &str = r#"
+version: 1
+transformers:
+  even-ticks:
+    kind: drasi.query/indexed
+    bootstrap: none
+    inputs: [ticks]
+    config:
+      query: MATCH (c:Counter) WHERE c.value % 2 = 0 RETURN c.value AS value
+"#;
+
+pub(super) struct Running {
+    pub(super) base: String,
+    client: reqwest::Client,
+    cleanup: super::ServerCleanupHandle,
+    run: tokio::task::JoinHandle<Result<()>>,
+}
+
+impl Running {
+    pub(super) async fn start(config: &Path, port: u16) -> Result<Self> {
+        let logging =
+            tokio::task::spawn_blocking(drasi_lib::observability::init_default_subscriber)
+                .await??;
+        let server = DrasiServer::prepare_with_plugin_registry(
+            config.to_path_buf(),
+            port,
+            false,
+            crate::test_support::plugins(),
+            TelemetryBindings::new(
+                drasi_lib::observability::TelemetrySettings::default(),
+                logging,
+            ),
+        )
+        .finish()
+        .await?;
+        let cleanup = server.cleanup_handle();
+        let run = tokio::spawn(server.run());
+        let running = Self {
+            base: format!("http://127.0.0.1:{port}/api/v1"),
+            client: reqwest::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(10))
+                .build()?,
+            cleanup,
+            run,
+        };
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while running
+                .client
+                .get(format!("http://127.0.0.1:{port}/health"))
+                .send()
+                .await
+                .is_err()
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .context("the API did not start")?;
+        Ok(running)
+    }
+
+    pub(super) async fn get(&self, path: &str) -> Result<Value> {
+        let response = self
+            .client
+            .get(format!("{}{path}", self.base))
+            .send()
+            .await?;
+        let status = response.status();
+        let body: Value = response.json().await?;
+        anyhow::ensure!(status.is_success(), "GET {path}: {status} {body}");
+        Ok(body["data"].clone())
+    }
+
+    pub(super) async fn send(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: &str,
+    ) -> Result<Value> {
+        let (status, body) = self.request(method, path, Some(body)).await?;
+        anyhow::ensure!(status.is_success(), "{path}: {status} {body}");
+        Ok(body["data"].clone())
+    }
+
+    /// Sends a YAML body, or none, and returns the status and the whole
+    /// response body.
+    pub(super) async fn request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&str>,
+    ) -> Result<(reqwest::StatusCode, Value)> {
+        let mut request = self.client.request(method, format!("{}{path}", self.base));
+        if let Some(body) = body {
+            request = request
+                .header("content-type", "application/yaml")
+                .body(body.to_string());
+        }
+        let response = request.send().await?;
+        let status = response.status();
+        Ok((status, response.json().await?))
+    }
+
+    pub(super) async fn results(&self, query: &str) -> Result<Vec<Value>> {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                if let Ok(results) = self
+                    .get(&format!("/instances/counters/queries/{query}/results"))
+                    .await
+                {
+                    if let Some(rows) = results.as_array().filter(|rows| !rows.is_empty()) {
+                        return rows.clone();
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .with_context(|| format!("query `{query}` produced no results"))
+    }
+
+    pub(super) async fn stop(self) -> Result<()> {
+        self.cleanup.request_shutdown()?;
+        self.run.await??;
+        Ok(())
+    }
+}
+
+pub(super) fn free_port() -> Result<u16> {
+    Ok(std::net::TcpListener::bind("127.0.0.1:0")?
+        .local_addr()?
+        .port())
+}
+
+fn write_config(directory: &Path, port: u16) -> Result<std::path::PathBuf> {
+    write_config_with(directory, port, DEFINITION)
+}
+
+/// A Server configuration with the one instance `definition` describes.
+pub(super) fn write_config_with(
+    directory: &Path,
+    port: u16,
+    definition: &str,
+) -> Result<std::path::PathBuf> {
+    let definition: serde_yaml::Value = serde_yaml::from_str(definition)?;
+    let config = json!({
+        "host": "127.0.0.1",
+        "port": port,
+        "persistConfig": true,
+        "enableUi": false,
+        "instances": [{"definition": definition}],
+    });
+    let path = directory.join("server.yaml");
+    std::fs::write(&path, serde_yaml::to_string(&config)?)?;
+    Ok(path)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_instance_seeded_from_its_definition_converges() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let port = free_port()?;
+    let server = Running::start(&write_config(directory.path(), port)?, port).await?;
+
+    let instances = server.get("/instances").await?;
+    assert_eq!(instances[0]["id"], "counters");
+    let rows = server.results("all-ticks").await?;
+    assert!(rows.iter().all(|row| row["value"].is_number()), "{rows:?}");
+    let reactions = server.get("/instances/counters/reactions").await?;
+    assert_eq!(reactions[0]["name"], "printer");
+
+    let exported = server.get("/instances/counters/definition").await?;
+    assert_eq!(exported["sources"]["ticks"]["kind"], "drasi.standard/mock");
+    assert_eq!(
+        exported["transformers"]["all-ticks"]["inputs"],
+        json!(["ticks"])
+    );
+    server.stop().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_definition_applied_through_the_api_is_a_journaled_change() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let port = free_port()?;
+    let config = write_config(directory.path(), port)?;
+    let server = Running::start(&config, port).await?;
+    server.results("all-ticks").await?;
+    let before = server.get("/instances/counters/changes?after=0").await?;
+    let seeded = before
+        .as_array()
+        .and_then(|changes| changes.last())
+        .and_then(|change| change["revision"].as_u64())
+        .context("the seed is a recorded change")?;
+
+    let preview = server
+        .send(
+            reqwest::Method::POST,
+            "/instances/counters/definition/preview?mode=merge",
+            ADDED_QUERY,
+        )
+        .await?;
+    assert!(!preview["operations"]
+        .as_array()
+        .context("operations")?
+        .is_empty());
+    assert_eq!(
+        server
+            .get(&format!("/instances/counters/changes?after={seeded}"))
+            .await?,
+        json!([]),
+        "a preview commits nothing"
+    );
+
+    let applied = server
+        .send(
+            reqwest::Method::PUT,
+            "/instances/counters/definition?mode=merge&requestId=add-even-ticks",
+            ADDED_QUERY,
+        )
+        .await?;
+    let revision = applied["change"]["revision"].as_u64().context("revision")?;
+    assert!(revision > seeded);
+    assert_eq!(applied["change"]["requestId"], "add-even-ticks");
+    // The preview allocates IDs of its own for the new component.
+    assert_eq!(
+        applied["change"]["operations"].as_array().map(Vec::len),
+        preview["operations"].as_array().map(Vec::len)
+    );
+    assert!(applied.get("writeBackError").is_none(), "{applied}");
+
+    let journal = server
+        .get(&format!("/instances/counters/changes?after={seeded}"))
+        .await?;
+    assert_eq!(journal.as_array().map(Vec::len), Some(1));
+    assert_eq!(journal[0], applied["change"]);
+
+    server.results("even-ticks").await?;
+    let exported = server.get("/instances/counters/definition").await?;
+    assert!(exported["transformers"]["even-ticks"].is_object());
+    assert!(
+        exported["transformers"]["all-ticks"].is_object(),
+        "a merge removes nothing"
+    );
+
+    let written: crate::config::DrasiServerConfig =
+        serde_yaml::from_str(&std::fs::read_to_string(&config)?)?;
+    let source = written.instances[0].definition_source()?;
+    let definition = source.definition().context("written definition")?;
+    assert!(definition.transformers.contains_key("even-ticks"));
+    assert_eq!(
+        definition
+            .instance
+            .as_ref()
+            .and_then(|instance| instance.id.as_deref()),
+        Some("counters")
+    );
+    server.stop().await
+}

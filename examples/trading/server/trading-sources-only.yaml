@@ -18,17 +18,130 @@ port: 8280
 logLevel: info
 persistConfig: false
 verifyPlugins: true
-# The app installs one complete native source/query group, then its SSE output.
-# Start empty: no PostgreSQL producer runs before its real owners are present.
-# app/public/native-computation.json is generated from the actual native factory
-# metadata and app/src/services/queries.ts. Its canonical definition preserves
-# secret configuration references, which readable graph configuration cannot bind.
+# The definition is the sources part of the definition corpus seed
+# (drasi-core components/host-sdk/tests/definition_corpus/documents/drasi-server/
+# examples/trading/trading.yaml). The Trading app has not been ported to the
+# definition API yet (docs/remaining-work.md, SW-42).
 # Use the matching local libraries built by ../build-local-plugins.sh.
 autoInstallPlugins: false
 plugins: []
+
+# The instance starts with its sources; the Trading app merges its queries
+# and the SSE reaction into the definition at startup.
 instances:
-  - id: trading-server
-    persistIndex: false
-    sources: []
-    queries: []
-    reactions: []
+  - definition:
+      version: 1
+      instance:
+        id: trading-server
+      defaults:
+        storage: memory
+        pipeCapacity: 32
+        bootstrapPipeCapacity: 8
+      sources:
+        price-feed:
+          kind: drasi.network/http-source
+          bootstrap:
+            provider: price-feed-bootstrap
+          config:
+            host: ${env:DRASI_HTTP_PRICE_FEED_HOST:-0.0.0.0}
+            port: ${env:DRASI_HTTP_PRICE_FEED_PORT:-9100}
+            timeoutMs: 10000
+        postgres-stocks:
+          kind: drasi.postgres/changes
+          bootstrap:
+            provider: postgres-stocks-bootstrap
+          config:
+            host: ${env:POSTGRES_HOST:-localhost}
+            port: ${env:POSTGRES_PORT:-5632}
+            database: ${env:POSTGRES_DB:-trading_demo}
+            user: ${env:POSTGRES_USER:-drasi_user}
+            password: ${env:POSTGRES_PASSWORD}
+            sslMode: prefer
+            tables: [stocks, portfolio, watchlist]
+            tableKeys:
+            - {table: stocks, keyColumns: [id]}
+            - {table: portfolio, keyColumns: [id]}
+            - {table: watchlist, keyColumns: [id]}
+            slotOwnership: external
+            slotName: ${env:TRADING_STOCKS_SLOT:-drasi_trading_slot}
+            publication: ${env:TRADING_STOCKS_PUBLICATION:-drasi_trading_pub}
+            persistent: false
+            maxTransactionChanges: 4096
+            maxTransactionBytes: 8388608
+            maxTransactionDurationMs: 30000
+            maxProtocolBytes: 8388608
+            ioTimeoutMs: 10000
+            feedbackIntervalMs: 1000
+        postgres-broker:
+          kind: drasi.postgres/changes
+          bootstrap:
+            provider: postgres-broker-bootstrap
+          config:
+            host: ${env:POSTGRES_HOST:-localhost}
+            port: ${env:POSTGRES_PORT:-5632}
+            database: ${env:POSTGRES_DB:-trading_demo}
+            user: ${env:POSTGRES_USER:-drasi_user}
+            password: ${env:POSTGRES_PASSWORD}
+            sslMode: prefer
+            tables: [limit_orders]
+            tableKeys:
+            - {table: limit_orders, keyColumns: [id]}
+            slotOwnership: external
+            slotName: ${env:TRADING_BROKER_SLOT:-drasi_broker_slot}
+            publication: ${env:TRADING_BROKER_PUBLICATION:-drasi_broker_pub}
+            persistent: false
+            maxTransactionChanges: 4096
+            maxTransactionBytes: 8388608
+            maxTransactionDurationMs: 30000
+            maxProtocolBytes: 8388608
+            ioTimeoutMs: 10000
+            feedbackIntervalMs: 1000
+      bootstrapProviders:
+        price-feed-bootstrap:
+          kind: drasi.network/http-bootstrap
+          config:
+            settings:
+              endpoints:
+              - url: ${env:TRADING_SNAPSHOT_URL:-http://localhost:9200/api/initial-prices}
+                response:
+                  itemsPath: $.items
+                  mappings:
+                  - elementType: node
+                    template:
+                      id: '{{item.id}}'
+                      labels: [stock_prices]
+                      properties:
+                        symbol: '{{item.properties.symbol}}'
+                        price: '{{item.properties.price}}'
+                        previous_close: '{{item.properties.previous_close}}'
+                        volume: '{{item.properties.volume}}'
+                        timestamp: '{{item.properties.timestamp}}'
+              timeoutMs: 10000
+              maxRetries: 2
+              retryDelayMs: 100
+        postgres-stocks-bootstrap:
+          kind: drasi.postgres/snapshot
+          config:
+            host: ${env:POSTGRES_HOST:-localhost}
+            port: ${env:POSTGRES_PORT:-5632}
+            database: ${env:POSTGRES_DB:-trading_demo}
+            user: ${env:POSTGRES_USER:-drasi_user}
+            password: ${env:POSTGRES_PASSWORD}
+            sslMode: prefer
+            tables: [stocks, portfolio, watchlist]
+            tableKeys:
+            - {table: stocks, keyColumns: [id]}
+            - {table: portfolio, keyColumns: [id]}
+            - {table: watchlist, keyColumns: [id]}
+        postgres-broker-bootstrap:
+          kind: drasi.postgres/snapshot
+          config:
+            host: ${env:POSTGRES_HOST:-localhost}
+            port: ${env:POSTGRES_PORT:-5632}
+            database: ${env:POSTGRES_DB:-trading_demo}
+            user: ${env:POSTGRES_USER:-drasi_user}
+            password: ${env:POSTGRES_PASSWORD}
+            sslMode: prefer
+            tables: [limit_orders]
+            tableKeys:
+            - {table: limit_orders, keyColumns: [id]}

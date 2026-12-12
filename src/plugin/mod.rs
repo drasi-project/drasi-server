@@ -231,7 +231,7 @@ pub(crate) fn cli_host_version_info() -> drasi_host_sdk::registry::HostVersionIn
 /// Create an OCI registry client with best-effort signature verification.
 pub(crate) fn cli_registry_client(
     config: drasi_host_sdk::registry::RegistryConfig,
-) -> drasi_host_sdk::registry::OciRegistryClient {
+) -> anyhow::Result<drasi_host_sdk::registry::OciRegistryClient> {
     PluginOperations::build_registry_client(config)
 }
 

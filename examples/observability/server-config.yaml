@@ -6,7 +6,11 @@ persistConfig: false
 enableUi: false
 verifyPlugins: true
 autoInstallPlugins: false
-instances: []
+
+# Each instance is described by its graph definition.
+instances:
+  - definition:
+      version: 1
 
 telemetry:
   profile: "${DRASI_DEMO_PROFILE:-off}"

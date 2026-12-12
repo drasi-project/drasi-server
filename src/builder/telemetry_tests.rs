@@ -13,8 +13,7 @@ use drasi_lib::observability::{
     default_log_level, init_default_subscriber, ComponentLogRuntime, LogPolicy, RootSampling,
     SamplingRatio, TelemetryProfile, TelemetrySettings,
 };
-use drasi_lib::{ComponentId, ComponentName};
-use drasi_source_application::{ApplicationSource, ApplicationSourceConfig};
+use drasi_lib::ComponentName;
 use std::{
     process::Command,
     sync::{
@@ -36,33 +35,11 @@ fn input() -> ComponentName {
     ComponentName::try_new("input").expect("static component name is valid")
 }
 
-// The public Server builder accepts only preconstructed sources. These cases
-// observe when Core invokes a deferred constructor, so register it on the
-// primary Core builder that the Server builder wraps.
-fn with_input_factory<S: drasi_lib::Source + 'static>(
-    mut builder: DrasiServerBuilder,
-    factory: impl FnOnce(ComponentId) -> Result<S> + Send + 'static,
-) -> DrasiServerBuilder {
-    let primary = builder.primary_builder_mut();
-    *primary = std::mem::take(primary).with_source_factory(input(), true, factory);
-    builder
-}
-
 fn source_builder(calls: Arc<AtomicUsize>) -> DrasiServerBuilder {
-    with_input_factory(
-        DrasiServerBuilder::new().with_id("builder-policy"),
-        move |id| {
-            calls.fetch_add(1, Ordering::SeqCst);
-            let (source, _) = ApplicationSource::new(
-                id,
-                ApplicationSourceConfig {
-                    properties: Default::default(),
-                    durability: None,
-                },
-            )?;
-            Ok(source)
-        },
-    )
+    let mut builder = DrasiServerBuilder::new().with_id("builder-policy");
+    let primary = builder.primary_builder_mut();
+    *primary = crate::test_support::with_input(std::mem::take(primary), calls).0;
+    builder
 }
 
 fn borrowed() -> Result<(TelemetryBindings, ComponentLogRuntime)> {
@@ -346,19 +323,21 @@ async fn builder_case(case: &str) -> Result<()> {
         "known-default" => {
             let logging = init_default_subscriber()?;
             let observed = calls.clone();
-            let built = with_input_factory(DrasiServerBuilder::new(), move |id| {
-                assert_eq!(default_log_level()?, Some(log::LevelFilter::Info));
-                observed.fetch_add(1, Ordering::SeqCst);
-                let (source, _) = ApplicationSource::new(
-                    id,
-                    ApplicationSourceConfig {
-                        properties: Default::default(),
-                        durability: None,
+            let built = DrasiServerBuilder::new()
+                .with_definition_yaml("version: 1\nsources:\n  input: {kind: application}\n")
+                .with_application_component(
+                    "input",
+                    move |context: drasi_lib::application::ApplicationContext| {
+                        assert_eq!(default_log_level()?, Some(log::LevelFilter::Info));
+                        observed.fetch_add(1, Ordering::SeqCst);
+                        let (source, _) = drasi_lib::application::ApplicationSource::channel_for(
+                            &context,
+                            std::num::NonZeroUsize::new(64).expect("capacity"),
+                        )?;
+                        Ok(drasi_lib::graph::ConstructedComponent::source(Box::new(source)))
                     },
-                )?;
-                Ok(source)
-            })
-            .build_with_owned_handles()
+                )
+                .build_with_owned_handles()
             .await?;
             timeout(WAIT, built.server.component_by_name(&input())?.wait_started()).await??;
             assert_eq!(calls.load(Ordering::SeqCst), 1);

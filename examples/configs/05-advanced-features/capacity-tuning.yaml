@@ -57,88 +57,66 @@ plugins:
   - ref: reaction/log
   - ref: reaction/profiler
 
+# Each instance is described by its graph definition.
 instances:
-  - id: capacity-tuning-demo
-    defaultPriorityQueueCapacity: "${PRIORITY_QUEUE_CAPACITY:-15000}"
-    defaultDispatchBufferCapacity: "${DISPATCH_BUFFER_CAPACITY:-2000}"
-
-    sources:
-  # High-volume source for testing capacity
-      - kind: mock
-        id: high-throughput
-        autoStart: true
-        dataType:
-          type: generic
-        intervalMs: 50
-
-    queries:
-  # Query with default capacity (inherits server defaults)
-      - name: default-capacity
-        autoStart: true
-        query: |
-          MATCH (n)
-          RETURN n
-        queryLanguage: Cypher
-        inputs:
-          - high-throughput
-
-  # Query with custom high capacity (for burst handling)
-      - name: high-capacity-query
-        autoStart: true
-        query: |
-          MATCH (n)
-          WHERE n.priority = 'high'
-          RETURN n.id AS Id, n.data AS Data
-        queryLanguage: Cypher
-        inputs:
-          - high-throughput
-        priorityQueueCapacity: 50000
-        dispatchBufferCapacity: 5000
-
-  # Query with low capacity (memory constrained)
-      - name: low-capacity-query
-        autoStart: true
-        query: |
-          MATCH (n)
-          RETURN count(n) AS Count
-        queryLanguage: Cypher
-        inputs:
-          - high-throughput
-        priorityQueueCapacity: 1000
-        dispatchBufferCapacity: 100
-
-    reactions:
-      - kind: log
-        id: capacity-monitor
-        queries:
-          - default-capacity
-          - high-capacity-query
-          - low-capacity-query
-        autoStart: true
-        routes:
-          default-capacity:
-            added:
-              template: "[default-capacity] + New record"
-            updated:
-              template: "[default-capacity] ~ Record updated"
-          high-capacity-query:
-            added:
-              template: "[high-capacity-query] + Id={{after.Id}} Data={{after.Data}}"
-            updated:
-              template: "[high-capacity-query] ~ Id={{after.Id}} Data={{after.Data}}"
-          low-capacity-query:
-            added:
-              template: "[low-capacity-query] + Count={{after.Count}}"
-            updated:
-              template: "[low-capacity-query] ~ Count={{after.Count}}"
-
-  # Profiler to monitor performance
-      - kind: profiler
-        id: throughput-profiler
-        queries:
-          - default-capacity
-          - high-capacity-query
-          - low-capacity-query
-        autoStart: true
-        windowSize: 500
-        reportIntervalSecs: 15
+  - definition:
+      version: 1
+      instance:
+        id: capacity-tuning-demo
+      sources:
+        high-throughput:
+          kind: drasi.standard/mock
+          config:
+            dataType:
+              type: generic
+            intervalMs: 50
+      transformers:
+        default-capacity:
+          kind: drasi.query/indexed
+          inputs: [high-throughput]
+          config:
+            query: |
+              MATCH (n)
+              RETURN n
+        high-capacity-query:
+          kind: drasi.query/indexed
+          inputs: [high-throughput]
+          config:
+            query: |
+              MATCH (n)
+              WHERE n.priority = 'high'
+              RETURN n.id AS Id, n.data AS Data
+        low-capacity-query:
+          kind: drasi.query/indexed
+          inputs: [high-throughput]
+          config:
+            query: |
+              MATCH (n)
+              RETURN count(n) AS Count
+      reactions:
+        capacity-monitor:
+          kind: drasi.standard/log
+          inputs: [default-capacity, high-capacity-query, low-capacity-query]
+          config:
+            routes:
+              default-capacity:
+                added:
+                  template: '[default-capacity] + New record'
+                updated:
+                  template: '[default-capacity] ~ Record updated'
+              high-capacity-query:
+                added:
+                  template: '[high-capacity-query] + Id={{after.Id}} Data={{after.Data}}'
+                updated:
+                  template: '[high-capacity-query] ~ Id={{after.Id}} Data={{after.Data}}'
+              low-capacity-query:
+                added:
+                  template: '[low-capacity-query] + Count={{after.Count}}'
+                updated:
+                  template: '[low-capacity-query] ~ Count={{after.Count}}'
+        throughput-profiler:
+          kind: drasi.standard/profiler
+          inputs: [default-capacity, high-capacity-query, low-capacity-query]
+          config:
+            windowSize: 500
+            reportIntervalMs: 15000

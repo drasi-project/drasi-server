@@ -1,8 +1,8 @@
 # Drasi Server remaining work
 
 This is the active list of known gaps, divergences and open decisions for Drasi
-Server on the current drasi-core (native computation ABI 0.1.0, ordinary
-plugin SDK ABI 0.19.0). Core-owned work is tracked in the
+Server on the current drasi-core (one plugin ABI; each hosted instance is one
+graph definition). Core-owned work is tracked in the
 [ComputationGraph remaining work](../../drasi-core/lib/docs/computation-graph-remaining-work.md)
 document and is linked from here only where it affects Server.
 
@@ -19,6 +19,95 @@ impact on Server deployments.
 | Native workflows and clients | [Server, UI and client workflows](#sw-20), [required examples](#sw-25), [native plugin logs](#sw-32), [custom plugin deployment](#sw-33), [native PostgreSQL publications in examples](#sw-41) |
 | Observability | [OTLP log export](#sw-34), [reaction results metric](#sw-36), [stale observability gates](#sw-37) |
 | Build and qualification | [Container suites](#sw-18), [workflow and recovery checks](#sw-21), [honest test runners](#sw-22), [example and tutorial acceptance](#sw-23), [CI selection](#sw-26), [repeated helper tests](#sw-27), [Trading dialog test](#sw-28), [observability test fixtures](#sw-35), [Trading build rewrites a tracked file](#sw-39), [Trading live test](#sw-40) |
+
+## Instances as definitions
+
+Each hosted instance is one graph definition (specification 9.2 item 4). The
+Server's own readable-graph compiler, its legacy component DTOs and the
+solution templates are gone. Components are added and changed one at a time
+through their collections (`/sources`, `/queries`, `/transformers`,
+`/reactions`, `/bootstrap-providers`, `/services`), whose bodies are
+definition entries, or all at once through
+`PUT /api/v1/instances/{instanceId}/definition`.
+Several entries below describe the removed model: [native graph write-back
+(SW-02)](#sw-02) is replaced by exporting each instance's definition on
+write-back, and [the README graph example (SW-13)](#sw-13), [identity provider
+validation (SW-06)](#sw-06) and [secret references (SW-30)](#sw-30) are now
+DrasiLib's definition checks.
+
+<a id="sw-42"></a>
+
+### Clients and tests still on the previous component API (SW-42)
+
+**Issue.** The component endpoints now take and return one format, a
+component's definition entry with its `name`, under one collection per
+component type (`sources`, `queries`, `transformers`, `reactions`,
+`bootstrap-providers`, `services`); status moved to `{name}/status` and
+`GET /instances/{id}/runtime`. The clients below still use the previous
+bodies (`id`, short kinds such as `log`, configuration flattened beside
+`kind`, `?view=full` with `status`, `config` and `links`) and routes this
+Server no longer has. None of them is a mechanical update: each maps legacy
+kinds and settings onto plugin kinds and `config` schemas, which only a
+person or the plugins' schemas can do.
+
+- **Web UI (`ui/`).** `src/api/client.ts` lists with `?view=full` per
+  component and creates with `CreateSourceRequest`/`CreateQueryRequest`/
+  `CreateReactionRequest`; `src/api/types.ts` normalizes those shapes. Needs:
+  read `GET /{collection}` entries and status from `/runtime`; send
+  `{name, kind, config, inputs, ...}` to `POST`/`PUT`/`PATCH`; build forms
+  from `GET /plugins/kinds/{kind}/schema` (`usePluginSchema.ts` still calls
+  `kinds/{category}/{kind}/schema`); drop the computation inspection
+  (`/computation`) and the solutions catalog (`/catalog/solutions`,
+  `/solutions`). `SourcePushPanel.tsx` works with the restored `push` route
+  once its body is a `drasi.network/http-source` event.
+- **VS Code extension (`dev-tools/vscode/drasi-server`).**
+  `drasi-client.ts` reads `?view=full` `config` and applies resource files
+  with `id` through `PUT /sources/{id}`, `POST /queries` and
+  `PUT /reactions/{id}`. Needs: read and write entries by `name` (`PUT
+  /{collection}/{name}`), read status from `/{name}/status`, and build the
+  YAML schema (`schema-provider.ts`) from
+  `GET /instances/{id}/definition/schema` instead of the OpenAPI
+  `SourceConfig`/`QueryConfig`/`ReactionConfig` DTOs, which no longer exist.
+  Its observability, results and attach routes are unchanged.
+- **React client (`dev-tools/react`).** `DrasiClient.ts` reads
+  `queries/{id}?view=full` and `reactions/{id}?view=full`, and
+  `resources.ts` (`readComponent`, `isQueryConfig`) validates the legacy
+  query and SSE reaction configuration and `links.full`. Needs: read the
+  entries (`config.query`, `inputs`; the `drasi.network/sse-reaction`
+  entry's `config` for its endpoint) and `{name}/status`. `results` and
+  `attach` are unchanged; the `/snapshot/:producer` mode reads an SSE
+  reaction's own endpoint and is unaffected.
+- **SSE client example (`examples/native-sse-client`).** Reads
+  `/instances/{id}/computation`, which is removed. Needs: read the SSE
+  reaction's entry from `GET /reactions/{name}`.
+- **Trading app (`examples/trading/app`).** `ensureTradingResources.ts`
+  posts `public/native-computation.json` to `/computation` and creates the
+  SSE reaction through the previous reaction body. Needs: create its queries
+  with `POST /queries` (or one `PUT /definition?mode=merge` of the corpus
+  seed's transformers) and its reaction with `POST /reactions`, regenerate
+  the query bundle as definition entries, and read status from `/runtime`.
+- **Playground app (`examples/playground/app`).** `DrasiClient.ts` uses the
+  previous bodies and `?view=full` for sources, queries and reactions, and
+  the restored `push` route. Needs the same body and status changes as the
+  Web UI.
+
+Removing a component whose recovery state is kept in a durable store
+(`storage` naming a durable store) is refused by DrasiLib while the instance
+runs, even with `data` and `retire`: DrasiLib retires a recovery domain only
+as a whole, from a stopped instance with a durable configuration store, and
+plans no partial removal. The API reports this (`409
+CONFIGURATION_TRANSITION_REQUIRED`); removing one such component needs that
+DrasiLib support.
+
+The interactive `init` wizard writes a starter definition instead of
+prompting for each component; a schema-driven wizard could use
+`GET /api/v1/instances/{instanceId}/definition/schema`. The observability
+integration tests (`tests/observability_*.rs`), the configured-metrics Server
+tests and the solution and persistence suites that drove the removed model
+were deleted with it and need rewriting over definitions. The getting-started,
+playground, observability, github-webhooks and sse-cli READMEs still show the
+previous bodies (their configuration files are definitions).
+**Priority:** High.
 
 ## Persisted instances
 

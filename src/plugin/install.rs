@@ -105,7 +105,6 @@ async fn install_from_local_dir(
                     version: info.version.clone(),
                     digest: String::new(),
                     sdk_version: info.sdk_version.clone(),
-                    abi_family: info.abi_family.clone(),
                     abi_version: info.abi_version.clone(),
                     core_version: String::new(),
                     lib_version: String::new(),
@@ -138,7 +137,6 @@ async fn install_from_local_dir(
                 version: info.version.clone(),
                 digest: String::new(),
                 sdk_version: info.sdk_version.clone(),
-                abi_family: info.abi_family.clone(),
                 abi_version: info.abi_version.clone(),
                 core_version: String::new(),
                 lib_version: String::new(),
@@ -225,10 +223,9 @@ pub async fn install_from_uri(reference: &str, plugins_dir: &std::path::Path) ->
             version: metadata.plugin_version.clone(),
             digest: String::new(),
             sdk_version: metadata.sdk_version.clone(),
-            abi_family: metadata.abi_family.clone(),
-            abi_version: metadata.abi_version.clone(),
+            abi_version: Some(metadata.abi_version.clone()).filter(|s| !s.is_empty()),
             core_version: metadata.core_version.clone(),
-            lib_version: metadata.lib_version.clone(),
+            lib_version: String::new(),
             platform: metadata.target_triple.clone(),
             filename: fetched.filename,
             file_hash: drasi_server::plugin_lockfile::compute_file_hash(&fetched.path).ok(),
@@ -271,7 +268,7 @@ async fn install_from_oci(
         auth,
     };
 
-    let client = cli_registry_client(config);
+    let client = cli_registry_client(config)?;
     let host_info = cli_host_version_info();
     let resolver = PluginResolver::new(&client, &host_info);
 
@@ -330,7 +327,6 @@ async fn install_from_oci(
             version: resolved.version,
             digest: resolved.digest,
             sdk_version: resolved.sdk_version,
-            abi_family: Some(resolved.abi_family),
             abi_version: Some(resolved.abi_version),
             core_version: resolved.core_version,
             lib_version: resolved.lib_version,
@@ -428,7 +424,7 @@ pub async fn install_from_config(
                 default_registry: registry_url,
                 auth,
             };
-            let client = cli_registry_client(reg_config);
+            let client = cli_registry_client(reg_config)?;
 
             let sp = cli_styles::spinner(&format!(
                 "Downloading {} {}...",
@@ -483,7 +479,7 @@ pub async fn install_from_config(
             default_registry: registry_url.clone(),
             auth,
         };
-        let client = cli_registry_client(reg_config);
+        let client = cli_registry_client(reg_config)?;
         let host_info = cli_host_version_info();
         let resolver = drasi_host_sdk::registry::PluginResolver::new(&client, &host_info);
 
@@ -585,7 +581,6 @@ pub async fn install_from_config(
                                 version: resolved.version,
                                 digest: resolved.digest,
                                 sdk_version: resolved.sdk_version,
-                                abi_family: Some(resolved.abi_family),
                                 abi_version: Some(resolved.abi_version),
                                 core_version: resolved.core_version,
                                 lib_version: resolved.lib_version,
@@ -654,7 +649,7 @@ async fn install_from_oci_pattern(
         auth,
     };
 
-    let client = cli_registry_client(config);
+    let client = cli_registry_client(config)?;
     let host_info = cli_host_version_info();
     let resolver = PluginResolver::new(&client, &host_info);
 
@@ -802,7 +797,6 @@ async fn install_from_oci_pattern(
                     version: resolved.version,
                     digest: resolved.digest,
                     sdk_version: resolved.sdk_version,
-                    abi_family: Some(resolved.abi_family),
                     abi_version: Some(resolved.abi_version),
                     core_version: resolved.core_version,
                     lib_version: resolved.lib_version,

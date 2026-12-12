@@ -248,10 +248,10 @@ build-local-test-plugins:
 	case "$$target_dir" in /*) ;; *) target_dir="$(CURDIR)/$$target_dir";; esac; \
 	cd "$$core_root"; \
 	cargo build --locked --lib --target-dir "$$target_dir" \
-		-p drasi-source-mock -p drasi-reaction-log -p drasi-reaction-http -p drasi-bootstrap-scriptfile -p drasi-computation-transformer-query \
-		--features drasi-source-mock/dynamic-plugin,drasi-reaction-log/dynamic-plugin,drasi-reaction-http/dynamic-plugin,drasi-bootstrap-scriptfile/dynamic-plugin,drasi-computation-transformer-query/dynamic-plugin; \
+		-p drasi-source-mock -p drasi-reaction-log -p drasi-reaction-http -p drasi-transformer-query \
+		--features drasi-source-mock/dynamic-plugin,drasi-reaction-log/dynamic-plugin,drasi-reaction-http/dynamic-plugin,drasi-transformer-query/dynamic-plugin; \
 	mkdir -p "$$plugins_dir"; \
-	for plugin in drasi_source_mock drasi_reaction_log drasi_reaction_http drasi_bootstrap_scriptfile drasi_computation_transformer_query; do \
+	for plugin in drasi_source_mock drasi_reaction_log drasi_reaction_http drasi_transformer_query; do \
 		cp "$$target_dir/debug/$(PLUGIN_LIB_PREFIX)$$plugin.$(PLUGIN_LIB_EXT)" "$$plugins_dir/"; \
 	done
 	@echo "=== Test plugins ready in target/debug/plugins/ ==="

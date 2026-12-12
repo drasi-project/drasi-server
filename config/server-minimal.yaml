@@ -4,10 +4,10 @@ port: 8080
 logLevel: info
 persistConfig: true
 # enableUi: true       # Enable the web UI at /ui (default: true)
+
+# Each instance is described by its graph definition.
 instances:
-  - id: 5fe76da1-bce9-4a6d-896a-23a0f9afb762
-    # persistIndex: false  # Enable RocksDB persistent indexing (default: false)
-    # memoryBudgetMiB: 512 # Optional; requires persistIndex: true
-    sources: []
-    reactions: []
-    queries: []
+  - definition:
+      version: 1
+      instance:
+        id: 5fe76da1-bce9-4a6d-896a-23a0f9afb762

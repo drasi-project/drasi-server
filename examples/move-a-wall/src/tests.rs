@@ -6,7 +6,7 @@ use drasi_computation_plugin_sdk::{
 };
 use drasi_computation_transformer_geometry::{GeometryFactory, GEOMETRY};
 use drasi_core::{computation::InMemoryComputationProvider, models::SourceChange};
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use model::{Entity, Shape};
 use source::{Command, SceneSource, Store};
 use std::{num::NonZeroUsize, sync::Arc};

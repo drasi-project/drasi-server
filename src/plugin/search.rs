@@ -69,7 +69,7 @@ pub async fn search(
                 auth,
             };
 
-            let client = cli_registry_client(config);
+            let client = cli_registry_client(config)?;
 
             let sp =
                 cli_styles::spinner(&format!("Searching for {reference} in {registry_url}..."));

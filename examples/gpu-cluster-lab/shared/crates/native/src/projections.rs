@@ -1,7 +1,7 @@
 //! Query definitions over native evidence; registration and PostgreSQL input assembly are separate.
 
 use drasi_lib::{
-    computation::v1::QueryExecutionSettings,
+    graph::QueryExecutionSettings,
     config::{QueryJoinConfig, QueryJoinKeyConfig},
 };
 

@@ -7,7 +7,7 @@ use drasi_host_sdk::computation::NativePlugin;
 use drasi_index_rocksdb::{
     computation::RocksDbComputationProvider, RocksDbMemoryBudget, RocksIndexOptions,
 };
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use gpu_native::inputs::{self, DATABASE_QUERY};
 use serde_json::{json, Value};
 use sqlx::{

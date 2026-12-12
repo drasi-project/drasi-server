@@ -313,7 +313,6 @@ fn endpoints_protocols_and_credentials_are_validated_without_disclosure() {
     for header in [
         json!("plaintext-secret"),
         json!("${HEADER:-plaintext-secret}"),
-        json!({"kind":"Secret","name":"token"}),
     ] {
         let error = config(json!({"tracing":{
             "endpoint":"https://collector/v1/traces","protocol":"http/protobuf",
@@ -505,21 +504,6 @@ telemetry:
         );
         assert!(saved.contains("EnvironmentVariable"));
     }
-    let mut secret = original.clone();
-    secret.telemetry.as_mut().unwrap().tracing.endpoint = Some(ConfigValue::Secret {
-        name: "trace-endpoint".into(),
-    });
-    let saved = serde_yaml::to_string(&secret).unwrap();
-    let restored: DrasiServerConfig = serde_yaml::from_str(&saved).unwrap();
-    assert!(matches!(
-        restored.telemetry.as_ref().unwrap().tracing.endpoint,
-        Some(ConfigValue::Secret { .. })
-    ));
-    assert!(restored
-        .validate()
-        .unwrap_err()
-        .to_string()
-        .contains("early telemetry"));
     for value in [
         json!({"telemetry":{"unknown":true}}),
         json!({"telemetry":{"tracing":{"sample_ratio":0.5}}}),

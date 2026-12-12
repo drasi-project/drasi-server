@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 use crate::instance_registry::InstanceRegistry;
-use drasi_lib::computation::v1::SourceProgressKey;
+use drasi_lib::graph::SourceProgressKey;
 use opentelemetry::{metrics::MeterProvider, KeyValue};
 use opentelemetry_sdk::metrics::SdkMeterProvider;
 
@@ -21,7 +21,7 @@ pub(super) fn register_progress(provider: &SdkMeterProvider, registry: &Instance
                 }
             };
             for (instance_id, instance) in instances {
-                let snapshots = match instance.get_query_progress_metrics() {
+                let snapshots = match instance.query_progress_metrics() {
                     Ok(snapshots) => snapshots,
                     Err(error) => {
                         log::warn!(
@@ -57,6 +57,13 @@ pub(super) fn register_progress(provider: &SdkMeterProvider, registry: &Instance
                         let (kind, id) = match key {
                             SourceProgressKey::Source(id) => ("source", id.to_string()),
                             SourceProgressKey::Stream(id) => ("stream", id.to_string()),
+                            SourceProgressKey::Path { producer, streams } => (
+                                "path",
+                                std::iter::once(producer.to_string())
+                                    .chain(streams.iter().map(ToString::to_string))
+                                    .collect::<Vec<_>>()
+                                    .join("/"),
+                            ),
                         };
                         let mut input_attributes = attributes.to_vec();
                         input_attributes.extend([

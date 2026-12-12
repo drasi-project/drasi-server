@@ -11,84 +11,61 @@ plugins:
   - ref: source/postgres
   - ref: bootstrap/postgres
   - ref: reaction/log
+
+# Each instance is described by its graph definition.
 instances:
-  - id: ccc77569-0c72-4865-ac2b-3cde1ef03d8d
-    persistIndex: false
-    sources:
-      - kind: postgres
-        id: my-postgres
-        autoStart: true
-        bootstrapProvider:
-          kind: postgres
-        host:
-          kind: EnvironmentVariable
-          name: DB_HOST
-          default: localhost
-        port: 5432
-        database: getting_started
-        user: drasi_user
-        password: drasi_password
-        tables:
-          - Message
-        slotName: drasi_slot
-        publicationName: drasi_pub
-        sslMode: prefer
-        tableKeys:
-          - table: Message
-            keyColumns:
-              - MessageId
-    queries:
-      - name: all-messages
-        autoStart: true
-        query: |
-          MATCH (m:Message)
-          RETURN m.MessageId AS MessageId, m.From AS From, m.Message AS Message
-        queryLanguage: GQL
-        middleware: []
-        inputs:
-          - component: my-postgres
-            nodes: []
-            relations: []
-            pipeline: []
-        enableBootstrap: true
-      - name: hello-world-senders
-        autoStart: true
-        query: MATCH (m:Message) WHERE m.Message = 'Hello World' RETURN m.MessageId AS Id, m.From AS Sender
-        queryLanguage: Cypher
-        middleware: []
-        inputs:
-          - component: my-postgres
-            nodes: []
-            relations: []
-            pipeline: []
-        enableBootstrap: true
-      - name: message-counts
-        autoStart: true
-        query: MATCH (m:Message) RETURN m.Message AS MessageText, count(m) AS Count
-        queryLanguage: Cypher
-        middleware: []
-        inputs:
-          - component: my-postgres
-            nodes: []
-            relations: []
-            pipeline: []
-        enableBootstrap: true
-      - name: inactive-senders
-        autoStart: true
-        query: 'MATCH (m:Message) WITH m.From AS MessageFrom, max(drasi.changeDateTime(m)) AS LastMessageTimestamp WHERE LastMessageTimestamp <= datetime.realtime() - duration({ seconds: 20 }) OR drasi.trueLater(LastMessageTimestamp <= datetime.realtime() - duration({ seconds: 20 }), LastMessageTimestamp + duration({ seconds: 20 })) RETURN MessageFrom, LastMessageTimestamp'
-        queryLanguage: Cypher
-        middleware: []
-        inputs:
-          - component: my-postgres
-            nodes: []
-            relations: []
-            pipeline: []
-        enableBootstrap: true
-    reactions:
-      - kind: log
-        id: log-reaction
-        queries:
-          - all-messages
-          - hello-world-senders
-        autoStart: true
-        routes: {}
+  - definition:
+      version: 1
+      instance:
+        id: ccc77569-0c72-4865-ac2b-3cde1ef03d8d
+      sources:
+        my-postgres:
+          kind: drasi.postgres/changes
+          bootstrap:
+            provider: my-postgres-bootstrap
+          config:
+            host: ${env:DB_HOST:-localhost}
+            port: 5432
+            database: getting_started
+            user: drasi_user
+            password: ${env:POSTGRES_PASSWORD}
+            tables: [Message]
+            publication: drasi_pub
+            sslMode: prefer
+            tableKeys:
+            - table: Message
+              keyColumns: [MessageId]
+            coordinatedSnapshot: true
+      bootstrapProviders:
+        my-postgres-bootstrap:
+          kind: drasi.postgres/coordinated-changes-bootstrap
+      transformers:
+        all-messages:
+          kind: drasi.query/indexed
+          inputs: [my-postgres]
+          config:
+            query: |
+              MATCH (m:Message)
+              RETURN m.MessageId AS MessageId, m.From AS From, m.Message AS Message
+            language: gql
+        hello-world-senders:
+          kind: drasi.query/indexed
+          inputs: [my-postgres]
+          config:
+            query: MATCH (m:Message) WHERE m.Message = 'Hello World' RETURN m.MessageId AS Id, m.From AS Sender
+        message-counts:
+          kind: drasi.query/indexed
+          inputs: [my-postgres]
+          config:
+            query: MATCH (m:Message) RETURN m.Message AS MessageText, count(m) AS Count
+        inactive-senders:
+          kind: drasi.query/indexed
+          inputs: [my-postgres]
+          config:
+            query: 'MATCH (m:Message) WITH m.From AS MessageFrom, max(drasi.changeDateTime(m)) AS LastMessageTimestamp WHERE LastMessageTimestamp <= datetime.realtime() - duration({ seconds: 20 }) OR drasi.trueLater(LastMessageTimestamp <= datetime.realtime() - duration({ seconds: 20 }), LastMessageTimestamp + duration({ seconds: 20 })) RETURN MessageFrom, LastMessageTimestamp'
+      reactions:
+        log-reaction:
+          kind: drasi.standard/log
+          inputs: [all-messages, hello-world-senders]
+          config:
+            routes: {}

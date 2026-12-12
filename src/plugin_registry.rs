@@ -12,6 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Plugin registry — re-exported from `drasi-host-sdk`.
+//! The Server's plugin registry: the Host SDK's.
 
-pub use drasi_host_sdk::plugin_registry::{PluginKindInfo, PluginRegistry, RegisteredDescriptor};
+pub use drasi_host_sdk::plugin_registry::PluginRegistry;
+
+/// Registers the plugins linked into the Server: the RocksDB index provider
+/// (`drasi.rocksdb/indexes`), so that a definition's `storage` can name it
+/// without a plugin library.
+pub fn register_core_plugins(registry: &mut PluginRegistry) -> anyhow::Result<()> {
+    let library = drasi_host_sdk::plugins::PluginLibrary::from_definition(
+        drasi_index_rocksdb::provider::plugin()?,
+    )?;
+    registry.register_plugin(library)?;
+    Ok(())
+}

@@ -12,50 +12,57 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! API v1 handler functions with OpenAPI documentation.
+//! API v1 handlers.
 //!
-//! These handlers wrap the shared handler implementations with v1-specific
-//! path annotations for OpenAPI documentation. The actual business logic
-//! is implemented in the shared handlers module.
+//! Each instance's configuration is its graph definition. The definition
+//! endpoints export, apply, merge and preview it whole through DrasiLib, and
+//! read the instance's journal of configuration changes. The entry endpoints
+//! list, create, replace, update and remove one component at a time, in the
+//! format of its definition entry. The component endpoints observe and
+//! operate the running components.
 
-mod computation_handlers;
-mod management_handlers;
-mod query_handlers;
-mod reaction_handlers;
-mod solution_handlers;
-mod source_handlers;
+mod component_handlers;
+mod definition_handlers;
+mod entry_handlers;
+mod source_push;
 
-pub use computation_handlers::*;
-pub use management_handlers::*;
-pub use query_handlers::*;
-pub use reaction_handlers::*;
-pub use solution_handlers::*;
-pub use source_handlers::*;
+pub use component_handlers::*;
+pub use definition_handlers::*;
+pub use entry_handlers::*;
+pub use source_push::*;
 
 use axum::{
     extract::{Extension, Path},
-    http::StatusCode,
-    response::Json,
+    response::{sse::Event, Json},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use std::convert::Infallible;
 use std::sync::Arc;
 
+use crate::api::shared::error::{error_codes, ErrorDetail, ErrorResponse};
 use crate::api::shared::extractor::ConfigBody;
-use crate::api::shared::handlers as shared;
 use crate::api::shared::{
-    ApiResponse, ApiVersionsResponse, HealthResponse, InstanceListItem, StatusResponse,
+    ApiResponse, ApiVersionsResponse, HealthResponse, InstanceLinks, InstanceListItem,
+    InstanceRuntimeInfo, StatusResponse,
 };
+use crate::config::DrasiLibInstanceConfig;
+use crate::instance_host::InstanceHost;
 use crate::instance_registry::InstanceRegistry;
 use crate::persistence::ConfigPersistence;
+use drasi_lib::DrasiLib;
 
-/// Path parameter for instance-specific routes
+/// The URL path prefix of the API version, for links.
+#[derive(Debug, Clone)]
+pub struct ApiPrefix(pub String);
+
+/// Path parameter for instance-specific routes.
 #[derive(Debug, Deserialize)]
 pub struct InstancePath {
     #[serde(rename = "instanceId")]
     pub instance_id: String,
 }
 
-/// Path parameters for resource-specific routes
+/// Path parameters for component-specific routes.
 #[derive(Debug, Deserialize)]
 pub struct ResourcePath {
     #[serde(rename = "instanceId")]
@@ -63,16 +70,66 @@ pub struct ResourcePath {
     pub id: String,
 }
 
-/// Helper to get instance from registry or return error response
-async fn get_instance(
+/// The instance `instance_id`, or a not-found error.
+pub async fn get_instance_or_error(
     registry: &InstanceRegistry,
     instance_id: &str,
-) -> Result<Arc<drasi_lib::DrasiLib>, (StatusCode, String)> {
+) -> Result<Arc<DrasiLib>, ErrorResponse> {
     registry.get(instance_id).await.ok_or_else(|| {
-        (
-            StatusCode::NOT_FOUND,
+        ErrorResponse::new(
+            error_codes::INSTANCE_NOT_FOUND,
             format!("Instance '{instance_id}' not found"),
         )
+    })
+}
+
+pub(crate) fn require_writable(read_only: bool, action: &str) -> Result<(), ErrorResponse> {
+    if read_only {
+        return Err(ErrorResponse::new(
+            error_codes::CONFIG_READ_ONLY,
+            format!("Server is in read-only mode. Cannot {action}."),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn sse_event<T: Serialize>(payload: T) -> Option<Result<Event, Infallible>> {
+    match Event::default().json_data(payload) {
+        Ok(event) => Some(Ok(event)),
+        Err(e) => {
+            log::warn!("Failed to serialize SSE payload: {e}");
+            None
+        }
+    }
+}
+
+pub(crate) async fn sse_event_async<T: Serialize>(payload: T) -> Option<Result<Event, Infallible>> {
+    sse_event(payload)
+}
+
+/// Writes the Server configuration back after an accepted change. A failure
+/// does not undo the change; it is reported to the caller.
+pub(crate) async fn write_back(
+    config_persistence: &Option<Arc<ConfigPersistence>>,
+) -> Option<String> {
+    match config_persistence {
+        Some(persistence) => persistence.write_back().await.err(),
+        None => None,
+    }
+}
+
+pub(crate) fn persistence_error(operation: &str, error: String) -> ErrorResponse {
+    ErrorResponse::new(
+        error_codes::PERSISTENCE_FAILED,
+        format!(
+            "The {operation} was applied, but the Server configuration could not be written back. \
+             Retry the operation or restart the server after fixing the underlying issue."
+        ),
+    )
+    .with_details(ErrorDetail {
+        component_type: None,
+        component_id: None,
+        technical_details: Some(error),
     })
 }
 
@@ -86,7 +143,10 @@ async fn get_instance(
     tag = "API"
 )]
 pub async fn list_api_versions() -> Json<ApiVersionsResponse> {
-    shared::list_api_versions().await
+    Json(ApiVersionsResponse {
+        versions: vec!["v1".to_string()],
+        current: "v1".to_string(),
+    })
 }
 
 /// Check server health
@@ -99,10 +159,13 @@ pub async fn list_api_versions() -> Json<ApiVersionsResponse> {
     tag = "Health"
 )]
 pub async fn health_check() -> Json<HealthResponse> {
-    shared::health_check().await
+    Json(HealthResponse {
+        status: "ok".to_string(),
+        timestamp: chrono::Utc::now(),
+    })
 }
 
-/// List configured DrasiLib instances
+/// List the DrasiLib instances the Server hosts
 #[utoipa::path(
     get,
     path = "/api/v1/instances",
@@ -113,21 +176,55 @@ pub async fn health_check() -> Json<HealthResponse> {
 )]
 pub async fn list_instances(
     Extension(registry): Extension<InstanceRegistry>,
-    Extension(api_prefix): Extension<shared::ApiPrefix>,
+    Extension(api_prefix): Extension<ApiPrefix>,
 ) -> Json<ApiResponse<Vec<InstanceListItem>>> {
-    shared::list_instances(Extension(registry), Extension(api_prefix)).await
+    let instances = registry.list().await;
+    let mut data = Vec::with_capacity(instances.len());
+    for (id, instance) in instances {
+        let source_count = instance.list_sources().await.map(|v| v.len()).unwrap_or(0);
+        let query_count = instance.list_queries().await.map(|v| v.len()).unwrap_or(0);
+        let reaction_count = instance
+            .list_reactions()
+            .await
+            .map(|v| v.len())
+            .unwrap_or(0);
+        let base_path = format!("{}/instances/{id}", api_prefix.0);
+        data.push(InstanceListItem {
+            id: id.clone(),
+            source_count,
+            query_count,
+            reaction_count,
+            links: InstanceLinks {
+                self_link: base_path.clone(),
+                definition: format!("{base_path}/definition"),
+                changes: format!("{base_path}/changes"),
+                runtime: format!("{base_path}/runtime"),
+                sources: format!("{base_path}/sources"),
+                queries: format!("{base_path}/queries"),
+                transformers: format!("{base_path}/transformers"),
+                reactions: format!("{base_path}/reactions"),
+                bootstrap_providers: format!("{base_path}/bootstrap-providers"),
+                services: format!("{base_path}/services"),
+            },
+        });
+    }
+    Json(ApiResponse::success(data))
 }
 
-/// Create a new DrasiLib instance
+/// Create a DrasiLib instance from its definition
+///
+/// The body is an instance of the Server configuration's `instances` list:
+/// its `definition` (or `definitionFile`), the parameter values of the run,
+/// its temporary directory and its configuration store. The instance is
+/// seeded from the definition and started.
 #[utoipa::path(
     post,
     path = "/api/v1/instances",
-    request_body(content = inline(shared::CreateInstanceRequest)),
+    request_body(content = DrasiLibInstanceConfig),
     responses(
         (status = 200, description = "Instance created successfully", body = ApiResponse),
         (status = 400, description = "Invalid instance configuration", body = ErrorResponse),
         (status = 409, description = "Instance already exists"),
-        (status = 500, description = "Internal server error"),
     ),
     tag = "Instances"
 )]
@@ -135,20 +232,69 @@ pub async fn create_instance(
     Extension(registry): Extension<InstanceRegistry>,
     Extension(read_only): Extension<Arc<bool>>,
     Extension(config_persistence): Extension<Option<Arc<ConfigPersistence>>>,
-    Extension(plugins): Extension<Arc<tokio::sync::RwLock<crate::plugin_registry::PluginRegistry>>>,
-    ConfigBody(request): ConfigBody<shared::CreateInstanceRequest>,
-) -> Result<Json<ApiResponse<StatusResponse>>, crate::api::shared::error::ErrorResponse> {
-    shared::create_instance(
-        Extension(registry),
-        Extension(read_only),
-        Extension(config_persistence),
-        Extension(plugins),
-        ConfigBody(request),
-    )
-    .await
+    Extension(host): Extension<InstanceHost>,
+    ConfigBody(config): ConfigBody<DrasiLibInstanceConfig>,
+) -> Result<Json<ApiResponse<StatusResponse>>, ErrorResponse> {
+    require_writable(*read_only, "create instances")?;
+    let invalid = |error: anyhow::Error| {
+        ErrorResponse::new(
+            error_codes::INSTANCE_CREATE_FAILED,
+            "Failed to create the instance",
+        )
+        .with_details(ErrorDetail {
+            component_type: None,
+            component_id: None,
+            technical_details: Some(format!("{error:#}")),
+        })
+    };
+    if let Some(id) = config.declared_id().map_err(invalid)? {
+        if registry.contains(&id).await {
+            return Err(ErrorResponse::new(
+                error_codes::DUPLICATE_RESOURCE,
+                format!("Instance '{id}' already exists"),
+            ));
+        }
+    }
+    let core = host
+        .build(&config, |builder| registry.bind_builder(builder))
+        .await
+        .map_err(invalid)?;
+    let id = core.config().id.clone();
+    let core = Arc::new(core);
+    if let Some(cleanup) = registry.cleanup_handle() {
+        cleanup.retain_core(core.clone())?;
+    }
+    if let Err(error) = registry.publish_instance(id.clone(), core.clone()).await {
+        let retired = match registry.cleanup_handle() {
+            Some(cleanup) => cleanup.retire_core(&core).await,
+            None => core.shutdown().await.map_err(Into::into),
+        };
+        if let Err(shutdown) = retired {
+            log::warn!("Failed to shut down unpublished instance '{id}': {shutdown}");
+        }
+        return Err(ErrorResponse::new(
+            error_codes::DUPLICATE_RESOURCE,
+            format!("Instance '{id}' could not be published: {error}"),
+        ));
+    }
+    crate::managed_configuration::start_instance(&core)
+        .await
+        .map_err(invalid)?;
+    if let Some(persistence) = &config_persistence {
+        persistence.register_instance(id.clone(), config).await;
+    }
+    if let Some(error) = write_back(&config_persistence).await {
+        return Err(persistence_error("instance creation", error));
+    }
+    Ok(Json(ApiResponse::success(StatusResponse {
+        message: format!("Instance '{id}' created"),
+    })))
 }
 
-/// Inspect the sole runtime's identity and the live instance's running state.
+/// Inspect the instance's running state
+///
+/// Whether the instance runs, its configuration revision, and the status of
+/// each of its components.
 #[utoipa::path(
     get,
     path = "/api/v1/instances/{instanceId}/runtime",
@@ -162,47 +308,15 @@ pub async fn create_instance(
 pub async fn get_instance_runtime(
     Extension(registry): Extension<InstanceRegistry>,
     Path(InstancePath { instance_id }): Path<InstancePath>,
-) -> Result<
-    Json<ApiResponse<crate::api::shared::InstanceRuntimeInfo>>,
-    crate::api::shared::ErrorResponse,
-> {
-    let core = shared::get_instance_or_error(&registry, &instance_id).await?;
-    Ok(Json(ApiResponse::success(
-        crate::api::shared::InstanceRuntimeInfo {
-            instance_id,
-            runtime: "computationGraph",
-            running: core.is_running().await,
-        },
-    )))
-}
-
-/// Get a configuration snapshot of an instance
-///
-/// Returns an atomic point-in-time snapshot of all components (sources, queries,
-/// reactions) with their configuration properties and dependency edges.
-/// Data is read from ComputationGraph — the single source of truth.
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/snapshot",
-    params(
-        ("instanceId" = String, Path, description = "DrasiLib instance ID")
-    ),
-    responses(
-        (status = 200, description = "Configuration snapshot"),
-        (status = 404, description = "Instance not found"),
-    ),
-    tag = "Instances"
-)]
-pub async fn get_instance_snapshot(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(InstancePath { instance_id }): Path<InstancePath>,
-) -> Result<Json<ApiResponse<drasi_lib::ConfigurationSnapshot>>, (StatusCode, String)> {
-    let core = get_instance(&registry, &instance_id).await?;
-    match core.snapshot_configuration().await {
-        Ok(snapshot) => Ok(Json(ApiResponse::success(snapshot))),
-        Err(e) => Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("Failed to capture snapshot: {e}"),
-        )),
-    }
+) -> Result<Json<ApiResponse<InstanceRuntimeInfo>>, ErrorResponse> {
+    let core = get_instance_or_error(&registry, &instance_id).await?;
+    let management = core.management_status().await?;
+    Ok(Json(ApiResponse::success(InstanceRuntimeInfo {
+        instance_id,
+        runtime: "computationGraph",
+        running: core.is_running().await,
+        revision: management.revision,
+        converged: management.converged(),
+        components: runtime_status(&core).await?,
+    })))
 }

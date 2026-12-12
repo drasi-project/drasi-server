@@ -22,7 +22,7 @@ class Trading(Qualification):
     def __init__(self, args):
         super().__init__(args, [
             "drasi_computation_source_postgres", "drasi_computation_bootstrap_postgres",
-            "drasi_computation_transformer_query",
+            "drasi_transformer_query",
             "drasi_computation_source_http", "drasi_computation_bootstrap_http", "drasi_reaction_sse",
         ])
         self.api_process = None

@@ -36,13 +36,10 @@ Plugins are loaded at runtime as cdylib shared libraries (`.so`/`.dylib`/`.dll`)
 
 Trading's native `./start-demo.sh` defaults to local mode and requires the matched build from `examples/trading/build-local-plugins.sh`: the native query plugin, PostgreSQL/HTTP source and bootstrap libraries, and the existing SSE output adapter. The build generates the canonical native group from actual factory metadata and the app's query definitions; secret settings remain references. Startup checks source/binary fingerprints, starts an empty instance, and lets the app install its complete fixed-member group before live prices begin. It rejects registry fallback and never recreates configured slots. The ownership-checked Learning tutorial launcher runs this same application with isolated loopback ports and disposable data. Older registry-based devcontainer preparation alone is not the native Trading build. `scripts/install_plugins.py` still supports its separately reviewed registry groups; their historical versions do not describe the current local native ABI or factories. Python 3.11 or later is required. See `docs/main-runtime-integration.md` for provenance and upgrade boundaries.
 
-Ordinary queries require the explicitly selected native query factory.
-Server resolves the unique eligible loaded plugin before configured/API query
-creation; a source-only instance needs none. Include
-`drasi-computation-transformer-query` in local plugin bundles, with the middleware
-features the queries use. Registration also makes its query-authoring recipe
-identity available for canonical native definitions, without selecting an
-implicit default or falling back to the linked reference constructor.
+A query is a transformer of kind `drasi.query/indexed`, from the query plugin
+(`drasi-transformer-query`). Include it in local plugin bundles. The RocksDB
+index provider (`drasi.rocksdb/indexes`) is linked into the Server and
+registered with every plugin registry it loads (`register_core_plugins`).
 
 **Persistent-state upgrade:** all affected numeric groups, including ordinary integer and nested compound keys, need complete authoritative reconstruction of grouping/default state, lazy min/max sets, indexes and output together. The one-time source-rank configuration-hash rebootstrap and named MessagePack writer do not repair malformed old positional records. Strict errors remain visible. Do not delete user state, clear only output rows, or claim an automatic migration.
 
@@ -73,12 +70,15 @@ This repository contains only the server wrapper functionality:
 2. **API** (`src/api/`) - REST API implementation with OpenAPI documentation
    - `v1/` - API version 1 handlers, routes, and OpenAPI spec
    - `v1/plugin_handlers.rs` - Plugin management API endpoints
-   - `shared/` - Common handlers, error types, and response types shared across versions
-   - `shared/extractor.rs` - `ConfigBody<T>` request-body extractor (JSON/YAML content negotiation). New handlers that accept a config request body should use `ConfigBody<T>` rather than `axum::Json<T>` so JSON and YAML are accepted interchangeably. Data-plane proxy endpoints (e.g. `push_source_data`) stay on `axum::Json` to avoid silent YAML→JSON coercion.
+   - `v1/handlers/definition_handlers.rs` - Export, apply, merge, preview, schema and the change journal
+   - `v1/handlers/component_handlers.rs` - Component status, lifecycle, removal, events, logs and query results
+   - `shared/` - Error types and response types shared across versions
+   - `shared/extractor.rs` - `ConfigBody<T>` request-body extractor (JSON/YAML content negotiation). New handlers that accept a config request body should use `ConfigBody<T>` rather than `axum::Json<T>` so JSON and YAML are accepted interchangeably. A definition body is read as YAML text, which JSON also is.
    - `version.rs` - API version constants and utilities
-   - `models/` - Data Transfer Objects (DTOs)
-   - `mappings/` - DTO to domain model conversions
+   - `models/` - Data Transfer Objects (DTOs) and Server-setting values
+   - `mappings/` - Resolution of Server settings
 3. **Builder** (`src/builder.rs`) - Builder pattern for server construction
+   - **Instance host** (`src/instance_host.rs`) - Builds each hosted instance from its definition and the host objects of its run
 4. **Main** (`src/main.rs`) - CLI entry point for standalone server
 5. **Dynamic Loading** (`src/dynamic_loading.rs`) - Runtime plugin loading from shared libraries
 6. **Plugin Operations** (`src/plugin_operations.rs`) - Shared plugin management service used by CLI, init, startup, and API
@@ -116,116 +116,18 @@ does not synthesize a `__component_graph__` entry in the ordinary source catalog
 
 ### Configuration File Support
 
-DrasiServer supports YAML configuration files for defining server settings and queries.
-Only Server-wide settings belong at the root. Instance IDs, providers, storage,
-sources, queries, reactions and computation definitions belong in `instances`.
-An absent or empty list starts an empty Server; do not synthesize a default
-instance or route component operations to the first instance.
-ComputationGraph is unconditional. Do not add runtime selectors: root/per-instance
-`executionMode`, `--execution-mode`, and builder mode methods have been removed.
-Reject obsolete configuration fields with removal guidance, including values
-that previously selected ComputationGraph.
-
-```bash
-cargo run -- --config config/server.yaml
-```
-
-**Example configuration file:**
-```yaml
-apiVersion: drasi.io/v1
-
-# Server identification
-host: "0.0.0.0"
-port: 8080
-logLevel: "info"
-persistConfig: true  # Enable persistence (default)
-verifyPlugins: true  # Enable cosign signature verification for downloaded plugins (default: true)
-enableUi: true       # Enable the web UI at /ui (default: true)
-
-# Hot-reload plugin settings (default: all disabled)
-# hotReloadPlugins: false          # Enable filesystem watching for plugin changes
-# hotReloadDebounceMs: 2000        # Debounce window in milliseconds
-
-# Optional trusted identities for plugin signature verification
-# trustedIdentities:
-#   - issuer: "https://accounts.google.com"
-#     subjectPattern: "builder@my-org.iam.gserviceaccount.com"
-
-# Optional state store for plugin state persistence
-# stateStore:
-#   kind: redb
-#   path: ./data/state.redb
-
-# Optional capacity defaults (cascades to queries/reactions)
-# Supports environment variables like other fields
-# defaultPriorityQueueCapacity: 10000
-# defaultPriorityQueueCapacity: "${PRIORITY_QUEUE_CAPACITY:-10000}"
-# defaultDispatchBufferCapacity: 1000
-# defaultDispatchBufferCapacity: "${DISPATCH_BUFFER_CAPACITY:-1000}"
-
-# CORS allowed origins (default: empty = all origins permitted)
-# When set, only listed origins are allowed for cross-origin requests.
-# corsAllowedOrigins:
-#   - "http://localhost:3000"
-#   - "https://dashboard.example.com"
-
-# Optional PER-INSTANCE bootstrap providers, under instances[].bootstrapProviders,
-# referenced by that instance's sources via
-# `bootstrapProvider: <id>`. Declaring a provider here lets multiple sources
-# share one definition. Each referencing source instantiates its own provider
-# instance from this config (non-singleton).
-#   bootstrapProviders:  # inside the same instance as the source
-#   - kind: postgres
-#     id: pg-bootstrap
-#     host: localhost
-#     port: 5432
-#     database: mydb
-#     user: drasi
-#     password: "${PG_PASSWORD}"
-#     tables: [Message]
-#
-# A source then references it by id (see the sources block below):
-#   sources:
-#     - kind: postgres
-#       id: my-source
-#       bootstrapProvider: pg-bootstrap   # reference to that instance's entry
-#
-# Sources may also define a bootstrap provider INLINE (a mapping instead of a
-# string). An inline provider of the SAME kind as its source inherits the
-# source's connection fields, so it needs no duplication:
-#   bootstrapProvider:
-#     kind: postgres
-
-# Sources (parsed into plugin instances)
-instances:
-  - id: "my-server" # Unique server ID (defaults to UUID if not specified)
-
-# Server settings
-    persistIndex: false # Use RocksDB for persistent indexing (default: false, uses in-memory)
-    sources:
-      - kind: mock
-        id: "sensors"
-        autoStart: true
-
-# Queries
-    queries:
-      - id: "high-temp"
-        query: "MATCH (s:Sensor) WHERE s.temperature > 75 RETURN s"
-        queryLanguage: Cypher
-        inputs:
-          - "sensors"
-        autoStart: true
-
-# Reactions
-    reactions:
-      - kind: log
-        id: "log-temps"
-        queries:
-          - "high-temp"
-        autoStart: true
-```
-
-For one or more DrasiLib instances, use the `instances` array; root-level instance settings and first-instance fallback routes are not supported:
+Only Server-wide settings belong at the root. Each entry of `instances` is one
+hosted DrasiLib instance, described by one graph definition: inline
+(`definition`) or in a file (`definitionFile`), with the parameter values of the
+run (`parameters`), its `temporaryDirectory` and an optional
+`configurationStore`. Everything the graph does (components, stores, secret
+stores, identity providers, defaults, instance settings) is in the definition;
+do not add Server fields that restate it. An absent or empty list starts an
+empty Server; do not synthesize a default instance or route component
+operations to the first instance. ComputationGraph is unconditional; reject
+obsolete fields (`executionMode`, the retired per-instance `id`, `sources`,
+`queries`, `reactions`, `persistIndex`, `stateStore`, `computation`, ...) as
+unknown fields.
 
 ```yaml
 apiVersion: drasi.io/v1
@@ -235,155 +137,91 @@ logLevel: "info"
 persistConfig: true
 
 instances:
-  - id: "analytics"
-    persistIndex: true
-    stateStore:
-      kind: redb
-      path: ./data/analytics-state.redb
-    sources:
-      - kind: mock
-        id: "sensors"
-        autoStart: true
-    queries:
-      - id: "high-temp"
-        query: "MATCH (s:Sensor) WHERE s.temperature > 75 RETURN s"
-        queryLanguage: Cypher
-        inputs:
-          - "sensors"
-  - id: "monitoring"
-    sources: []
-    queries: []
-    reactions: []
+  - definition:
+      version: 1
+      instance: {id: my-server}
+      sources:
+        sensors:
+          kind: drasi.standard/mock
+          config: {dataType: {type: sensorReading}, intervalMs: 1000}
+      transformers:
+        high-temp:
+          kind: drasi.query/indexed
+          inputs: [sensors]
+          config:
+            query: MATCH (s:SensorReading) WHERE s.temperature > 75 RETURN s.sensor_id AS id
+      reactions:
+        log-temps:
+          kind: drasi.standard/log
+          inputs: [high-temp]
+  - definitionFile: graphs/monitoring.yaml
+    parameters: {THRESHOLD: 30}
 ```
+
+`src/instance_host.rs` builds each instance: the plugin registry's factories,
+its provider registry, the Host SDK's resource resolver, the parameters, the
+temporary directory, the configuration store, and the definition, which
+DrasiLib compiles and stores. The Server keeps no copy of the configuration and
+no graph compiler of its own; a definition's problems are DrasiLib's.
 
 The REST API requires `/api/v1/instances/{instanceId}/...` for every component
 operation. No unscoped or first-instance component routes are registered.
 
-**Important**: Sources and reactions are plugins that must be provided programmatically or via the configuration file's tagged enum format. Queries can also be defined via configuration files.
-
-### Write-Ahead Log (WAL)
-
-Every DrasiLib instance is unconditionally wired with a durable, redb-backed
-write-ahead log for source events (`drasi-wal-redb::RedbWalProvider`, attached
-via `builder.with_wal_provider(...)`). The WAL is created under
-`./data/<instance-key>/wal/`, where `<instance-key>` is `instance_storage_key()`
-applied to the instance ID (a hex-encoded, path-traversal-safe form). The
-per-source redb files inside that directory are created lazily on first append.
-
-Unlike `persistIndex` (RocksDB query indexes) and `stateStore` (plugin state),
-the WAL is **always on** and there is currently no config field to disable it.
-This is an intentional design choice: durability of source events is treated as
-a baseline guarantee rather than an opt-in. The wiring lives in `server.rs`
-(config/startup path) and `instance_handlers.rs` (REST API create path).
-Operators should account for this directory in disk-usage planning and mount a
-volume for `./data/` in containerized deployments.
-
 ### Configuration Persistence
 
-Persistence uses a snapshot-based approach: `ConfigPersistence::save()` calls
-`snapshot_computation_configuration()` on each DrasiLib instance. ComputationGraph is the
-authoritative runtime state. The server preserves config-only references and
-settings separately, but must not keep a shadow runtime graph. YAML is
-reconstructed from the live graph and preserved configuration without selectors.
-The optional per-instance `computation` section accepts readable `graph`
-declarations or a version-1 factory-only `DesiredTopology` under `definition`.
-Resolve readable declarations using the actual registered factories, without
-constructing components or opening resources just to discover metadata.
-Both use the same graph owner, explicit host resource recipes and startup
-policies. Saved snapshots retain the canonical expanded `definition`, not a
-shadow authoring graph. Managed seeds must resolve only inside the deferred
-first-initialization callback; accepted stored state overrides obsolete seeds.
-Do not infer missing recipes
-from object pointers or persist resolved secrets in place of references. Unsupported
-external bindings must fail persistence and be rejected before cloning ordinary
-components. Full configuration snapshots are administrative data, not public topology.
+DrasiLib's stored configuration is the only source of truth. With a
+configuration store, the definition seeds the instance only once; without one,
+it seeds every start. When `persistConfig` is on, `ConfigPersistence::save()`
+exports each instance's current definition (`export_definition`, normal form,
+with `instance.id`) and writes it back where the instance's configuration names
+it: inline, or to its `definitionFile`. References are written as stored; a
+secret is never resolved into the file.
 
 DrasiServer separates two independent concepts:
 
 1. **Persistence** - Whether API changes are saved to the config file
 2. **Read-Only Mode** - Whether API changes are allowed at all
 
-**Persistence is enabled when:**
-- Config file is provided on startup (`--config path/to/config.yaml`)
-- Config file is writable
-- `persistConfig: true` in server settings (default)
-
-**Persistence is disabled when:**
-- No config file provided (server starts with empty configuration)
-- Config file is read-only
-- `persistConfig: false` in server settings
-
-**Read-Only mode is enabled ONLY when:**
-- Config file is not writable (file permissions prevent writing)
-
-**Important distinction:**
-- `persistConfig: false` → API mutations are allowed but NOT saved to config file
-- Read-only config file → API mutations are blocked entirely
-- This allows dynamic query creation without persistence (useful for programmatic usage)
-
-**Behavior:**
-- When persistence enabled: `save()` snapshots component state from ComputationGraph and writes to YAML using atomic writes (temp file + rename) to prevent corruption
-- When persistence disabled: API mutations work but changes are lost on restart
-- When read-only: all create/delete operations via API are rejected
+**Persistence is enabled when** a config file is provided and writable and
+`persistConfig: true` (default). **Read-Only mode is enabled ONLY when** the
+config file is not writable: API mutations are then rejected.
+`persistConfig: false` allows API mutations but does not save them.
 
 ### Builder-Based Configuration
 
-DrasiServer also supports a builder pattern for programmatic configuration. Sources, reactions, and state store providers are provided as plugin instances. `query_plugin` is the selected native query plugin, for example `drasi_host_sdk::computation::NativePlugin::from_definition(drasi_computation_transformer_query::plugin()?)?`. `with_query_config` takes the query's name, its Cypher text and the names of its inputs:
+`DrasiServerBuilder` builds instances programmatically. With a plugin registry,
+every instance gets its factories, provider registry and the Host SDK's resource
+resolver; the primary instance is seeded from a definition, and a program
+supplies its application components:
 
 ```rust
-use drasi_lib::ComponentName;
-use drasi_server::DrasiServerBuilder;
-use drasi_state_store_redb::RedbStateStoreProvider;
-use std::sync::Arc;
-
-// Create a state store provider (optional)
-let state_store = RedbStateStoreProvider::new("./data/state.redb")?;
+use drasi_server::{DrasiServerBuilder, PluginRegistry};
 
 let server = DrasiServerBuilder::new()
-    .with_id("my-server")
     .with_host_port("0.0.0.0", 8080)
-    .with_query_factory(query_plugin.query_factory()?)  // Explicit native query implementation
-    .with_state_store_provider(Arc::new(state_store))  // Optional: for plugin state persistence
-    .with_allow_external_component_ids(true)  // Required for preconstructed plugin instances
-    .with_source(ComponentName::try_new("my-source")?, my_source_instance)  // Plugin instance
-    .with_query_config("my-query", "MATCH (n) RETURN n", vec!["my-source".to_string()])?
-    .with_reaction(ComponentName::try_new("my-reaction")?, my_reaction_instance)  // Plugin instance
+    .with_plugin_registry(plugins)          // e.g. statically linked plugins
+    .with_definition_yaml(definition_text)  // the primary instance's graph
+    .with_application_component("input", constructor)
     .build()
     .await?;
 
 server.run().await?;
 ```
 
-### Component Types
-
-**Internal Sources:**
-- `postgres` - Direct PostgreSQL connection
-- `postgres_replication` - PostgreSQL WAL replication
-- `http` - HTTP endpoint polling
-- `grpc` - gRPC streaming
-- `mock` - Testing source
-- `application` - Programmatic API
-
-**Internal Reactions:**
-- `http` - HTTP webhook
-- `grpc` - gRPC stream
-- `sse` - Server-Sent Events
-- `log` - Console logging
-- `application` - Programmatic API
+`DrasiServer::prepare_with_plugin_registry` runs a configuration file with a
+plugin registry the program populated instead of a plugins directory.
 
 ## Testing Approach
 
 ### Test Organization
-- Unit tests: In module files or `src/*/tests.rs`
-- Integration tests: `tests/*.rs`
-- API tests: `tests/api/`
-- Protocol tests: `tests/grpc/`, `tests/http/`, `tests/postgres/`
+- Unit tests: In module files or `src/*/tests.rs`; `src/test_support.rs` links the
+  query, mock source and log reaction plugins statically and seeds instances from
+  definitions with application sources the test feeds
+- Server tests over definitions: `src/server/definition_tests.rs` (seeding,
+  apply, preview and the journal through the REST API)
+- Integration tests: `tests/*.rs`; `tests/example_configs_validation_test.rs`
+  loads every example configuration and compiles those built from linked kinds
 - End-to-end tests: Files ending with `_e2e_test.rs`
-- Host-SDK integration tests: `../drasi-core/components/host-sdk/tests/integration_test.rs`
-  - Tests load real cdylib plugins (mock source, log reaction) and exercise the full
-    dynamic loading pipeline including metadata validation, callbacks, factory invocation,
-    and lifecycle management through FFI vtables.
-  - Prerequisites: build plugins in drasi-core with `make build-test-plugins`
 
 ### Running Tests
 - Always run `cargo test` before committing
@@ -403,38 +241,35 @@ The server exposes a versioned REST API on port 8080 by default. All API endpoin
 
 ### Instance Management
 
-- `GET /api/v1/instances` - List all DrasiLib instances
-- `GET /api/v1/instances/{instanceId}/snapshot` - Get configuration snapshot of an instance
-- `POST /api/v1/instances/{instanceId}/clone` - Clone components from another instance
+- `GET /api/v1/instances` - List the hosted instances
+- `POST /api/v1/instances` - Create and start an instance; the body is an `instances` entry
+- `GET /api/v1/instances/{instanceId}/runtime` - Whether the instance runs, its revision, convergence and each component's status
 
-### Component Management (Instance-Specific)
+### Definitions
 
-Sources:
-- `GET /api/v1/instances/{instanceId}/sources` - List sources
-- `POST /api/v1/instances/{instanceId}/sources` - Create source (returns 409 if exists)
-- `PUT /api/v1/instances/{instanceId}/sources/{id}` - Upsert source (create or update)
-- `GET /api/v1/instances/{instanceId}/sources/{id}` - Get source status
-- `DELETE /api/v1/instances/{instanceId}/sources/{id}` - Delete source
-- `POST /api/v1/instances/{instanceId}/sources/{id}/start` - Start source
-- `POST /api/v1/instances/{instanceId}/sources/{id}/stop` - Stop source
+- `GET /api/v1/instances/{instanceId}/definition` - Export (`?exact=true`; `Accept: application/yaml` for YAML)
+- `PUT /api/v1/instances/{instanceId}/definition` - Apply (`?mode=replace|merge&requestId=&expectedRevision=&eraseData=&keepData=&retire=`); returns the receipt and the recorded change
+- `POST /api/v1/instances/{instanceId}/definition/preview` - The change an apply would make
+- `GET /api/v1/instances/{instanceId}/definition/schema` - The definition schema of the registered kinds
+- `GET /api/v1/instances/{instanceId}/changes?after=N` - The journal of configuration changes
+- `POST /api/v1/instances/{instanceId}/clone` - Merge another instance's definition into this one
 
-Queries:
-- `GET /api/v1/instances/{instanceId}/queries` - List queries
-- `POST /api/v1/instances/{instanceId}/queries` - Create query (returns 409 if exists)
-- `GET /api/v1/instances/{instanceId}/queries/{id}` - Get query config
-- `DELETE /api/v1/instances/{instanceId}/queries/{id}` - Delete query
-- `POST /api/v1/instances/{instanceId}/queries/{id}/start` - Start query
-- `POST /api/v1/instances/{instanceId}/queries/{id}/stop` - Stop query
-- `GET /api/v1/instances/{instanceId}/queries/{id}/results` - Get query results
+### Components (Instance-Specific)
 
-Reactions:
-- `GET /api/v1/instances/{instanceId}/reactions` - List reactions
-- `POST /api/v1/instances/{instanceId}/reactions` - Create reaction (returns 409 if exists)
-- `PUT /api/v1/instances/{instanceId}/reactions/{id}` - Upsert reaction (create or update)
-- `GET /api/v1/instances/{instanceId}/reactions/{id}` - Get reaction status
-- `DELETE /api/v1/instances/{instanceId}/reactions/{id}` - Delete reaction
-- `POST /api/v1/instances/{instanceId}/reactions/{id}/start` - Start reaction
-- `POST /api/v1/instances/{instanceId}/reactions/{id}/stop` - Stop reaction
+Each component type has a collection: `sources`, `queries` (the query
+transformers), `transformers`, `reactions`, `bootstrap-providers` and
+`services` (`src/api/v1/handlers/entry_handlers.rs`). Each has list, `POST`
+create, get, `PUT` replace, `PATCH` (JSON merge patch), `DELETE` and
+`{name}/status`. A component's body is its definition entry with its `name`.
+Create, replace and update merge that one entry (`ApplyMode::Merge`); a
+removal applies the exported definition without it (`ApplyMode::Replace`) at
+the revision it was exported from. Every edit takes `requestId` and
+`expectedRevision`, a removal `data=keep|erase` and `retire=true`, and returns
+the revision and the change. `sources`, `queries` and `reactions` also have
+`start`, `stop`, `events`, `events/stream`, `logs`, `logs/stream`; queries
+have `results` and `attach`; sources have `push`, a proxy to a
+`drasi.network/http-source` listener (`source_push.rs`). Refused bodies
+return `issues`, each at its location in the definition.
 
 ### Plugin Management (Server-Wide)
 
@@ -443,9 +278,8 @@ Plugin endpoints are server-wide (not per-instance) since plugins are shared acr
 - `GET /api/v1/plugins/{pluginId}` - Get plugin details
 - `POST /api/v1/plugins/load` - Load a plugin from disk
 - `POST /api/v1/plugins/install` - Install from remote OCI registry
-- `GET /api/v1/plugins/{pluginId}/dependents` - List dependent components
-- `GET /api/v1/plugins/kinds` - List all available kinds (sources, reactions, bootstrappers)
-- `GET /api/v1/plugins/kinds/{category}/{kind}/schema` - Get config schema for a kind
+- `GET /api/v1/plugins/kinds` - List every registered component, bootstrap and provider kind
+- `GET /api/v1/plugins/kinds/{kind}/schema` - Get the `config` schema of a component kind
 
 ## Important Patterns
 
@@ -456,7 +290,7 @@ Drasi Server uses a three-layer error pattern aligned with drasi-lib:
 **Layer 1 — HTTP handlers → `ErrorResponse`:**
 All API error responses use `ErrorResponse` from `src/api/shared/error.rs`, which implements
 `IntoResponse` to automatically set the HTTP status code and serialize a structured
-`{code, message, details?}` JSON body. Handlers return `Result<Json<ApiResponse<T>>, ErrorResponse>`.
+`{code, message, details?, issues?}` JSON body; `issues` locates each problem of a refused definition or component. Handlers return `Result<Json<ApiResponse<T>>, ErrorResponse>`.
 
 ```rust
 // Good: handler returns ErrorResponse on failure
@@ -473,7 +307,7 @@ Ok(Json(ApiResponse::error("something failed")))  // ← Wrong status code!
 ```
 
 **Layer 2 — Server services → `anyhow::Result`:**
-Internal modules (server.rs, persistence.rs, factories.rs, plugin_orchestrator.rs, config/)
+Internal modules (server.rs, persistence.rs, instance_host.rs, plugin_orchestrator.rs, config/)
 use `anyhow::Result` with `.context()` for rich error chains. These convert to `ErrorResponse`
 at the handler boundary via `From<anyhow::Error>`.
 
@@ -495,15 +329,11 @@ or add new ones — never use ad-hoc string error codes.
   Underlying technical errors (`e.to_string()`, file paths, `DrasiError`
   internals) belong in `ErrorDetail::technical_details`.
 
-**Persistence failures:** Mutating handlers (create/delete source/query/
-reaction, instance create, clone, etc.) call `persist_after_operation` which
-returns `Result<(), ErrorResponse>`. If persistence fails after the in-memory
-mutation has already succeeded, the helper returns `PERSISTENCE_FAILED` (HTTP
-500) — handlers `?`-propagate this. The error message states explicitly that
-the change was applied in memory but not persisted; the underlying
-filesystem error (`e.to_string()`) is in `ErrorDetail::technical_details`.
-Operators must retry the operation or restart after fixing the underlying
-issue, since the runtime is now ahead of the on-disk YAML.
+**Persistence failures:** After an accepted change, handlers write the Server
+configuration back. A failed write does not undo the change: apply and clone
+report it in the response's `writeBackError`; removal and instance creation
+return `PERSISTENCE_FAILED` (HTTP 500) with the underlying error in
+`ErrorDetail::technical_details`.
 
 ### Async/Await
 - All I/O operations are async using Tokio
@@ -516,14 +346,8 @@ issue, since the runtime is now ahead of the on-disk YAML.
 - Plugin registry uses `Arc<RwLock<PluginRegistry>>` for concurrent read/write access
 - Configuration persisted to YAML files (when persistence enabled)
 - In-memory state for active components
-- Create/upsert success acknowledges node addition, not readiness. Initialization
-  and auto-start health are observed on the node; explicit start waits and reports
-  failures. Clone and solution deployment retain added nodes on partial failure.
-
-### Bootstrap Mechanism
-- Queries can request initial data from sources
-- Sources filter bootstrap data by labels from Cypher queries
-- Bootstrap completes before normal data flow begins
+- An accepted apply acknowledges the stored configuration, not readiness; the
+  running graph then converges on it.
 
 ### Logging Conventions
 
@@ -564,24 +388,7 @@ println!("  API Port: {}", port);
 
 ## Library Usage
 
-The server can be used as a library in other Rust projects:
-
-```rust
-use drasi_lib::ComponentName;
-use drasi_server::DrasiServerBuilder;
-
-let server = DrasiServerBuilder::new()
-    .with_id("my-server")
-    .with_host_port("0.0.0.0", 8080)
-    .with_query_factory(query_plugin.query_factory()?)
-    .with_allow_external_component_ids(true)
-    .with_source(ComponentName::try_new("my-source")?, my_source)
-    .with_query_config("my-query", "MATCH (n) RETURN n", vec!["my-source".to_string()])?
-    .build()
-    .await?;
-
-server.run().await?;
-```
+See [Builder-Based Configuration](#builder-based-configuration).
 
 ## Dependencies
 
@@ -595,14 +402,12 @@ server.run().await?;
 
 ### Important Notes
 - The core functionality is provided by the external `drasi-lib` library
-- Plugins (sources, reactions, bootstrappers) use `cdylib` crate-type and export `drasi_plugin_init()` / `drasi_plugin_metadata()` entry points
-- Plugins are loaded as self-contained cdylib `.so`/`.dylib`/`.dll` files at runtime via `drasi-host-sdk`
-- Each cdylib plugin has its own tokio runtime and communicates with the host via `#[repr(C)]` vtable structs (stable C ABI)
-- Plugin metadata validation checks SDK version (major.minor match) and target triple at load time
+- Plugins use the `cdylib` crate-type and export the plugin ABI (`drasi_plugin_metadata` / `drasi_plugin_entry`)
+- Plugins are loaded as cdylib `.so`/`.dylib`/`.dll` files at runtime via `drasi-host-sdk`
+- Plugin metadata validation checks the plugin ABI version and the target triple at load time
 - All data processing logic resides in drasi-lib
 - This repository focuses on API and server lifecycle management
 - Plugin signature verification is enabled by default (`verifyPlugins: true` in config). Use `--skip-verification` CLI flag or `verifyPlugins: false` to disable. Uses Sigstore/cosign keyless verification against the Rekor transparency log.
 - **Plugin lifecycle management**: Plugins can be loaded and installed at runtime via the `/api/v1/plugins/` API. Dynamic upgrade/replacement of a running plugin is not currently supported — restart the server to replace a plugin.
 - **Plugin registry is mutable**: Uses `Arc<RwLock<PluginRegistry>>` — shared types (PluginRegistry, PluginLockfile, PluginLifecycleManager, PluginWatcher) live in `drasi-host-sdk`, re-exported by this repo
-- **Component metadata**: Sources and reactions retain plugin identity/version on authoritative graph nodes; inspect via public DrasiLib APIs
 - **Shared plugin operations**: `PluginOperations` in `src/plugin_operations.rs` provides the single source of truth for plugin management used by CLI, init, startup, and API

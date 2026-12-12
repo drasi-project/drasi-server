@@ -46,7 +46,6 @@ where
         ConfigValue::EnvironmentVariable { name, default } => {
             Ok(ConfigValue::EnvironmentVariable { name, default })
         }
-        ConfigValue::Secret { name } => Ok(ConfigValue::Secret { name }),
     }
 }
 

@@ -1,6 +1,6 @@
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use gpu_native::projections;
 use serde_json::{json, Value};
 use std::{

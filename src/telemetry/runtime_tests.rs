@@ -5,13 +5,12 @@ use super::TelemetryBindings;
 use anyhow::{Context, Result};
 use drasi_lib::{
     observability::{
-        ComponentLogRuntime, ComponentLogType, LogLevel, LogMessage, LogPolicy,
-        MetricRegistrationContext, OpenTelemetryContextAdapter, RootSampling, SamplingRatio,
-        TelemetryOptions, TelemetryProfile, TelemetrySettings,
+        ComponentLogRuntime, LogLevel, LogMessage, LogPolicy, MetricRegistrationContext,
+        OpenTelemetryContextAdapter, RootSampling, SamplingRatio, TelemetryOptions,
+        TelemetryProfile, TelemetrySettings,
     },
-    ComponentId, ComponentName, DrasiLib, DrasiLibBuilder,
+    ComponentName, DrasiLib, DrasiLibBuilder,
 };
-use drasi_source_application::{ApplicationSource, ApplicationSourceConfig};
 use metrics_exporter_prometheus::PrometheusBuilder;
 use std::{
     sync::{
@@ -113,24 +112,8 @@ fn input_name() -> ComponentName {
     ComponentName::try_new("input").expect("static component name is valid")
 }
 
-fn application_source(id: ComponentId) -> Result<ApplicationSource> {
-    let (source, _) = ApplicationSource::new(
-        id,
-        ApplicationSourceConfig {
-            properties: Default::default(),
-            durability: None,
-        },
-    )?;
-    Ok(source)
-}
-
 fn source_builder(id: &str, calls: Arc<AtomicUsize>) -> DrasiLibBuilder {
-    DrasiLib::builder()
-        .with_id(id)
-        .with_source_factory(input_name(), true, move |id| {
-            calls.fetch_add(1, Ordering::SeqCst);
-            application_source(id)
-        })
+    crate::test_support::with_input(DrasiLib::builder().with_id(id), calls).0
 }
 
 fn logging() -> Result<ComponentLogRuntime> {
@@ -283,7 +266,7 @@ async fn off_does_not_close_borrowed_logging() -> Result<()> {
         "before Core shutdown",
         "off",
         input.id().clone(),
-        ComponentLogType::Source,
+        drasi_lib::ComponentSemanticKind::Source,
     );
     let key = before.key();
     assert!(attached.try_log(before));
@@ -297,7 +280,7 @@ async fn off_does_not_close_borrowed_logging() -> Result<()> {
         "after Core shutdown",
         "off",
         input.id().clone(),
-        ComponentLogType::Source,
+        drasi_lib::ComponentSemanticKind::Source,
     )));
     logging.flush().await?;
     let history = logging.registry().get_history_by_key(&key).await;
@@ -363,11 +346,11 @@ async fn prebuilt_validation_rejects_exposed_mismatch() -> Result<()> {
         ("metric filters", settings.clone().exclude_metrics("other")),
         (
             "native metrics requirement",
-            settings.clone().require_native_metrics(),
+            settings.clone().require_plugin_metrics(),
         ),
         (
             "native query requirement",
-            settings.clone().require_native_query_observations(),
+            settings.clone().require_plugin_query_observations(),
         ),
     ];
     for (case, settings) in mismatches {
@@ -446,14 +429,23 @@ async fn builder_borrowed_policy_reaches_every_core_on_one_recorder() -> Result<
     let bindings = TelemetryBindings::new(metrics_only(), logging.clone())
         .with_metric_context(context.clone());
     let calls = Arc::new(AtomicUsize::new(0));
-    // The Server builder accepts only preconstructed primary sources; the
-    // additional Core below still exercises a deferred Core constructor.
-    calls.fetch_add(1, Ordering::SeqCst);
-    let primary_source = application_source(ComponentId::generate())?;
+    let primary_calls = calls.clone();
     let preparation = crate::DrasiServerBuilder::new()
         .with_id("server-primary")
-        .with_allow_external_component_ids(true)
-        .with_source(input_name(), primary_source)
+        .with_definition_yaml("version: 1\nsources:\n  input: {kind: application}\n")
+        .with_application_component(
+            "input",
+            move |context: drasi_lib::application::ApplicationContext| {
+                primary_calls.fetch_add(1, Ordering::SeqCst);
+                let (source, _) = drasi_lib::application::ApplicationSource::channel_for(
+                    &context,
+                    std::num::NonZeroUsize::new(64).expect("capacity"),
+                )?;
+                Ok(drasi_lib::graph::ConstructedComponent::source(Box::new(
+                    source,
+                )))
+            },
+        )
         .with_telemetry_bindings(TelemetryBindings::new(metrics_only(), logging.clone()))
         .with_telemetry_bindings(bindings)
         .add_instance_builder(
@@ -471,7 +463,7 @@ async fn builder_borrowed_policy_reaches_every_core_on_one_recorder() -> Result<
     ));
     for id in ["server-primary", "server-secondary"] {
         let core = built.servers.get(id).context("actual Core ID missing")?;
-        assert_eq!(core.get_config().id, id);
+        assert_eq!(core.config().id, id);
         assert_eq!(core.telemetry().policy().profile(), TelemetryProfile::Basic);
         assert_eq!(
             core.telemetry()

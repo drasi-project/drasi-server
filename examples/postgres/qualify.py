@@ -55,7 +55,7 @@ class Qualification:
         suffix = ".dylib" if os.uname().sysname == "Darwin" else ".so"
         for library in libraries or [
             "drasi_computation_source_postgres", "drasi_computation_bootstrap_postgres",
-            "drasi_computation_transformer_query",
+            "drasi_transformer_query",
             "drasi_reaction_log", "drasi_reaction_sse", "drasi_reaction_http",
         ]:
             source = args.plugins.resolve() / f"lib{library}{suffix}"

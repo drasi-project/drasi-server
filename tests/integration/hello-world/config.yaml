@@ -12,36 +12,36 @@ plugins:
   - ref: source/mock
   - ref: reaction/log
 
+# Each instance is described by its graph definition.
 instances:
-  - id: hello-world-server
-    sources:
-      - kind: mock
-        id: test-source
-        autoStart: true
-        dataType:
-          type: sensorReading
-        intervalMs: 3000
-
-    queries:
-      - name: all-sensors
-        autoStart: true
-        query: |
-          MATCH (s:SensorReading)
-          RETURN s.sensor_id AS SensorId, s.temperature AS Temperature, s.humidity AS Humidity
-        queryLanguage: Cypher
-        inputs:
-          - test-source
-
-    reactions:
-      - kind: log
-        id: console-logger
-        queries:
-          - all-sensors
-        autoStart: true
-        defaultTemplate:
-          added:
-            template: "[+] Sensor {{after.SensorId}}: temp={{after.Temperature}}°C humidity={{after.Humidity}}%"
-          updated:
-            template: "[~] Sensor {{after.SensorId}}: temp={{after.Temperature}}°C humidity={{after.Humidity}}%"
-          deleted:
-            template: "[-] Sensor {{before.SensorId}} removed"
+  - definition:
+      version: 1
+      instance:
+        id: hello-world-server
+      sources:
+        test-source:
+          kind: drasi.standard/mock
+          config:
+            dataType:
+              type: sensorReading
+            intervalMs: 3000
+      transformers:
+        all-sensors:
+          kind: drasi.query/indexed
+          inputs: [test-source]
+          config:
+            query: |
+              MATCH (s:SensorReading)
+              RETURN s.sensor_id AS SensorId, s.temperature AS Temperature, s.humidity AS Humidity
+      reactions:
+        console-logger:
+          kind: drasi.standard/log
+          inputs: [all-sensors]
+          config:
+            defaultTemplate:
+              added:
+                template: '[+] Sensor {{after.SensorId}}: temp={{after.Temperature}}°C humidity={{after.Humidity}}%'
+              updated:
+                template: '[~] Sensor {{after.SensorId}}: temp={{after.Temperature}}°C humidity={{after.Humidity}}%'
+              deleted:
+                template: '[-] Sensor {{before.SensorId}} removed'

@@ -400,15 +400,8 @@ Exporting to an OTLP endpoint does not propagate incoming context. Supported
 native HTTP/gRPC sources extract W3C `traceparent`/`tracestate` at ingress and
 carry it as transient execution context, never in persisted events.
 
-`POST /api/v1/instances/{instanceId}/sources/{id}/push` remains a JSON proxy.
-It forwards only a validated `traceparent` and `tracestate`, regardless of
-telemetry policy, and never baggage, credentials or other caller headers. It
-starts no Server span. `traceparent` is limited to 512 bytes; repeated
-`tracestate` fields are joined in wire order and limited to 512 bytes and 32
-members. A missing parent forwards no context; `tracestate` without a parent is
-dropped silently, matching Core source ingress. Duplicate, malformed or
-oversized metadata is dropped with a rate-limited diagnostic, and
-the data is still forwarded. The proxy does not follow redirects.
+The Server has no source push proxy; send data to a source plugin's own
+ingress, which extracts W3C context as above.
 
 The proxy forwards to the source's assigned ID. It reads the source's reported
 `host`, `port` and `endpoint`; static values and environment references

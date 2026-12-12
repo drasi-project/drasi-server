@@ -1,0 +1,71 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# A Drasi Server configuration with one instance, described by its graph
+# definition. It replaces the generator `examples/native-mssql.rs`.
+# The plugins its definition names must be installed in the plugins directory.
+
+apiVersion: drasi.io/v1
+host: 0.0.0.0
+port: 8080
+logLevel: info
+persistConfig: false
+
+instances:
+  - definition:
+      version: 1
+      instance:
+        id: server-mssql
+      defaults:
+        pipeCapacity: 8
+        bootstrapPipeCapacity: 8
+      sources:
+        items:
+          kind: drasi.mssql/changes
+          bootstrap:
+            provider: items-bootstrap
+          config:
+            host: ${env-json:DRASI_MSSQL_HOST}
+            port: ${env-json:DRASI_MSSQL_PORT}
+            database: ${env-json:DRASI_MSSQL_DATABASE}
+            user: ${env-json:DRASI_MSSQL_USER}
+            password: ${env-json:DRASI_MSSQL_PASSWORD}
+            encryption: ${env-json:DRASI_MSSQL_ENCRYPTION}
+            trustServerCertificate: ${env-json:DRASI_MSSQL_TRUST_SERVER_CERTIFICATE}
+            tables: ${env-json:DRASI_MSSQL_TABLES}
+            barrierTable: ${env-json:DRASI_MSSQL_BARRIER_TABLE}
+      bootstrapProviders:
+        items-bootstrap:
+          kind: drasi.mssql/coordinated-bootstrap
+      transformers:
+        all:
+          kind: drasi.query/indexed
+          inputs: [items]
+          config:
+            query: MATCH (n:Items)  RETURN n.id AS id,n.value AS value
+            outboxCapacity: 32
+        high:
+          kind: drasi.query/indexed
+          inputs: [items]
+          config:
+            query: MATCH (n:Items) WHERE n.value >= 20 RETURN n.id AS id,n.value AS value
+            outboxCapacity: 32
+      reactions:
+        effect:
+          kind: drasi.mssql/storedproc
+          inputs: [all]
+          bootstrap: none
+          delivery:
+            failureScope: processRestart
+            maxStreams: 2
+            receiptsPerStream: 64
+          config:
+            host: ${env-json:DRASI_MSSQL_SINK_HOST}
+            port: ${env-json:DRASI_MSSQL_SINK_PORT}
+            database: ${env-json:DRASI_MSSQL_SINK_DATABASE}
+            user: ${env-json:DRASI_MSSQL_SINK_USER}
+            password: ${env-json:DRASI_MSSQL_SINK_PASSWORD}
+            encryption: ${env-json:DRASI_MSSQL_SINK_ENCRYPTION}
+            trustServerCertificate: ${env-json:DRASI_MSSQL_SINK_TRUST_SERVER_CERTIFICATE}
+            defaultTemplate: ${env-json:DRASI_MSSQL_SINK_DEFAULT_TEMPLATE}
+            deliveryGuarantee: atLeastOnce

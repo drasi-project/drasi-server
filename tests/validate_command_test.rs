@@ -13,651 +13,156 @@
 // limitations under the License.
 
 //! Integration tests for the `drasi-server validate` command.
-//!
-//! These tests verify that the validate command:
-//! - Correctly validates valid configuration files
-//! - Rejects invalid configuration files with helpful errors
-//! - Handles missing files appropriately
-//! - Works with various configuration scenarios
+
+#![allow(clippy::unwrap_used)]
 
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 use tempfile::TempDir;
 
-/// Get the path to the drasi-server binary
-fn get_binary_path() -> String {
-    // In tests, the binary is built in target/debug
-    let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    format!("{manifest_dir}/target/debug/drasi-server")
-}
-
-/// Helper to run validate command and capture output
-fn run_validate(config_path: &str) -> (bool, String, String) {
-    let output = Command::new(get_binary_path())
-        .args(["validate", "--config", config_path])
+fn run(args: &[&str]) -> (bool, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_drasi-server"))
+        .arg("validate")
+        .args(args)
         .output()
         .expect("Failed to execute validate command");
-
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (output.status.success(), stdout, stderr)
+    (output.status.success(), format!("{stdout}{stderr}"))
 }
 
-/// Helper to run validate command with --show-resolved flag
-fn run_validate_show_resolved(config_path: &str) -> (bool, String, String) {
-    let output = Command::new(get_binary_path())
-        .args(["validate", "--config", config_path, "--show-resolved"])
-        .output()
-        .expect("Failed to execute validate command");
-
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-    (output.status.success(), stdout, stderr)
+fn write(directory: &TempDir, name: &str, text: &str) -> String {
+    let path = directory.path().join(name);
+    fs::write(&path, text).unwrap();
+    path.to_str().unwrap().to_string()
 }
 
-// =============================================================================
-// Valid Configuration Tests
-// =============================================================================
-
-#[test]
-fn test_validate_minimal_valid_config() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
+const MOCK_INSTANCE: &str = r#"
 host: 0.0.0.0
 port: 8080
 logLevel: info
 instances:
-  - id: test-server
-    sources: []
-    queries: []
-    reactions: []
+  - definition:
+      version: 1
+      instance: {id: test-server}
+      sources:
+        sensors:
+          kind: drasi.standard/mock
+          config: {dataType: {type: counter}, intervalMs: 1000}
 "#;
-    fs::write(&config_path, config).unwrap();
 
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(success, "Minimal valid config should pass validation");
+#[test]
+fn a_configuration_with_a_definition_is_valid() {
+    let directory = TempDir::new().unwrap();
+    let config = write(&directory, "config.yaml", MOCK_INSTANCE);
+    let (success, output) = run(&["--config", &config]);
+    assert!(success, "{output}");
     assert!(
-        stdout.contains("[OK]"),
-        "Output should contain success indicator"
+        output.contains("instance 'test-server' (1 component(s), structure only)"),
+        "{output}"
     );
     assert!(
-        stdout.contains("YAML syntax valid"),
-        "Output should confirm validity"
+        output.contains("Summary: 1 instance(s) — all valid"),
+        "{output}"
     );
 }
 
 #[test]
-fn test_validate_config_with_mock_source() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: info
-instances:
-  - id: test-server
-    sources:
-      - kind: mock
-        id: test-source
-        autoStart: true
-        dataType:
-          type: sensorReading
-        intervalMs: 5000
-    queries: []
-    reactions: []
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(success, "Config with mock source should pass validation");
-    assert!(stdout.contains("[OK]"));
-    assert!(stdout.contains("1 source(s)"));
+fn a_definition_file_is_read() {
+    let directory = TempDir::new().unwrap();
+    write(
+        &directory,
+        "graph.yaml",
+        "version: 1\ninstance: {id: from-file}\n",
+    );
+    let config = write(
+        &directory,
+        "config.yaml",
+        &format!(
+            "instances:\n  - definitionFile: {}\n",
+            directory.path().join("graph.yaml").display()
+        ),
+    );
+    let (success, output) = run(&["--config", &config]);
+    assert!(success, "{output}");
+    assert!(output.contains("instance 'from-file'"), "{output}");
 }
 
 #[test]
-fn test_validate_config_with_query() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: info
-instances:
-  - id: test-server
-    sources:
-      - kind: mock
-        id: test-source
-        autoStart: true
-    queries:
-      - name: my-query
-        query: "MATCH (n) RETURN n"
-        queryLanguage: Cypher
-        autoStart: true
-        inputs:
-          - test-source
-    reactions: []
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(success, "Config with query should pass validation");
-    assert!(stdout.contains("1 query/queries"));
+fn definitions_compile_against_the_plugins_directory() {
+    let directory = TempDir::new().unwrap();
+    let plugins = directory.path().join("plugins");
+    fs::create_dir(&plugins).unwrap();
+    let config = write(&directory, "config.yaml", MOCK_INSTANCE);
+    let (success, output) = run(&[
+        "--config",
+        &config,
+        "--plugins-dir",
+        plugins.to_str().unwrap(),
+    ]);
+    assert!(!success, "an unregistered kind is refused: {output}");
+    assert!(output.contains("[ERR] instance 'test-server'"), "{output}");
+    assert!(output.contains("sources.sensors.kind"), "{output}");
 }
 
 #[test]
-fn test_validate_config_with_log_reaction() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: info
-instances:
-  - id: test-server
-    sources: []
-    queries: []
-    reactions:
-      - kind: log
-        id: test-log
-        queries: [my-query]
-        autoStart: true
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(success, "Config with log reaction should pass validation");
-    assert!(stdout.contains("1 reaction(s)"));
+fn an_invalid_definition_is_refused_with_its_location() {
+    let directory = TempDir::new().unwrap();
+    let config = write(
+        &directory,
+        "config.yaml",
+        "instances:\n  - definition:\n      version: 1\n      queries: {}\n",
+    );
+    let (success, output) = run(&["--config", &config]);
+    assert!(!success, "{output}");
+    assert!(output.contains("queries"), "{output}");
 }
 
 #[test]
-fn test_validate_config_with_bootstrap_provider() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: info
-instances:
-  - id: test-server
-    sources:
-      - kind: mock
-        id: test-source
-        autoStart: true
-        bootstrapProvider:
-          kind: scriptfile
-          filePaths:
-            - /data/init.jsonl
-    queries: []
-    reactions: []
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(
-        success,
-        "Config with bootstrap provider should pass validation"
+fn retired_instance_fields_are_refused() {
+    let directory = TempDir::new().unwrap();
+    let config = write(
+        &directory,
+        "config.yaml",
+        "instances:\n  - id: legacy\n    sources: []\n",
     );
-    assert!(stdout.contains("[OK]"));
+    let (success, output) = run(&["--config", &config]);
+    assert!(!success, "{output}");
+    assert!(output.contains("unknown field"), "{output}");
 }
 
 #[test]
-fn test_validate_config_with_state_store() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: info
-instances:
-  - id: test-server
-    stateStore:
-      kind: redb
-      path: ./data/state.redb
-    sources: []
-    queries: []
-    reactions: []
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(success, "Config with state store should pass validation");
-    assert!(stdout.contains("[OK]"));
-}
-
-// =============================================================================
-// Invalid Configuration Tests
-// =============================================================================
-
-#[test]
-fn test_validate_rejects_snake_case_fields() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 8080
-log_level: info
-instances:
-  - id: test-server
-    sources: []
-    queries: []
-    reactions: []
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(
-        !success,
-        "Config with snake_case log_level should fail validation"
-    );
-    assert!(
-        stdout.contains("[ERR]") || stdout.contains("[ERROR]") || stdout.contains("invalid"),
-        "Output should indicate error"
-    );
+fn invalid_server_settings_are_refused() {
+    let directory = TempDir::new().unwrap();
+    for (name, text, expected) in [
+        ("port.yaml", "port: 0\n", "Invalid port"),
+        ("level.yaml", "logLevel: chatty\n", "Invalid log level"),
+    ] {
+        let config = write(&directory, name, text);
+        let (success, output) = run(&["--config", &config]);
+        assert!(!success, "{output}");
+        assert!(output.contains(expected), "{output}");
+    }
 }
 
 #[test]
-fn test_validate_rejects_unknown_fields() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: info
-unknownField: someValue
-instances:
-  - id: test-server
-    sources: []
-    queries: []
-    reactions: []
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(!success, "Config with unknown field should fail validation");
-    assert!(
-        stdout.contains("unknownField") || stdout.contains("unknown field"),
-        "Error should mention the unknown field"
-    );
+fn a_missing_file_is_reported() {
+    let (success, output) = run(&["--config", "/nonexistent/config.yaml"]);
+    assert!(!success);
+    assert!(output.contains("not found"), "{output}");
 }
 
 #[test]
-fn test_validate_rejects_invalid_port() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 0
-logLevel: info
-instances:
-  - id: test-server
-    sources: []
-    queries: []
-    reactions: []
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(!success, "Config with port 0 should fail validation");
-    assert!(
-        stdout.contains("port") || stdout.contains("Port"),
-        "Error should mention port"
+fn show_resolved_expands_environment_defaults() {
+    let directory = TempDir::new().unwrap();
+    let config = write(
+        &directory,
+        "config.yaml",
+        "host: ${DRASI_VALIDATE_TEST_HOST:-127.0.0.1}\nport: 8080\n",
     );
-}
-
-#[test]
-fn test_validate_rejects_invalid_log_level() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: invalid_level
-instances:
-  - id: test-server
-    sources: []
-    queries: []
-    reactions: []
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(!success, "Config with invalid log level should fail");
-    assert!(
-        stdout.contains("log") || stdout.contains("level") || stdout.contains("invalid_level"),
-        "Error should mention log level issue"
-    );
-}
-
-#[test]
-fn test_validate_rejects_bootstrap_provider_type_instead_of_kind() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: info
-instances:
-  - id: test-server
-    sources:
-      - kind: mock
-        id: test-source
-        autoStart: true
-        bootstrapProvider:
-          type: postgres
-    queries: []
-    reactions: []
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(
-        !success,
-        "Bootstrap provider with 'type' instead of 'kind' should fail"
-    );
-    // The error might mention 'type' or 'kind' or 'unknown'
-    assert!(
-        stdout.contains("type") || stdout.contains("kind") || stdout.contains("unknown"),
-        "Error should indicate the field naming issue"
-    );
-}
-
-#[test]
-fn test_validate_rejects_source_with_snake_case_auto_start() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: info
-instances:
-  - id: test-server
-    sources:
-      - kind: mock
-        id: test-source
-        auto_start: true
-    queries: []
-    reactions: []
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(
-        !success,
-        "Source with snake_case auto_start should fail validation"
-    );
-    assert!(
-        stdout.contains("auto_start") || stdout.contains("unknown"),
-        "Error should mention auto_start"
-    );
-}
-
-// =============================================================================
-// Missing File Tests
-// =============================================================================
-
-#[test]
-fn test_validate_missing_file() {
-    let (success, stdout, _stderr) = run_validate("/nonexistent/path/config.yaml");
-
-    assert!(!success, "Validation of missing file should fail");
-    assert!(
-        stdout.contains("not found")
-            || stdout.contains("No such file")
-            || stdout.contains("does not exist")
-            || stdout.contains("error")
-            || stdout.contains("ERROR"),
-        "Error should indicate file not found"
-    );
-}
-
-// =============================================================================
-// Environment Variable Tests
-// =============================================================================
-
-#[test]
-fn test_validate_config_with_env_var_syntax() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: ${SERVER_HOST:-0.0.0.0}
-port: ${SERVER_PORT:-8080}
-logLevel: info
-instances:
-  - id: test-server
-    sources: []
-    queries: []
-    reactions: []
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(
-        success,
-        "Config with env var syntax should pass validation. Output: {stdout}"
-    );
-    assert!(stdout.contains("[OK]"));
-}
-
-// =============================================================================
-// Show Resolved Tests
-// =============================================================================
-
-#[test]
-fn test_validate_show_resolved_expands_defaults() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: ${DRASI_HOST:-localhost}
-port: 8080
-logLevel: info
-instances:
-  - id: test-server
-    sources: []
-    queries: []
-    reactions: []
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate_show_resolved(config_path.to_str().unwrap());
-
-    assert!(success, "Show resolved should succeed for valid config");
-    // The resolved output should show the default value
-    assert!(
-        stdout.contains("localhost") || stdout.contains("Resolved"),
-        "Output should show resolved values or indicate resolution"
-    );
-}
-
-// =============================================================================
-// Summary Output Tests
-// =============================================================================
-
-#[test]
-fn test_validate_shows_correct_summary_counts() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: info
-instances:
-  - id: test-server
-    sources:
-      - kind: mock
-        id: source1
-        autoStart: true
-      - kind: mock
-        id: source2
-        autoStart: true
-    queries:
-      - name: query1
-        query: "MATCH (n) RETURN n"
-        inputs:
-          - source1
-      - name: query2
-        query: "MATCH (m) RETURN m"
-        inputs:
-          - source2
-      - name: query3
-        query: "MATCH (x) RETURN x"
-        inputs:
-          - source1
-    reactions:
-      - kind: log
-        id: reaction1
-        queries: [query1]
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(success, "Config should be valid");
-    assert!(stdout.contains("2 source(s)"), "Should show 2 sources");
-    assert!(stdout.contains("3 query/queries"), "Should show 3 queries");
-    assert!(stdout.contains("1 reaction(s)"), "Should show 1 reaction");
-}
-
-// =============================================================================
-// Multi-Instance Configuration Tests
-// =============================================================================
-
-#[test]
-fn test_validate_multi_instance_config() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: info
-instances:
-  - id: instance1
-    sources:
-      - kind: mock
-        id: source1
-        autoStart: true
-    queries: []
-    reactions: []
-  - id: instance2
-    sources:
-      - kind: mock
-        id: source2
-        autoStart: true
-    queries: []
-    reactions: []
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(success, "Multi-instance config should pass validation");
-    assert!(
-        stdout.contains("2 instance(s)"),
-        "Should show 2 instances. Output: {stdout}"
-    );
-}
-
-// =============================================================================
-// Template Validation Tests
-// =============================================================================
-
-#[test]
-fn test_validate_accepts_valid_handlebars_template() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: info
-instances:
-  - id: test-server
-    sources: []
-    queries: []
-    reactions:
-      - kind: log
-        id: test-log
-        queries: [my-query]
-        autoStart: true
-        defaultTemplate:
-          added:
-            template: "Added: {{json this}}"
-          updated:
-            template: "Updated: {{before}} -> {{after}}"
-          deleted:
-            template: "Deleted: {{json this}}"
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(
-        success,
-        "Config with valid Handlebars templates should pass. Output: {stdout}"
-    );
-}
-
-#[test]
-fn test_validate_rejects_invalid_handlebars_template() {
-    let temp_dir = TempDir::new().unwrap();
-    let config_path = temp_dir.path().join("config.yaml");
-
-    let config = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: info
-instances:
-  - id: test-server
-    sources: []
-    queries: []
-    reactions:
-      - kind: log
-        id: test-log
-        queries: [my-query]
-        autoStart: true
-        defaultTemplate:
-          added:
-            template: "Added: {{unclosed"
-"#;
-    fs::write(&config_path, config).unwrap();
-
-    let (success, stdout, _stderr) = run_validate(config_path.to_str().unwrap());
-
-    assert!(
-        !success,
-        "Config with invalid Handlebars template should fail"
-    );
-    assert!(
-        stdout.contains("template") || stdout.contains("Template") || stdout.contains("unclosed"),
-        "Error should mention template issue"
-    );
+    let (success, output) = run(&["--config", &config, "--show-resolved"]);
+    assert!(success, "{output}");
+    assert!(output.contains("Host: 127.0.0.1"), "{output}");
+    assert!(!Path::new(&config).with_extension("tmp").exists());
 }

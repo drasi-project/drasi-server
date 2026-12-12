@@ -15,7 +15,7 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parent.parent
-SDK_PACKAGES = ("drasi-host-sdk", "drasi-plugin-sdk", "drasi-ffi-primitives")
+SDK_PACKAGES = ("drasi-host-sdk", "drasi-plugin-sdk", "drasi-plugin-abi")
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 REGISTRY_SDK_VERSION = "0.11.3"
 REGISTRY_LIB_VERSION = "0.9.3"

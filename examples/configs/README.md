@@ -46,7 +46,7 @@ Learn about different reaction types.
 
 ### 04-query-patterns/
 
-Learn query patterns for continuous queries. These examples use Cypher syntax (explicit `queryLanguage: Cypher`), but the same patterns apply to GQL (the default query language).
+Learn query patterns for continuous queries. These examples use Cypher; a query's `config.language` selects GQL.
 
 | File | Description |
 |------|-------------|
@@ -92,129 +92,54 @@ For example:
 cargo run -- --config examples/configs/01-fundamentals/hello-world.yaml
 ```
 
-## Configuration Schema Reference
+## Configuration Reference
 
-### Server Settings
+Server-wide settings are at the root; each entry of `instances` is one hosted
+instance, described by its graph definition:
 
 ```yaml
 apiVersion: drasi.io/v1
-id: "server-id"                    # Unique server ID (auto-generated UUID if not specified)
 host: "0.0.0.0"                    # Server bind address
 port: 8080                         # Server port
-logLevel: "info"                   # Log level: trace, debug, info, warn, error
-persistConfig: true                # Save API changes to config file
-persistIndex: false                # Use RocksDB for persistent indexes
-stateStore:                        # Plugin state persistence
-  kind: redb
-  path: ./data/state.redb
-defaultPriorityQueueCapacity: 10000    # Default queue capacity
-defaultDispatchBufferCapacity: 1000    # Default buffer capacity
+logLevel: "info"                   # trace, debug, info, warn, error
+persistConfig: true                # Write each instance's definition back after API changes
+
+instances:
+  - definition:                    # Or definitionFile: path/to/graph.yaml
+      version: 1
+      instance:
+        id: my-instance
+      storage:                     # Named stores; `memory` always exists
+        indexes:
+          kind: drasi.rocksdb/indexes
+          config: {path: ./data/indexes}
+      defaults:
+        storage: indexes
+      sources:
+        my-source:
+          kind: drasi.standard/mock          # The plugin's kind
+          config:                            # The plugin's own settings
+            dataType: {type: sensorReading}
+            intervalMs: 1000
+      transformers:
+        my-query:
+          kind: drasi.query/indexed
+          inputs: [my-source]                # What the component reads, by name
+          config:
+            query: MATCH (s:SensorReading) RETURN s.sensor_id AS id, s.temperature AS temperature
+      reactions:
+        my-logger:
+          kind: drasi.standard/log
+          inputs: [my-query]
+          config:
+            defaultTemplate:
+              added: {template: "[ADD] {{after.id}}"}
+    parameters: {}                 # Values of the definition's parameters for this run
 ```
 
-### Source Types
-
-- `mock` - Testing source with configurable data generation
-- `http` - HTTP endpoint for receiving events
-- `grpc` - gRPC streaming source
-- `postgres` - PostgreSQL CDC via logical replication
-
-#### Common Source Settings
-
-```yaml
-sources:
-  - kind: mock
-    id: my-source
-    autoStart: true              # Start source automatically (default: true)
-    dataType:                    # Mock data type (tagged enum)
-      type: sensorReading        # Options: counter, sensorReading, generic
-      sensorCount: 5             # Optional for sensorReading (default: 5)
-    intervalMs: 1000             # Generation interval in milliseconds
-
-  - kind: http
-    id: http-source
-    autoStart: true
-    host: "0.0.0.0"
-    port: 9000
-    timeoutMs: 30000             # Request timeout in milliseconds
-
-  - kind: postgres
-    id: pg-source
-    autoStart: true
-    host: "${DB_HOST:-localhost}"
-    port: 5432
-    database: "mydb"
-    user: "${DB_USER}"
-    password: "${DB_PASSWORD}"
-    sslMode: prefer              # SSL mode: disable, prefer, require
-    tables: [users, orders]
-    slotName: drasi_slot         # Logical replication slot name
-    publicationName: drasi_pub   # Publication name
-    tableKeys:                   # Primary key configuration
-      - table: users
-        keyColumns: [id]
-    bootstrapProvider:           # Load existing data on startup
-      kind: postgres
-```
-
-### Reaction Types
-
-- `log` - Console logging with Handlebars templates
-- `http` - HTTP webhooks with per-query routing
-- `http-adaptive` - HTTP with intelligent batching
-- `grpc` - gRPC streaming
-- `grpc-adaptive` - gRPC with intelligent batching
-- `sse` - Server-Sent Events for browsers
-- `profiler` - Performance analysis
-
-#### Common Reaction Settings
-
-```yaml
-reactions:
-  - kind: log
-    id: my-logger
-    queries: [query-1, query-2]
-    autoStart: true              # Start reaction automatically (default: true)
-    defaultTemplate:             # Default templates for all queries
-      added:
-        template: "[ADD] {{after}}"
-      updated:
-        template: "[UPDATE] {{after}}"
-      deleted:
-        template: "[DELETE] {{before}}"
-    routes:                      # Per-query template overrides
-      query-1:
-        added:
-          template: "[SPECIAL] {{after}}"
-
-  - kind: sse
-    id: sse-stream
-    queries: [query-1]
-    autoStart: true
-    host: "0.0.0.0"
-    port: 8081
-    ssePath: "/events"           # SSE endpoint path
-    heartbeatIntervalMs: 15000   # Keep-alive interval
-
-  - kind: http
-    id: webhook
-    queries: [query-1]
-    autoStart: true
-    baseUrl: "${WEBHOOK_URL}"    # Base URL for all requests
-    timeoutMs: 10000             # Request timeout
-    routes:
-      query-1:
-        added:
-          url: "/webhook"
-          method: "POST"
-          body: '{"data": {{after}}}'
-
-  - kind: profiler
-    id: perf-profiler
-    queries: [query-1]
-    autoStart: true
-    windowSize: 100              # Observation window size
-    reportIntervalSecs: 60       # Seconds between reports
-```
+Each plugin's settings are named and checked by the schema the plugin
+publishes: `GET /api/v1/plugins/kinds/{kind}/schema`, or the whole definition
+schema at `GET /api/v1/instances/{instanceId}/definition/schema`.
 
 ### Environment Variables
 

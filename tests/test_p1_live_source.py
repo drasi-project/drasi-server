@@ -49,7 +49,7 @@ class LiveSourceProvenanceTests(unittest.TestCase):
         self.assertEqual(set(selected), set(plugin_origin.REGISTRY_PACKAGES))
         for name, entry in selected.items():
             self.assertEqual(entry["source"], plugin_origin.REGISTRY)
-            self.assertEqual(entry["version"], plugin_origin.REGISTRY_PACKAGES[name][0])
+            self.assertEqual(entry["version"], plugin_origin.REGISTRY_PACKAGES.get(name, (plugin_origin.REGISTRY_SDK_VERSION,))[0])
 
     def test_rejects_old_release_versions(self):
         for name, version in (
@@ -68,7 +68,7 @@ class LiveSourceProvenanceTests(unittest.TestCase):
             for source in (None, "git+https://example.invalid/unreviewed"):
                 with self.subTest(name=name, source=source):
                     metadata = fixture()
-                    replace_package(metadata, package(name, plugin_origin.REGISTRY_PACKAGES[name][0], source))
+                    replace_package(metadata, package(name, plugin_origin.REGISTRY_PACKAGES.get(name, (plugin_origin.REGISTRY_SDK_VERSION,))[0], source))
                     with self.assertRaises(plugin_origin.PluginOriginError):
                         self.selected(metadata=metadata)
 
@@ -116,7 +116,7 @@ class LiveSourceProvenanceTests(unittest.TestCase):
     def test_explicit_local_mode_is_not_a_passing_released_live_gate(self):
         metadata = fixture()
         for name in (*plugin_origin.SDK_PACKAGES, "drasi-lib"):
-            replace_package(metadata, package(name, plugin_origin.REGISTRY_PACKAGES[name][0], None))
+            replace_package(metadata, package(name, plugin_origin.REGISTRY_PACKAGES.get(name, (plugin_origin.REGISTRY_SDK_VERSION,))[0], None))
         with self.assertRaisesRegex(ValueError, "requires registry dependencies"):
             self.selected(metadata=metadata)
 

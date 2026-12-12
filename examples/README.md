@@ -88,6 +88,20 @@ exporter integrations land.
 
 ---
 
+## Configurations
+
+Each configuration lists the instances the Server hosts. Each instance is one
+graph definition (`definition`, written inline): its sources, bootstrap
+providers, transformers (queries are transformers of kind
+`drasi.query/indexed`), reactions and stores, each naming its plugin by `kind`.
+The plugins a definition names must be installed in the plugins directory.
+
+- [configs/](configs/) - Small configurations, one feature each.
+- [computation/](computation/), [mssql/](mssql/), [mysql/](mysql/),
+  [perf/](perf/), [sqlite/](sqlite/) - Definitions of the graphs the former
+  `native-*.rs` generators produced.
+- [basic_setup.rs](basic_setup.rs) - Writes a configuration with one definition.
+
 ## Quick Start
 
 Each example includes:
@@ -122,8 +136,7 @@ cargo run -- --verify-plugins --config examples/getting-started/server-config.ya
 ## Common Patterns
 
 Data-processing examples demonstrate:
-- ✅ YAML-based configuration
-- ✅ Auto-start components
+- ✅ One graph definition per instance
 - ✅ Source → Query → Reaction data flow
 - ✅ REST API usage
 - ✅ Helper scripts for testing

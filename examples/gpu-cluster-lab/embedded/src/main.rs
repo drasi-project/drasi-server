@@ -11,7 +11,7 @@ use drasi_host_sdk::{
     computation::{NativeFactory, NativeOutputSnapshotsResource, NativePlugin, OutputSelector},
     PluginRegistry,
 };
-use drasi_lib::{computation::v1::*, ComponentStatus, DrasiLib};
+use drasi_lib::{graph::*, ComponentStatus, DrasiLib};
 use drasi_server::instance_registry::InstanceRegistry;
 use futures_util::StreamExt;
 use gpu_native::{
@@ -450,7 +450,7 @@ impl Runtime {
                 )
                 .await
             {
-                Err(drasi_lib::computation::v1::GraphError::OperationInProgress)
+                Err(drasi_lib::graph::GraphError::OperationInProgress)
                     if tokio::time::Instant::now() < deadline =>
                 {
                     tokio::time::sleep(Duration::from_millis(200)).await;

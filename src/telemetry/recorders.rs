@@ -110,7 +110,11 @@ impl MetricRegistrationGuard for PrometheusGuard {
         if histogram {
             names.extend(["sum", "count", "bucket"].map(|suffix| format!("{family}_{suffix}")));
         }
-        let mut state = self.0.lock().map_err(|_| TelemetryError::Poisoned)?;
+        let mut state = self.0.lock().map_err(|_| {
+            TelemetryError::Poisoned(drasi_contracts::sync::Poisoned {
+                what: "metric registrations",
+            })
+        })?;
         for name in &names {
             if state
                 .names

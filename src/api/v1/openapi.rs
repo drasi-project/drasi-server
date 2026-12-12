@@ -20,29 +20,14 @@
 
 use utoipa::OpenApi;
 
-use crate::api::models::solution::{
-    CreateSolutionTemplateRequest, CreateSolutionTemplateResponse, DeployPhase,
-    SolutionDeployError, SolutionDeployRequest, SolutionDeployResponse, SolutionTemplateDetail,
-    SolutionTemplateMetadata, SolutionTemplateSummary, SolutionVariable,
-};
 use crate::api::models::{
-    ComponentEventDto, ComponentLogTypeDto, ComponentStatusDto, ComponentTypeDto,
-    ConfigValueBoolSchema, ConfigValueStringSchema, ConfigValueU16Schema, ConfigValueU32Schema,
-    ConfigValueU64Schema, ConfigValueUsizeSchema, LogLevelDto, LogMessageDto, QueryConfigDto,
-    QueryInputConfigDto, QueryInputObjectDto, QueryResultConfigDto, RedbStateStoreConfigDto,
-    SourceMiddlewareConfigDto,
+    ComponentEventDto, ComponentStatusDto, ComponentTypeDto, LogLevelDto, LogMessageDto,
 };
-use crate::api::shared::handlers::CreateInstanceRequest;
-use crate::api::shared::handlers::{CloneInstanceRequest, CloneInstanceResponse};
 use crate::api::shared::{
-    ApiResponseSchema, ApiVersionsResponse, ComponentListItem, ErrorDetail, ErrorResponse,
+    ApiResponseSchema, ApiVersionsResponse, AppliedChange, ErrorDetail, ErrorResponse,
     HealthResponse, InstanceLinks, InstanceListItem, InstanceRuntimeInfo, StatusResponse,
 };
 use crate::config::{DrasiLibInstanceConfig, DrasiServerConfig};
-use crate::plugin_registry::PluginRegistry;
-use std::collections::BTreeMap;
-use utoipa::openapi::schema::{AllOf, Discriminator, ObjectBuilder, OneOf, Ref, Schema};
-use utoipa::openapi::RefOr;
 
 #[derive(OpenApi)]
 #[openapi(
@@ -51,97 +36,113 @@ use utoipa::openapi::RefOr;
         super::handlers::health_check,
         super::handlers::list_instances,
         super::handlers::create_instance,
-        super::handlers::get_instance_snapshot,
         super::handlers::get_instance_runtime,
-        super::handlers::get_computation_configuration,
-        super::handlers::apply_computation_desired,
-        super::handlers::get_computation_desired,
-        super::handlers::get_computation_management,
-        super::handlers::reconcile_computation_desired,
-        super::handlers::get_computation_receipt,
-        super::handlers::create_computation_components,
-        super::handlers::inspect_computation_graph,
-        super::handlers::start_computation_components,
-        super::handlers::stop_computation_components,
-        super::handlers::delete_computation_components,
+        super::handlers::get_definition,
+        super::handlers::apply_definition,
+        super::handlers::preview_definition,
+        super::handlers::get_definition_schema,
+        super::handlers::list_configuration_changes,
+        super::handlers::clone_instance,
+        super::handlers::stream_all_component_events,
         super::handlers::list_sources,
-        super::handlers::create_source_handler,
-        super::handlers::upsert_source_handler,
+        super::handlers::create_source,
         super::handlers::get_source,
+        super::handlers::replace_source,
+        super::handlers::update_source,
+        super::handlers::delete_source,
+        super::handlers::get_source_status,
+        super::handlers::start_source,
+        super::handlers::stop_source,
+        super::handlers::push_source_data,
         super::handlers::get_source_events,
         super::handlers::stream_source_events,
         super::handlers::get_source_logs,
         super::handlers::stream_source_logs,
-        super::handlers::delete_source,
-        super::handlers::start_source,
-        super::handlers::stop_source,
         super::handlers::list_queries,
         super::handlers::create_query,
-        super::handlers::upsert_query_handler,
         super::handlers::get_query,
+        super::handlers::replace_query,
+        super::handlers::update_query,
+        super::handlers::delete_query,
+        super::handlers::get_query_status,
+        super::handlers::start_query,
+        super::handlers::stop_query,
         super::handlers::get_query_events,
         super::handlers::stream_query_events,
         super::handlers::get_query_logs,
         super::handlers::stream_query_logs,
-        super::handlers::delete_query,
-        super::handlers::start_query,
-        super::handlers::stop_query,
         super::handlers::get_query_results,
         super::handlers::attach_query_stream,
+        super::handlers::list_transformers,
+        super::handlers::create_transformer,
+        super::handlers::get_transformer,
+        super::handlers::replace_transformer,
+        super::handlers::update_transformer,
+        super::handlers::delete_transformer,
+        super::handlers::get_transformer_status,
         super::handlers::list_reactions,
-        super::handlers::create_reaction_handler,
-        super::handlers::upsert_reaction_handler,
+        super::handlers::create_reaction,
         super::handlers::get_reaction,
+        super::handlers::replace_reaction,
+        super::handlers::update_reaction,
+        super::handlers::delete_reaction,
+        super::handlers::get_reaction_status,
+        super::handlers::start_reaction,
+        super::handlers::stop_reaction,
         super::handlers::get_reaction_events,
         super::handlers::stream_reaction_events,
         super::handlers::get_reaction_logs,
         super::handlers::stream_reaction_logs,
-        super::handlers::delete_reaction,
-        super::handlers::start_reaction,
-        super::handlers::stop_reaction,
-        super::handlers::list_solutions,
-        super::handlers::get_solution,
-        super::handlers::create_solution_template,
-        super::handlers::deploy_solution,
-        super::handlers::clone_instance,
+        super::handlers::list_bootstrap_providers,
+        super::handlers::create_bootstrap_provider,
+        super::handlers::get_bootstrap_provider,
+        super::handlers::replace_bootstrap_provider,
+        super::handlers::update_bootstrap_provider,
+        super::handlers::delete_bootstrap_provider,
+        super::handlers::get_bootstrap_provider_status,
+        super::handlers::list_services,
+        super::handlers::create_service,
+        super::handlers::get_service,
+        super::handlers::replace_service,
+        super::handlers::update_service,
+        super::handlers::delete_service,
+        super::handlers::get_service_status,
         // Plugin management
         super::plugin_handlers::list_plugins,
         super::plugin_handlers::get_plugin,
         super::plugin_handlers::load_plugin,
         super::plugin_handlers::install_plugin,
-        super::plugin_handlers::list_dependents,
         super::plugin_handlers::list_kinds,
-        super::plugin_handlers::computation_plugin_metadata,
         super::plugin_handlers::get_kind_schema,
         // Telemetry inspection (mounted only when enabled)
         super::telemetry_handlers::get_telemetry,
         super::telemetry_handlers::get_telemetry_metrics,
-        // Missing instance handlers
-        super::handlers::stream_all_component_events,
-        super::handlers::push_source_data,
     ),
     components(
         schemas(
             HealthResponse,
-            ComponentListItem,
             ApiResponseSchema,
             StatusResponse,
+            AppliedChange,
             InstanceListItem,
             InstanceRuntimeInfo,
             InstanceLinks,
-            CreateInstanceRequest,
-            CloneInstanceRequest,
-            CloneInstanceResponse,
+            super::handlers::CloneInstanceRequest,
+            super::handlers::ApplyModeParam,
+            super::handlers::ComponentChange,
+            super::handlers::ComponentRuntimeStatus,
+            super::handlers::DataDecision,
+            crate::api::shared::IssueDto,
             ApiVersionsResponse,
             ErrorResponse,
             ErrorDetail,
             ComponentTypeDto,
-            ComponentLogTypeDto,
             ComponentStatusDto,
             LogLevelDto,
             ComponentEventDto,
             LogMessageDto,
             DrasiServerConfig,
+            DrasiLibInstanceConfig,
             crate::config::telemetry::TelemetryConfig,
             crate::config::telemetry::InspectionConfig,
             crate::config::telemetry::TelemetryFilters,
@@ -149,61 +150,12 @@ use utoipa::openapi::RefOr;
             crate::config::telemetry::TelemetryMetricsConfig,
             crate::config::telemetry::PrometheusConfig,
             crate::config::telemetry::OtlpMetricsConfig,
-            DrasiLibInstanceConfig,
-            crate::computation::ComputationConfig,
-            crate::computation::ComputationConfigInput,
-            crate::computation::ComputationGraphConfig,
-            crate::computation::GraphComponentConfig,
-            crate::computation::GraphBootstrapProvider,
-            crate::computation::GraphBootstrapProviderConfig,
-            crate::computation::GraphResourceBinding,
-            crate::computation::GraphConnectionConfig,
-            crate::computation::GraphConnectionKind,
-            crate::computation::GraphEndpoint,
-            crate::computation::ComputationResourceConfig,
             crate::managed_configuration::ConfigurationStoreConfig,
-            super::handlers::DesiredConfigurationRequest,
-            super::handlers::ConfigurationReceipt,
-            super::handlers::ConfigurationManagementStatus,
-            super::handlers::ComputationGraphInfo,
-            super::handlers::ComputationGraphInspection,
-            super::handlers::ComputationComponentInfo,
-            super::handlers::ComputationConfigurationSnapshotSchema,
-            super::handlers::ComponentSelection,
-            super::handlers::ComponentRemoval,
-            QueryConfigDto,
-            QueryInputConfigDto,
-            QueryInputObjectDto,
-            QueryResultConfigDto,
-            SourceMiddlewareConfigDto,
-            RedbStateStoreConfigDto,
-            ConfigValueStringSchema,
-            ConfigValueU16Schema,
-            ConfigValueU32Schema,
-            ConfigValueU64Schema,
-            ConfigValueUsizeSchema,
-            ConfigValueBoolSchema,
-            // Solution Templates
-            SolutionTemplateMetadata,
-            SolutionVariable,
-            SolutionTemplateSummary,
-            SolutionTemplateDetail,
-            SolutionDeployRequest,
-            SolutionDeployResponse,
-            SolutionDeployError,
-            DeployPhase,
-            CreateSolutionTemplateRequest,
-            CreateSolutionTemplateResponse,
             // Plugin DTOs
             super::plugin_handlers::PluginListResponse,
             super::plugin_handlers::PluginInfoDto,
             super::plugin_handlers::PluginKindDto,
             super::plugin_handlers::PluginKindsResponse,
-            super::plugin_handlers::PluginKindInfoDto,
-            super::plugin_handlers::ComputationFactoryInfo,
-            super::plugin_handlers::ComputationPluginMetadataResponse,
-            super::plugin_handlers::PluginDependentsResponse,
-            super::plugin_handlers::PluginDependentDto,
             super::plugin_handlers::LoadPluginRequest,
             super::plugin_handlers::InstallPluginRequest,
             // Telemetry inspection DTOs
@@ -219,19 +171,20 @@ use utoipa::openapi::RefOr;
         (name = "API", description = "API version information"),
         (name = "Health", description = "Health check endpoints"),
         (name = "Instances", description = "DrasiLib instance management"),
-        (name = "Computation", description = "Native graph lifecycle and inspection; configuration exports are privileged and may contain secrets"),
-        (name = "Sources", description = "Data source management"),
-        (name = "Queries", description = "Continuous query management"),
-        (name = "Reactions", description = "Reaction management"),
-        (name = "Solutions", description = "Deploy solution templates to instances"),
-        (name = "Catalog", description = "Browse solution templates and other reusable configurations"),
+        (name = "Definition", description = "An instance's graph definition: export, apply, merge, preview and its configuration changes"),
+        (name = "Sources", description = "Sources: their definition entries, status, lifecycle, observability and pushed data"),
+        (name = "Queries", description = "Query transformers: their definition entries, status, lifecycle, observability and results"),
+        (name = "Transformers", description = "Every transformer, queries included: their definition entries and status"),
+        (name = "Reactions", description = "Reactions: their definition entries, status, lifecycle and observability"),
+        (name = "Bootstrap providers", description = "Bootstrap providers: their definition entries and status"),
+        (name = "Services", description = "Services: their definition entries and status"),
         (name = "Plugins", description = "Plugin management — load, install, and inspect plugins"),
         (name = "Telemetry", description = "Read-only telemetry inspection; routes exist only when telemetry.inspection.enabled is true"),
     ),
     info(
         title = "Drasi Server API",
         version = "1.0.0",
-        description = "Drasi Server REST API v1.\n\nDrasi Server provides a standalone server for data change processing using the Drasi library.\n\n## API Versioning\n\nThis API uses URL-based versioning. All endpoints are prefixed with `/api/v1/`.\n\n## Multi-Instance Support\n\nDrasi Server supports multiple concurrent DrasiLib instances. Each instance has its own sources, queries, and reactions. An absent or empty instance list starts an empty Server; use `POST /api/v1/instances` to create an instance.\n\n### Instance-Specific Routes\n\nComponent operations require an explicit instance ID:\n- `/api/v1/instances/{instanceId}/sources`\n- `/api/v1/instances/{instanceId}/queries`\n- `/api/v1/instances/{instanceId}/reactions`\n\nThere are no first-instance or unscoped component routes.",
+        description = "Drasi Server REST API v1.\n\nDrasi Server hosts DrasiLib instances. Each instance is described by one graph definition: its sources, bootstrap providers, transformers (queries included), reactions, services, stores and settings.\n\n## One component at a time\n\nEach component type has a collection: `sources`, `queries` (the query transformers), `transformers`, `reactions`, `bootstrap-providers` and `services`. `GET` lists or reads components, `POST` creates one, `PUT` replaces one, `PATCH` updates one with a JSON merge patch and `DELETE` removes one. A component's body is its definition entry with its `name`: the keys it has under its section of a definition. Every edit is a configuration change: it takes `requestId` and `expectedRevision`, and returns the new revision and the change. A removal of a component with durable data takes `data=keep` or `data=erase`.\n\n## The whole definition\n\n- `GET /api/v1/instances/{instanceId}/definition` exports the instance's current definition.\n- `PUT /api/v1/instances/{instanceId}/definition` applies a definition as the whole desired state (`mode=replace`) or merges it (`mode=merge`).\n- `POST /api/v1/instances/{instanceId}/definition/preview` shows the change an apply would make.\n- `GET /api/v1/instances/{instanceId}/changes?after=N` reads the recorded configuration changes.\n\nA refused definition or component returns `issues`, each problem at its location in the definition.",
         contact(
             name = "Drasi Project",
             url = "https://github.com/drasi-project/drasi-server"
@@ -243,296 +196,3 @@ use utoipa::openapi::RefOr;
     )
 )]
 pub struct ApiDocV1;
-
-/// Injects plugin schemas from the registry into an OpenAPI specification.
-///
-/// This function dynamically builds the `SourceConfig`, `ReactionConfig`, and
-/// `BootstrapProviderConfig` schemas from the registered plugins, replacing
-/// the previously hardcoded DTO list.
-pub fn inject_plugin_schemas(openapi: &mut utoipa::openapi::OpenApi, registry: &PluginRegistry) {
-    let components = openapi.components.get_or_insert_with(Default::default);
-    let schemas = &mut components.schemas;
-    for plugin in registry.computation_plugins() {
-        for factory in plugin.factories() {
-            let identity = serde_json::json!([
-                plugin.metadata().plugin.id,
-                plugin.metadata().plugin.version,
-                factory.metadata().implementation.name,
-                factory.metadata().implementation.version
-            ])
-            .to_string();
-            let name = format!(
-                "NativeComputationConfig_{}",
-                crate::instance_paths::instance_storage_key(&identity)
-            );
-            let schema = factory.configuration_schema();
-            inject_schemas_from_json(&serde_json::json!({name: schema}).to_string(), schemas);
-        }
-    }
-
-    // Collect (kind, schema_name) pairs for discriminator mappings
-    let mut source_entries: Vec<(String, String)> = Vec::new();
-    let mut reaction_entries: Vec<(String, String)> = Vec::new();
-    let mut bootstrap_entries: Vec<(String, String)> = Vec::new();
-
-    // Inject source plugin schemas
-    for info in registry.source_plugin_infos() {
-        inject_schemas_from_json(&info.config_schema_json, schemas);
-        inject_kind_property(schemas, &info.config_schema_name, &info.kind);
-        source_entries.push((info.kind, info.config_schema_name));
-    }
-
-    // Inject reaction plugin schemas
-    for info in registry.reaction_plugin_infos() {
-        inject_schemas_from_json(&info.config_schema_json, schemas);
-        inject_kind_property(schemas, &info.config_schema_name, &info.kind);
-        reaction_entries.push((info.kind, info.config_schema_name));
-    }
-
-    // Inject bootstrap plugin schemas
-    for info in registry.bootstrapper_plugin_infos() {
-        inject_schemas_from_json(&info.config_schema_json, schemas);
-        inject_kind_property(schemas, &info.config_schema_name, &info.kind);
-        bootstrap_entries.push((info.kind, info.config_schema_name));
-    }
-
-    // Build SourceConfig OneOf with discriminator
-    if !schemas.contains_key("SourceConfig") {
-        schemas.insert(
-            "SourceConfig".to_string(),
-            RefOr::T(Schema::OneOf(OneOf {
-                items: source_entries
-                    .iter()
-                    .map(|(_, name)| RefOr::Ref(Ref::from_schema_name(name)))
-                    .collect(),
-                discriminator: Some(build_discriminator("kind", &source_entries)),
-                ..Default::default()
-            })),
-        );
-    }
-
-    // Build ReactionConfig OneOf with discriminator
-    if !schemas.contains_key("ReactionConfig") {
-        schemas.insert(
-            "ReactionConfig".to_string(),
-            RefOr::T(Schema::OneOf(OneOf {
-                items: reaction_entries
-                    .iter()
-                    .map(|(_, name)| RefOr::Ref(Ref::from_schema_name(name)))
-                    .collect(),
-                discriminator: Some(build_discriminator("kind", &reaction_entries)),
-                ..Default::default()
-            })),
-        );
-    }
-
-    // Build BootstrapProviderConfig as allOf(base object with kind, oneOf config variants)
-    if !schemas.contains_key("BootstrapProviderConfig") {
-        let kind_property = ObjectBuilder::new()
-            .schema_type(utoipa::openapi::SchemaType::String)
-            .description(Some("The bootstrap provider type"))
-            .build();
-
-        let mut bootstrap_schema = utoipa::openapi::schema::Object::new();
-        bootstrap_schema
-            .properties
-            .insert("kind".to_string(), RefOr::T(Schema::Object(kind_property)));
-        bootstrap_schema.required.push("kind".to_string());
-        bootstrap_schema.description = Some(
-            "Bootstrap provider configuration. The 'kind' field selects the provider type, \
-             and remaining fields are provider-specific."
-                .to_string(),
-        );
-
-        let config_one_of = OneOf {
-            items: bootstrap_entries
-                .iter()
-                .map(|(_, name)| RefOr::Ref(Ref::from_schema_name(name)))
-                .collect(),
-            description: Some("Provider-specific configuration (fields vary by kind)".to_string()),
-            ..Default::default()
-        };
-
-        let combined = AllOf {
-            items: vec![
-                RefOr::T(Schema::Object(bootstrap_schema)),
-                RefOr::T(Schema::OneOf(config_one_of)),
-            ],
-            discriminator: Some(build_discriminator("kind", &bootstrap_entries)),
-            ..Default::default()
-        };
-
-        schemas.insert(
-            "BootstrapProviderConfig".to_string(),
-            RefOr::T(Schema::AllOf(combined)),
-        );
-    }
-
-    // Add a generic ConfigValue schema referenced by plugin DTOs.
-    // Plugin fields typed as ConfigValue<T> generate $ref to "ConfigValue".
-    // This aliases to ConfigValueString which is the most common variant.
-    if !schemas.contains_key("ConfigValue") {
-        schemas.insert(
-            "ConfigValue".to_string(),
-            RefOr::Ref(Ref::from_schema_name("ConfigValueString")),
-        );
-    }
-
-    // Add QueryLanguage enum schema (defined in drasi-lib without utoipa)
-    if !schemas.contains_key("QueryLanguage") {
-        let enum_schema = ObjectBuilder::new()
-            .schema_type(utoipa::openapi::SchemaType::String)
-            .enum_values(Some(["Cypher", "GQL"]))
-            .default(Some("GQL".into()))
-            .build();
-        schemas.insert(
-            "QueryLanguage".to_string(),
-            RefOr::T(Schema::Object(enum_schema)),
-        );
-    }
-}
-
-/// Parse a plugin's JSON schema map and insert all schemas into the OpenAPI components.
-fn inject_schemas_from_json(
-    json_str: &str,
-    schemas: &mut std::collections::BTreeMap<String, RefOr<Schema>>,
-) {
-    let map: serde_json::Map<String, serde_json::Value> = match serde_json::from_str(json_str) {
-        Ok(m) => m,
-        Err(e) => {
-            log::warn!("Failed to parse plugin schema JSON: {e}");
-            return;
-        }
-    };
-
-    for (name, value) in map {
-        match serde_json::from_value::<RefOr<Schema>>(value.clone()) {
-            Ok(schema) => {
-                schemas.insert(name, schema);
-            }
-            Err(_) => {
-                // Fallback: wrap the raw JSON as an Object schema with additional_properties.
-                // This handles schemas with typeless fields (e.g., serde_json::Value properties).
-                let mut obj = utoipa::openapi::schema::Object::new();
-                if let Some(props) = value.get("properties").and_then(|p| p.as_object()) {
-                    for (prop_name, prop_val) in props {
-                        if let Ok(prop_schema) =
-                            serde_json::from_value::<RefOr<Schema>>(prop_val.clone())
-                        {
-                            obj.properties.insert(prop_name.clone(), prop_schema);
-                        } else {
-                            // Typeless properties (like serde_json::Value) — use empty object
-                            obj.properties.insert(
-                                prop_name.clone(),
-                                RefOr::T(Schema::Object(utoipa::openapi::schema::Object::new())),
-                            );
-                        }
-                    }
-                }
-                if let Some(required) = value.get("required").and_then(|r| r.as_array()) {
-                    for r in required {
-                        if let Some(s) = r.as_str() {
-                            obj.required.push(s.to_string());
-                        }
-                    }
-                }
-                if let Some(desc) = value.get("description").and_then(|d| d.as_str()) {
-                    obj.description = Some(desc.to_string());
-                }
-                schemas.insert(name, RefOr::T(Schema::Object(obj)));
-            }
-        }
-    }
-}
-
-/// Build an OpenAPI [`Discriminator`] for the `property_name` field, mapping
-/// each `(kind, schema_name)` pair to `#/components/schemas/{schema_name}`.
-fn build_discriminator(property_name: &str, entries: &[(String, String)]) -> Discriminator {
-    let mapping: BTreeMap<String, String> = entries
-        .iter()
-        .map(|(kind, schema_name)| (kind.clone(), format!("#/components/schemas/{schema_name}")))
-        .collect();
-
-    Discriminator {
-        property_name: property_name.to_string(),
-        mapping,
-    }
-}
-
-/// Inject a const `kind` property into an existing plugin schema so that the
-/// discriminator property is present in every variant.  The `kind` field is
-/// added as a string enum with a single allowed value matching the plugin kind.
-fn inject_kind_property(
-    schemas: &mut std::collections::BTreeMap<String, RefOr<Schema>>,
-    schema_name: &str,
-    kind_value: &str,
-) {
-    let Some(RefOr::T(schema)) = schemas.get_mut(schema_name) else {
-        return;
-    };
-
-    let obj = match schema {
-        Schema::Object(o) => o,
-        _ => return,
-    };
-
-    // Build a string property with a single enum value (const)
-    let kind_schema = ObjectBuilder::new()
-        .schema_type(utoipa::openapi::SchemaType::String)
-        .enum_values(Some([kind_value]))
-        .description(Some("Plugin kind discriminator"))
-        .build();
-
-    obj.properties
-        .insert("kind".to_string(), RefOr::T(Schema::Object(kind_schema)));
-    if !obj.required.contains(&"kind".to_string()) {
-        obj.required.push("kind".to_string());
-    }
-}
-
-/// Cache for the generated OpenAPI spec, tied to the plugin registry version.
-///
-/// When plugins are loaded at runtime, the registry version
-/// increments. This cache detects staleness and regenerates the spec on demand.
-pub struct OpenApiCache {
-    cached_spec: tokio::sync::RwLock<(u64, utoipa::openapi::OpenApi)>,
-    plugin_registry: std::sync::Arc<tokio::sync::RwLock<PluginRegistry>>,
-}
-
-impl OpenApiCache {
-    /// Create a new cache with an initial spec.
-    pub fn new(
-        initial_spec: utoipa::openapi::OpenApi,
-        plugin_registry: std::sync::Arc<tokio::sync::RwLock<PluginRegistry>>,
-        initial_version: u64,
-    ) -> Self {
-        Self {
-            cached_spec: tokio::sync::RwLock::new((initial_version, initial_spec)),
-            plugin_registry,
-        }
-    }
-
-    /// Get the current OpenAPI spec, regenerating if the registry has been mutated.
-    pub async fn get_spec(&self) -> utoipa::openapi::OpenApi {
-        let reg = self.plugin_registry.read().await;
-        let current_version = reg.version();
-        drop(reg);
-
-        let cached = self.cached_spec.read().await;
-        if cached.0 == current_version {
-            return cached.1.clone();
-        }
-        drop(cached);
-
-        // Registry has changed — regenerate
-        let mut spec = ApiDocV1::openapi();
-        {
-            let reg = self.plugin_registry.read().await;
-            inject_plugin_schemas(&mut spec, &reg);
-        }
-
-        let mut cached = self.cached_spec.write().await;
-        *cached = (current_version, spec.clone());
-        spec
-    }
-}

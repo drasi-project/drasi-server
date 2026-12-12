@@ -10,7 +10,7 @@ use axum::{
     response::Response,
 };
 use drasi_lib::{
-    computation::v1::{ComponentId, ComponentRole, ComponentSemanticKind},
+    graph::{ComponentId, ComponentRole, ComponentSemanticKind},
     observability::{
         MetricKind, MetricRegistrationContext, MetricUnit, PluginMetricDefinition,
         RegisteredMetric, TelemetryError, TelemetryProfile, TelemetryScope, TelemetrySettings,
@@ -633,7 +633,7 @@ mod otlp {
                 .send_node_insert(
                     "one",
                     vec!["Item"],
-                    drasi_source_application::PropertyMapBuilder::new()
+                    drasi_lib::application::PropertyMapBuilder::new()
                         .with_integer("value", 7)
                         .build(),
                 )
@@ -643,7 +643,7 @@ mod otlp {
                 .send_node_insert(
                     "ignored",
                     vec!["Other"],
-                    drasi_source_application::PropertyMapBuilder::new().build(),
+                    drasi_lib::application::PropertyMapBuilder::new().build(),
                 )
                 .await
                 .unwrap();
@@ -705,7 +705,7 @@ mod otlp {
                             assert_eq!(point.value, Some(Number::AsInt(2)));
                             assert_eq!(
                                 attribute(&point.attributes, "drasi.input.kind"),
-                                Some(&Value::StringValue("source".into()))
+                                Some(&Value::StringValue("stream".into()))
                             );
                             assert!(attribute(&point.attributes, "drasi.input.id").is_some());
                         }
@@ -1148,7 +1148,7 @@ mod otlp {
             .send_node_insert(
                 "during-export",
                 vec!["Item"],
-                drasi_source_application::PropertyMapBuilder::new()
+                drasi_lib::application::PropertyMapBuilder::new()
                     .with_integer("value", 99)
                     .build(),
             )

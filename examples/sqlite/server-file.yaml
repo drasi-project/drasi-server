@@ -1,0 +1,69 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# A Drasi Server configuration with one instance, described by its graph
+# definition. It replaces the generator `examples/native-sqlite.rs`.
+# The plugins its definition names must be installed in the plugins directory.
+
+apiVersion: drasi.io/v1
+host: 0.0.0.0
+port: 8080
+logLevel: info
+persistConfig: false
+
+instances:
+  - definition:
+      version: 1
+      parameters:
+        SQLITE_DATABASE:
+          description: The existing SQLite database file (the generator's <database> argument).
+        SQLITE_REST_PORT:
+          description: The source's REST API port on 127.0.0.1 (the generator's <source-rest-port> argument).
+      instance:
+        id: server-sqlite
+      defaults:
+        pipeCapacity: 8
+        bootstrapPipeCapacity: 8
+      sources:
+        source:
+          kind: drasi.sqlite/changes
+          bootstrap:
+            provider: source-bootstrap
+          config:
+            path: ${param:SQLITE_DATABASE}
+            tables: [items]
+            maxTransactionChanges: 64
+            maxTransactionBytes: 1048576
+            maxTransactionDurationMs: 5000
+            maxSqlBytes: 65536
+            commandCapacity: 8
+            outputCapacity: 4
+            shutdownTimeoutMs: 5000
+            restApi: true
+            restHost: 127.0.0.1
+            restPort: ${param:SQLITE_REST_PORT}
+            pageSize: 64
+      bootstrapProviders:
+        source-bootstrap:
+          kind: drasi.sqlite/snapshot
+          config:
+            path: ${param:SQLITE_DATABASE}
+            tables: [items]
+            maxTables: 8
+            maxBytes: 1048576
+            maxDurationMs: 5000
+            outputCapacity: 2
+            shutdownTimeoutMs: 5000
+      transformers:
+        first:
+          kind: drasi.query/indexed
+          inputs: [source]
+          config:
+            query: MATCH (n:items) RETURN n.id AS id,n.value AS value
+            outboxCapacity: 32
+        second:
+          kind: drasi.query/indexed
+          inputs: [source]
+          config:
+            query: MATCH (n:items) RETURN n.id AS id,n.value AS value
+            outboxCapacity: 32

@@ -10,40 +10,39 @@ autoInstallPlugins: false
 # Launch through demo.sh live: each invocation owns a new working/WAL directory.
 # Component IDs are deliberately omitted; names bind references, Core assigns UUIDs.
 # Input arrives on the ordinary HTTP source (direct POST or the Server push proxy).
+
+# Each instance is described by its graph definition.
 instances:
-  - id: "${DRASI_DEMO_INSTANCE}"
-    persistIndex: false
-    sources:
-      - kind: http
-        name: observations
-        autoStart: true
-        host: "127.0.0.1"
-        port: "${DRASI_DEMO_SOURCE_PORT:-18090}"
-        timeoutMs: 10000
-    queries:
-      - name: observed-values
-        autoStart: true
-        query: "MATCH (n:Reading) RETURN n.value AS value"
-        queryLanguage: Cypher
-        enableBootstrap: false
-        inputs:
-          - observations
-      # Only readings above 30: a reading enters or leaves the result as its
-      # value crosses 30, so this query also emits add and delete changes.
-      - name: high-readings
-        autoStart: true
-        query: "MATCH (n:Reading) WHERE n.value > 30 RETURN n.value AS value"
-        queryLanguage: Cypher
-        enableBootstrap: false
-        inputs:
-          - observations
-    reactions:
-      - kind: log
-        name: observed-log
-        autoStart: true
-        queries:
-          - observed-values
-          - high-readings
+  - definition:
+      version: 1
+      instance:
+        id: drasi-demo
+        telemetry:
+          profile: ${env:DRASI_DEMO_PROFILE:-persistence}
+      sources:
+        observations:
+          kind: drasi.network/http-source
+          config:
+            host: 127.0.0.1
+            port: ${env:DRASI_DEMO_SOURCE_PORT:-18090}
+            timeoutMs: 10000
+      transformers:
+        observed-values:
+          kind: drasi.query/indexed
+          inputs: [observations]
+          bootstrap: none
+          config:
+            query: MATCH (n:Reading) RETURN n.value AS value
+        high-readings:
+          kind: drasi.query/indexed
+          inputs: [observations]
+          bootstrap: none
+          config:
+            query: MATCH (n:Reading) WHERE n.value > 30 RETURN n.value AS value
+      reactions:
+        observed-log:
+          kind: drasi.standard/log
+          inputs: [observed-values, high-readings]
 
 telemetry:
   # How much detail Server collects: off, basic, debug or persistence.

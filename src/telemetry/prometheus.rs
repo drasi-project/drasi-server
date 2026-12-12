@@ -22,7 +22,7 @@ use axum::{
     routing::get,
     Router,
 };
-use drasi_lib::context::workers::{spawn_owned_blocking_worker, try_spawn_owned_worker};
+use drasi_lib::workers::{spawn_owned_blocking_worker, try_spawn_owned_worker};
 use futures_util::FutureExt;
 use metrics_exporter_prometheus::PrometheusHandle;
 use std::{

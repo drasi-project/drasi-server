@@ -6,7 +6,7 @@ use crate::{
 use anyhow::{Context, Result};
 use drasi_computation_plugin_sdk::{NativeComponent, NativeSink, NativeSource, NativeTransformer};
 use drasi_core::{computation::InMemoryComputationProvider, models::SourceChange};
-use drasi_lib::computation::v1::*;
+use drasi_lib::graph::*;
 use gpu_contracts::*;
 use std::{
     num::NonZeroUsize,

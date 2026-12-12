@@ -1,38 +1,24 @@
 // Copyright 2026 The Drasi Authors.
 // Licensed under the Apache License, Version 2.0.
 
+//! The durable configuration stores of the instances the Server hosts.
+
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 use anyhow::{Context, Result};
-use async_trait::async_trait;
-use drasi_lib::{
-    computation::v1::{ResourceHandle, ResourceSpecification},
-    management::{DesiredInstance, ManagementResourceResolver},
-    secret_store::SecretStoreProvider,
-    DrasiLibBuilder,
-};
-use drasi_state_store_redb::RedbConfigurationStore;
+use drasi_config_store_redb::RedbConfigurationStore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tokio::{
-    io::AsyncReadExt,
-    sync::{Mutex, RwLock},
-};
+use tokio::{io::AsyncReadExt, sync::Mutex};
 
-use crate::{
-    computation::{ComputationConfigInput, ServerManagementResources},
-    ordinary_resolver::{InstanceComponentSettings, OrdinarySeed, ServerOrdinaryResolver},
-    plugin_registry::PluginRegistry,
-};
-
-pub const INITIAL_REQUEST_ID: &str = "drasi-server/initial-configuration";
-
-#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ConfigurationStoreConfig {
     Redb {
+        #[schema(value_type = String)]
         path: PathBuf,
         #[serde(rename = "keyFile")]
+        #[schema(value_type = String)]
         key_file: PathBuf,
     },
 }
@@ -53,47 +39,28 @@ struct OpenStore {
     provider: Arc<RedbConfigurationStore>,
 }
 
-/// Physical configuration databases, not a second runtime or desired-state cache.
+/// The open configuration databases, one per file. The stores hold each
+/// instance's configuration; the Server keeps no copy of it.
 #[derive(Clone, Default)]
 pub struct ConfigurationStores {
     stores: Arc<Mutex<BTreeMap<PathBuf, OpenStore>>>,
 }
 
 impl ConfigurationStores {
-    pub async fn resolve_instance_ids(
+    /// The ID of the one instance a store holds, for an instance whose
+    /// definition names none.
+    pub async fn stored_instance_id(
         &self,
-        config: &mut crate::config::DrasiServerConfig,
-    ) -> Result<()> {
-        let mut bindings: Vec<(usize, Arc<RedbConfigurationStore>)> = Vec::new();
-        for (index, instance) in config.instances.iter().enumerate() {
-            let Some(settings) = &instance.configuration_store else {
-                continue;
-            };
-            let provider = self.open(settings).await?;
-            for (previous, existing) in &bindings {
-                anyhow::ensure!(
-                    !Arc::ptr_eq(existing, &provider)
-                        || !instance.id.is_generated()
-                            && !config.instances[*previous].id.is_generated(),
-                    "Instances sharing a configurationStore must declare explicit IDs"
-                );
-            }
-            bindings.push((index, provider));
+        config: &ConfigurationStoreConfig,
+    ) -> Result<Option<String>> {
+        let provider = self.open(config).await?;
+        match provider.configured_instance_ids().await?.as_slice() {
+            [] => Ok(None),
+            [id] => Ok(Some(id.clone())),
+            _ => anyhow::bail!(
+                "configurationStore contains several instances; name the instance in its definition (`instance.id`)"
+            ),
         }
-        for (index, provider) in bindings {
-            let instance = &mut config.instances[index];
-            if !instance.id.is_generated() {
-                continue;
-            }
-            match provider.configured_instance_ids().await?.as_slice() {
-                [] => {}
-                [id] => instance.id = crate::api::models::ConfigValue::Static(id.clone()).into(),
-                _ => anyhow::bail!(
-                    "configurationStore contains multiple instances; specify an explicit ID instead of selecting the first"
-                ),
-            }
-        }
-        Ok(())
     }
 
     pub async fn open(
@@ -161,149 +128,6 @@ impl ConfigurationStores {
         .await
         .context("configuration database worker failed")?
     }
-
-    /// Prepare a persisted instance without declared ordinary components.
-    pub async fn configure(
-        &self,
-        builder: DrasiLibBuilder,
-        instance: &str,
-        config: &ConfigurationStoreConfig,
-        seed: Option<&ComputationConfigInput>,
-        plugins: Arc<RwLock<PluginRegistry>>,
-        secrets: Option<Arc<dyn SecretStoreProvider>>,
-    ) -> Result<DrasiLibBuilder> {
-        self.configure_with_components(
-            builder,
-            instance,
-            config,
-            seed,
-            OrdinarySeed::default(),
-            InstanceComponentSettings::default(),
-            plugins,
-            secrets,
-        )
-        .await
-    }
-
-    /// Prepare a persisted instance. On first start the store is seeded with
-    /// the declared computation topology and ordinary components, keyed by
-    /// [`INITIAL_REQUEST_ID`]; afterwards the store is authoritative.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn configure_with_components(
-        &self,
-        builder: DrasiLibBuilder,
-        instance: &str,
-        config: &ConfigurationStoreConfig,
-        seed: Option<&ComputationConfigInput>,
-        ordinary: OrdinarySeed<'_>,
-        settings: InstanceComponentSettings,
-        plugins: Arc<RwLock<PluginRegistry>>,
-        secrets: Option<Arc<dyn SecretStoreProvider>>,
-    ) -> Result<DrasiLibBuilder> {
-        let provider = self.open(config).await?;
-        let (builder, factories, records) =
-            managed_builder(builder, instance, ordinary, settings, plugins, secrets).await?;
-        provider
-            .initialize_if_absent_with(instance, INITIAL_REQUEST_ID, || {
-                initial_desired(seed, &factories, records)
-            })
-            .await
-            .with_context(|| format!("initialize configuration store for instance '{instance}'"))?;
-        Ok(builder.with_configuration_store(provider))
-    }
-}
-
-/// Prepare an instance without a configuration store. Components are still
-/// managed definitions, held in memory, so they can be updated like persisted
-/// ones. Call [`seed_in_memory`] with the returned seed after building.
-pub async fn configure_in_memory(
-    builder: DrasiLibBuilder,
-    instance: &str,
-    ordinary: OrdinarySeed<'_>,
-    settings: InstanceComponentSettings,
-    plugins: Arc<RwLock<PluginRegistry>>,
-    secrets: Option<Arc<dyn SecretStoreProvider>>,
-) -> Result<(DrasiLibBuilder, InMemorySeed)> {
-    let (builder, factories, records) =
-        managed_builder(builder, instance, ordinary, settings, plugins, secrets).await?;
-    Ok((builder, InMemorySeed { factories, records }))
-}
-
-/// Declared components for an in-memory instance, accepted after build.
-pub struct InMemorySeed {
-    factories: drasi_lib::computation::v1::FactoryRegistry,
-    records: Result<Vec<drasi_lib::management::OrdinaryComponentRecord>>,
-}
-
-/// Accept the declared ordinary components into a built in-memory instance.
-/// Native computation components keep their imperative registration.
-pub async fn seed_in_memory(core: &drasi_lib::DrasiLib, seed: InMemorySeed) -> Result<()> {
-    let desired = initial_desired(None, &seed.factories, seed.records)?;
-    let revision = core.desired_configuration()?.revision;
-    core.apply_desired_state(revision, INITIAL_REQUEST_ID, desired)
-        .await
-        .context("accept declared components")?;
-    Ok(())
-}
-
-async fn managed_builder(
-    builder: DrasiLibBuilder,
-    instance: &str,
-    ordinary: OrdinarySeed<'_>,
-    settings: InstanceComponentSettings,
-    plugins: Arc<RwLock<PluginRegistry>>,
-    secrets: Option<Arc<dyn SecretStoreProvider>>,
-) -> Result<(
-    DrasiLibBuilder,
-    drasi_lib::computation::v1::FactoryRegistry,
-    Result<Vec<drasi_lib::management::OrdinaryComponentRecord>>,
-)> {
-    let (factories, query_factory, records) = {
-        let registry = plugins.read().await;
-        let factories = crate::computation::native_factory_registry(&registry)?;
-        let query_factory = match crate::query_plugin::factory(&registry) {
-            Ok(factory) => Some(factory),
-            Err(error) if ordinary.queries.is_empty() => {
-                log::debug!("Instance '{instance}' has no query factory: {error}");
-                None
-            }
-            Err(error) => return Err(error).context("query plugin for declared queries"),
-        };
-        // Seed errors only matter when the declarations are used.
-        let records = ordinary.records(&registry, &settings);
-        (factories, query_factory, records)
-    };
-    let mut builder = builder
-        .with_id(instance)
-        .with_component_factories(factories.clone())
-        .with_management_resources(Arc::new(LiveResources {
-            plugins: plugins.clone(),
-            secrets,
-        }))
-        .with_ordinary_component_resolver(Arc::new(ServerOrdinaryResolver::new(plugins, settings)));
-    if let Some(factory) = query_factory {
-        builder = builder.with_query_factory(factory);
-    }
-    Ok((builder, factories, records))
-}
-
-fn initial_desired(
-    seed: Option<&ComputationConfigInput>,
-    factories: &drasi_lib::computation::v1::FactoryRegistry,
-    records: Result<Vec<drasi_lib::management::OrdinaryComponentRecord>>,
-) -> Result<DesiredInstance> {
-    let mut desired = seed
-        .map(|config| {
-            config
-                .resolve(factories)
-                .map(|config| DesiredInstance::from(config.definition.clone()))
-        })
-        .transpose()?
-        .unwrap_or_default();
-    desired.ordinary = records.context("invalid declared components")?;
-    let desired = desired.normalized()?;
-    crate::ordinary_resolver::ensure_references_resolved(&desired)?;
-    Ok(desired)
 }
 
 /// Create a configuration key only for a new database. A database without its
@@ -350,89 +174,22 @@ async fn generate_key(database: &std::path::Path, key_file: &std::path::Path) ->
     .context("configuration key worker failed")?
 }
 
+/// Starts an instance. A start that a persisted configuration's
+/// unconverged deployment refuses leaves the instance running for
+/// inspection and reconciliation.
 pub(crate) async fn start_instance(core: &drasi_lib::DrasiLib) -> Result<()> {
     if let Err(error) = core.start().await {
         if !core.configuration_is_persistent() || !core.is_running().await {
             return Err(error.into());
         }
         let status = core.management_status().await?;
-        if status.converged() || core.computation_info().await?.driver_error.is_some() {
+        if status.topology_converged {
             return Err(error.into());
         }
         log::warn!(
-            "Managed deployment revision {} is not ready; retained for inspection and reconciliation",
+            "Deployment revision {} is not ready; retained for inspection and reconciliation: {error}",
             status.revision
         );
     }
     Ok(())
-}
-
-struct LiveResources {
-    plugins: Arc<RwLock<PluginRegistry>>,
-    secrets: Option<Arc<dyn SecretStoreProvider>>,
-}
-
-#[async_trait]
-impl ManagementResourceResolver for LiveResources {
-    fn plan_update(
-        &self,
-        resource: &drasi_lib::computation::v1::ResourceId,
-        previous: &drasi_lib::computation::v1::DesiredTopology,
-        desired: &drasi_lib::computation::v1::DesiredTopology,
-    ) -> Result<drasi_lib::computation::v1::ComponentUpdatePlan> {
-        let plugins = self
-            .plugins
-            .try_read()
-            .context("plugin registry is being updated; retry configuration acceptance")?;
-        ServerManagementResources::new(&plugins, self.secrets.clone())?
-            .plan_update(resource, previous, desired)
-    }
-
-    fn validate_transition(
-        &self,
-        previous: &drasi_lib::computation::v1::DesiredTopology,
-        desired: &drasi_lib::computation::v1::DesiredTopology,
-    ) -> Result<()> {
-        let plugins = self
-            .plugins
-            .try_read()
-            .context("plugin registry is being updated; retry configuration acceptance")?;
-        ServerManagementResources::new(&plugins, self.secrets.clone())?
-            .validate_transition(previous, desired)
-    }
-
-    async fn resolve(
-        &self,
-        instance: &str,
-        graph: &str,
-        specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
-    ) -> Result<ResourceHandle> {
-        self.resolve_with_dependencies(
-            instance,
-            graph,
-            specification,
-            configuration,
-            &std::collections::BTreeMap::new(),
-        )
-        .await
-    }
-
-    async fn resolve_with_dependencies(
-        &self,
-        instance: &str,
-        graph: &str,
-        specification: &ResourceSpecification,
-        configuration: &serde_json::Value,
-        dependencies: &std::collections::BTreeMap<
-            drasi_lib::computation::v1::ResourceId,
-            ResourceHandle,
-        >,
-    ) -> Result<ResourceHandle> {
-        let resources =
-            ServerManagementResources::new(&*self.plugins.read().await, self.secrets.clone())?;
-        resources
-            .resolve_with_dependencies(instance, graph, specification, configuration, dependencies)
-            .await
-    }
 }

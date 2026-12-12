@@ -11,24 +11,14 @@ Keep the current checkouts and build the separately loaded libraries through
 fixture and query plugin (`dynamic-plugin,middleware-jq`) and wires their paths
 into the Rust gate before doctests and smoke.
 
-ComputationGraph is the only runtime. Component IDs are UUIDs; ordinary query
-authoring uses `name` and an optional UUID `id`. Desired instance version 2 and
-topology version 3 are validated by Core, not a separate Server version gate.
-Preconstructed Rust source/reaction objects require explicit
-`DrasiServerBuilder::with_allow_external_component_ids(true)`; the default
-remains false, and no removed YAML setting is restored.
+ComputationGraph is the only runtime. Each hosted instance is one graph
+definition, which DrasiLib compiles against the loaded plugins' factories and
+stores; component IDs are UUIDs DrasiLib allocates. Configuration changes go
+through DrasiLib's definition APIs (apply, merge, preview, removal), each
+recorded as a configuration change in the instance's journal.
 
-Configuration changes go through the instance's configuration owner. Native
-DELETE preserves ordinary declarations and commits its projected native removal
-with revision checking before reconciliation. Incomplete cleanup is an error,
-not successful deletion. Resource ownership and binding changes cannot be used
-to bypass reconstruction or recovery policy. Server supports a
-Recreate/Preserve plan only for native consumer maxStreams increases with
-unchanged receipt, recovery, retry and provider settings; Core still enforces
-the required lifecycle and recovery boundaries.
-
-The local source/reaction/bootstrap SDK ABI is 0.19.0; the independently
-versioned native computation ABI is 0.1.0. Rebuild matched plugins rather than
+Plugins export one plugin ABI (`drasi_host_sdk::plugins::ABI_VERSION`).
+Rebuild matched plugins rather than
 reusing historical binaries. Missing external prerequisites or a failing Rust
 target do not make a partial workflow pass; retain separate results for stages
 that did not execute.

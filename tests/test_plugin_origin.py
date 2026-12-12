@@ -35,6 +35,11 @@ def fixture():
     packages = [
         server,
         *(package(name, version) for name, (version, _) in plugin_origin.REGISTRY_PACKAGES.items()),
+        *(
+            package(name, plugin_origin.REGISTRY_SDK_VERSION)
+            for name in plugin_origin.SDK_PACKAGES
+            if name not in plugin_origin.REGISTRY_PACKAGES
+        ),
     ]
     return {
         "workspace_members": [server["id"]],
@@ -81,7 +86,7 @@ class PluginOriginTests(unittest.TestCase):
             for source in (None, "git+https://example.invalid/core"):
                 with self.subTest(name=name, source=source):
                     metadata = fixture()
-                    version = plugin_origin.REGISTRY_PACKAGES[name][0]
+                    version = plugin_origin.REGISTRY_PACKAGES.get(name, (plugin_origin.REGISTRY_SDK_VERSION,))[0]
                     replace_package(metadata, package(name, version, source))
                     with self.assertRaisesRegex(plugin_origin.PluginOriginError, f"registry {name}"):
                         plugin_origin.classify(metadata)
@@ -168,7 +173,7 @@ class PluginOriginTests(unittest.TestCase):
     def test_local_mode_requires_the_actual_matching_build_workspace(self):
         metadata = fixture()
         for name in (*plugin_origin.SDK_PACKAGES, "drasi-lib", "drasi-core"):
-            version = plugin_origin.REGISTRY_PACKAGES[name][0]
+            version = plugin_origin.REGISTRY_PACKAGES.get(name, (plugin_origin.REGISTRY_SDK_VERSION,))[0]
             replace_package(metadata, package(name, version, None))
         mode, selected = plugin_origin.classify(metadata)
         self.assertEqual(mode, "local")

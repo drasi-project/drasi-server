@@ -10,7 +10,7 @@ fn scope() -> OperationScope {
 /// Contexts for DrasiLib components.
 #[cfg(any(test, feature = "runtime", feature = "query-isolation"))]
 pub mod lib {
-    use drasi_lib::computation::v1::{
+    use drasi_lib::graph::{
         DisposeContext, DisposeReason, InitializeContext, StartContext, StateIntent, StopContext,
     };
 

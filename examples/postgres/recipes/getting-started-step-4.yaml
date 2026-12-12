@@ -16,65 +16,51 @@ plugins:
 verifyPlugins: true
 hotReloadPlugins: false
 hotReloadDebounceMs: 2000
+
+# Each instance is described by its graph definition.
 instances:
-  - id: ccc77569-0c72-4865-ac2b-3cde1ef03d8d
-    persistIndex: false
-    sources:
-      - kind: postgres
-        id: my-postgres
-        autoStart: true
-        bootstrapProvider:
-          kind: postgres
-        database: getting_started
-        host: ${DB_HOST:-localhost}
-        password: drasi_password
-        port: 5432
-        publicationName: drasi_pub
-        slotName: drasi_slot
-        sslMode: prefer
-        tableKeys:
-          - keyColumns:
-              - MessageId
-            table: Message
-        tables:
-          - Message
-        user: drasi_user
-    queries:
-      - name: all-messages
-        autoStart: true
-        query: |
-          MATCH (m:Message)
-          RETURN m.MessageId AS MessageId, m.From AS From, m.Message AS Message
-        queryLanguage: GQL
-        middleware: []
-        inputs:
-          - component: my-postgres
-            nodes: []
-            relations: []
-            pipeline: []
-        enableBootstrap: true
-        priorityQueueCapacity: 10000
-        dispatchBufferCapacity: 1000
-        outboxCapacity: 1000
-        bootstrapTimeoutSecs: 300
-      - name: hello-world-senders
-        autoStart: true
-        query: MATCH (m:Message) WHERE m.Message = 'Hello World' RETURN m.MessageId AS Id, m.From AS Sender
-        queryLanguage: Cypher
-        middleware: []
-        inputs:
-          - component: my-postgres
-            nodes: []
-            relations: []
-            pipeline: []
-        enableBootstrap: true
-        outboxCapacity: 1000
-        bootstrapTimeoutSecs: 300
-    reactions:
-      - kind: log
-        id: log-reaction
-        queries:
-          - all-messages
-          - hello-world-senders
-        autoStart: true
-    identityProviders: []
+  - definition:
+      version: 1
+      instance:
+        id: ccc77569-0c72-4865-ac2b-3cde1ef03d8d
+      sources:
+        my-postgres:
+          kind: drasi.postgres/changes
+          bootstrap:
+            provider: my-postgres-bootstrap
+          config:
+            database: getting_started
+            host: ${env:DB_HOST:-localhost}
+            password: ${env:POSTGRES_PASSWORD}
+            port: 5432
+            publication: drasi_pub
+            sslMode: prefer
+            tableKeys:
+            - keyColumns: [MessageId]
+              table: Message
+            tables: [Message]
+            user: drasi_user
+            coordinatedSnapshot: true
+      bootstrapProviders:
+        my-postgres-bootstrap:
+          kind: drasi.postgres/coordinated-changes-bootstrap
+      transformers:
+        all-messages:
+          kind: drasi.query/indexed
+          inputs: [my-postgres]
+          config:
+            query: |
+              MATCH (m:Message)
+              RETURN m.MessageId AS MessageId, m.From AS From, m.Message AS Message
+            language: gql
+            outboxCapacity: 1000
+        hello-world-senders:
+          kind: drasi.query/indexed
+          inputs: [my-postgres]
+          config:
+            query: MATCH (m:Message) WHERE m.Message = 'Hello World' RETURN m.MessageId AS Id, m.From AS Sender
+            outboxCapacity: 1000
+      reactions:
+        log-reaction:
+          kind: drasi.standard/log
+          inputs: [all-messages, hello-world-senders]

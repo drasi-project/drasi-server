@@ -66,9 +66,6 @@ pub enum ConfigError {
 
     #[error("Validation error: {0}")]
     ValidationError(#[from] anyhow::Error),
-
-    #[error("Unknown fields in configuration: {0}")]
-    FieldValidationError(#[from] super::validation::ValidationError),
 }
 
 impl From<serde_yaml::Error> for ConfigError {
@@ -166,12 +163,6 @@ pub fn load_config_file_with_overrides<P: AsRef<Path>>(
     let path_ref = path.as_ref();
     let content = fs::read_to_string(path_ref)?;
 
-    // First, try to parse as YAML Value to validate field names
-    // This catches typos and snake_case fields before they get silently ignored
-    if let Ok(value) = serde_yaml::from_str::<serde_yaml::Value>(&content) {
-        super::validation::validate_config(&value)?;
-    }
-
     // Try YAML first, then JSON
     let config = match serde_yaml::from_str::<DrasiServerConfig>(&content) {
         Ok(config) => config,
@@ -268,10 +259,10 @@ host: 0.0.0.0
 port: 8080
 logLevel: info
 instances:
-  - id: test-server-id
-    sources: []
-    queries: []
-    reactions: []
+  - definition:
+      version: 1
+      instance:
+        id: test-server-id
 "#;
 
         let temp_file = NamedTempFile::new().unwrap();

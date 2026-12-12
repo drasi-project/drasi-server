@@ -9,41 +9,46 @@ enableUi: false
 verifyPlugins: true
 autoInstallPlugins: false
 logLevel: info
+
+# Each instance is described by its graph definition.
 instances:
-  - id: cold-chain
-    sources:
-      - kind: http
-        id: probe-feed
-        autoStart: true
-        host: "127.0.0.1"
-        port: "${EXAMPLE_FEED_PORT}"
-        timeoutMs: 10000
-        bootstrapProvider:
-          kind: scriptfile
-          filePaths: ["./readings.jsonl"]
-    queries:
-      - id: north-room
-        query: >
-          MATCH (p:Probe) WHERE p.room = 'North'
-          RETURN p.probeId AS probeId, p.room AS room, p.temperatureC AS temperatureC
-        queryLanguage: Cypher
-        autoStart: true
-        inputs:
-          - probe-feed
-      - id: south-room
-        query: >
-          MATCH (p:Probe) WHERE p.room = 'South'
-          RETURN p.probeId AS probeId, p.room AS room, p.temperatureC AS temperatureC
-        queryLanguage: Cypher
-        autoStart: true
-        inputs:
-          - probe-feed
-    reactions:
-      - kind: sse
-        id: cold-chain-events
-        autoStart: true
-        queries: [north-room, south-room]
-        host: "127.0.0.1"
-        port: "${EXAMPLE_SSE_PORT}"
-        ssePath: /events
-        heartbeatIntervalMs: 1000
+  - definition:
+      version: 1
+      instance:
+        id: cold-chain
+      sources:
+        probe-feed:
+          kind: drasi.network/http-source
+          bootstrap:
+            provider: probe-feed-bootstrap
+          config:
+            host: 127.0.0.1
+            port: ${env:EXAMPLE_FEED_PORT}
+            timeoutMs: 10000
+      bootstrapProviders:
+        probe-feed-bootstrap:
+          kind: drasi.standard/script-file-bootstrap
+          config:
+            filePaths: [./readings.jsonl]
+      transformers:
+        north-room:
+          kind: drasi.query/indexed
+          inputs: [probe-feed]
+          config:
+            query: |
+              MATCH (p:Probe) WHERE p.room = 'North' RETURN p.probeId AS probeId, p.room AS room, p.temperatureC AS temperatureC
+        south-room:
+          kind: drasi.query/indexed
+          inputs: [probe-feed]
+          config:
+            query: |
+              MATCH (p:Probe) WHERE p.room = 'South' RETURN p.probeId AS probeId, p.room AS room, p.temperatureC AS temperatureC
+      reactions:
+        cold-chain-events:
+          kind: drasi.network/sse-reaction
+          inputs: [north-room, south-room]
+          config:
+            host: 127.0.0.1
+            port: ${env:EXAMPLE_SSE_PORT}
+            ssePath: /events
+            heartbeatIntervalMs: 1000

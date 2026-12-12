@@ -21,58 +21,39 @@ use axum::{
     extract::{Extension, Request, State},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{delete, get, post, put},
+    routing::{get, post},
     Router,
 };
 use std::sync::Arc;
-use tokio::sync::RwLock;
 
 use super::handlers;
-use crate::api::shared::handlers::ApiPrefix;
 use crate::api::version::ApiVersion;
+use crate::instance_host::InstanceHost;
 use crate::instance_registry::InstanceRegistry;
 use crate::persistence::ConfigPersistence;
-use crate::plugin_registry::PluginRegistry;
 
 /// Build the complete v1 API router with dynamic instance routing.
 ///
-/// Uses `:instanceId` path parameter for dynamic instance lookup at request time.
+/// Uses the `:instanceId` path parameter for instance lookup at request time.
 pub fn build_v1_router(
     registry: InstanceRegistry,
     read_only: Arc<bool>,
     config_persistence: Option<Arc<ConfigPersistence>>,
-    plugin_registry: Arc<RwLock<PluginRegistry>>,
-    solutions_dir: Option<String>,
+    host: InstanceHost,
 ) -> Router {
-    // Instance management routes
-    let instance_routes = Router::new()
-        .route("/instances", get(handlers::list_instances))
-        .route("/instances", post(handlers::create_instance));
-
-    // Dynamic instance-specific routes using :instanceId path parameter
-    let instance_resource_routes = build_dynamic_instance_router();
-
-    // Catalog routes (global, not instance-specific)
-    let catalog_routes = Router::new()
-        .route("/catalog/solutions", get(handlers::list_solutions))
-        .route("/catalog/solutions/:id", get(handlers::get_solution));
+    let instance_routes = Router::new().route(
+        "/instances",
+        get(handlers::list_instances).post(handlers::create_instance),
+    );
 
     Router::new()
         .merge(instance_routes)
-        .merge(catalog_routes)
-        .nest("/instances/:instanceId", instance_resource_routes)
-        .layer(axum::middleware::from_fn(
-            crate::api::shared::managed_components::preconditions_middleware,
-        ))
+        .nest("/instances/:instanceId", build_dynamic_instance_router())
         .layer(Extension(registry.clone()))
         .layer(Extension(read_only))
         .layer(Extension(config_persistence))
-        .layer(Extension(plugin_registry))
-        .layer(Extension(solutions_dir))
-        .layer(Extension(
-            crate::api::shared::handlers::SourceProxyClient::default(),
-        ))
-        .layer(Extension(ApiPrefix(
+        .layer(Extension(host))
+        .layer(Extension(handlers::ApiPrefix(
             ApiVersion::V1.path_prefix().to_string(),
         )))
         .layer(middleware::from_fn_with_state(
@@ -109,51 +90,34 @@ pub(crate) async fn management_admission(
 }
 
 /// Build routes for dynamic instance resources.
-/// These routes use :instanceId path parameter - handlers look up instance from registry.
 fn build_dynamic_instance_router() -> Router {
     Router::new()
-        // Instance snapshot
-        .route("/snapshot", get(handlers::get_instance_snapshot))
         .route("/runtime", get(handlers::get_instance_runtime))
         .route(
-            "/computation/configuration",
-            get(handlers::get_computation_configuration),
+            "/definition",
+            get(handlers::get_definition).put(handlers::apply_definition),
         )
-        .route("/computation", get(handlers::inspect_computation_graph))
+        .route("/definition/preview", post(handlers::preview_definition))
+        .route("/definition/schema", get(handlers::get_definition_schema))
+        .route("/changes", get(handlers::list_configuration_changes))
+        .route("/clone", post(handlers::clone_instance))
+        .route("/events", get(handlers::stream_all_component_events))
+        // Sources
         .route(
-            "/computation/desired",
-            get(handlers::get_computation_desired).put(handlers::apply_computation_desired),
-        )
-        .route(
-            "/computation/management",
-            get(handlers::get_computation_management),
-        )
-        .route(
-            "/computation/reconcile",
-            post(handlers::reconcile_computation_desired),
+            "/sources",
+            get(handlers::list_sources).post(handlers::create_source),
         )
         .route(
-            "/computation/receipts/:requestId",
-            get(handlers::get_computation_receipt),
+            "/sources/:id",
+            get(handlers::get_source)
+                .put(handlers::replace_source)
+                .patch(handlers::update_source)
+                .delete(handlers::delete_source),
         )
-        .route(
-            "/computation/components",
-            post(handlers::create_computation_components)
-                .delete(handlers::delete_computation_components),
-        )
-        .route(
-            "/computation/start",
-            post(handlers::start_computation_components),
-        )
-        .route(
-            "/computation/stop",
-            post(handlers::stop_computation_components),
-        )
-        // Source routes
-        .route("/sources", get(handlers::list_sources))
-        .route("/sources", post(handlers::create_source_handler))
-        .route("/sources/:id", put(handlers::upsert_source_handler))
-        .route("/sources/:id", get(handlers::get_source))
+        .route("/sources/:id/status", get(handlers::get_source_status))
+        .route("/sources/:id/start", post(handlers::start_source))
+        .route("/sources/:id/stop", post(handlers::stop_source))
+        .route("/sources/:id/push", post(handlers::push_source_data))
         .route("/sources/:id/events", get(handlers::get_source_events))
         .route(
             "/sources/:id/events/stream",
@@ -164,14 +128,21 @@ fn build_dynamic_instance_router() -> Router {
             "/sources/:id/logs/stream",
             get(handlers::stream_source_logs),
         )
-        .route("/sources/:id", delete(handlers::delete_source))
-        .route("/sources/:id/start", post(handlers::start_source))
-        .route("/sources/:id/stop", post(handlers::stop_source))
-        // Query routes
-        .route("/queries", get(handlers::list_queries))
-        .route("/queries", post(handlers::create_query))
-        .route("/queries/:id", put(handlers::upsert_query_handler))
-        .route("/queries/:id", get(handlers::get_query))
+        // Queries: the query transformers
+        .route(
+            "/queries",
+            get(handlers::list_queries).post(handlers::create_query),
+        )
+        .route(
+            "/queries/:id",
+            get(handlers::get_query)
+                .put(handlers::replace_query)
+                .patch(handlers::update_query)
+                .delete(handlers::delete_query),
+        )
+        .route("/queries/:id/status", get(handlers::get_query_status))
+        .route("/queries/:id/start", post(handlers::start_query))
+        .route("/queries/:id/stop", post(handlers::stop_query))
         .route("/queries/:id/events", get(handlers::get_query_events))
         .route(
             "/queries/:id/events/stream",
@@ -179,16 +150,39 @@ fn build_dynamic_instance_router() -> Router {
         )
         .route("/queries/:id/logs", get(handlers::get_query_logs))
         .route("/queries/:id/logs/stream", get(handlers::stream_query_logs))
-        .route("/queries/:id", delete(handlers::delete_query))
-        .route("/queries/:id/start", post(handlers::start_query))
-        .route("/queries/:id/stop", post(handlers::stop_query))
         .route("/queries/:id/results", get(handlers::get_query_results))
         .route("/queries/:id/attach", get(handlers::attach_query_stream))
-        // Reaction routes
-        .route("/reactions", get(handlers::list_reactions))
-        .route("/reactions", post(handlers::create_reaction_handler))
-        .route("/reactions/:id", put(handlers::upsert_reaction_handler))
-        .route("/reactions/:id", get(handlers::get_reaction))
+        // Transformers, queries included
+        .route(
+            "/transformers",
+            get(handlers::list_transformers).post(handlers::create_transformer),
+        )
+        .route(
+            "/transformers/:id",
+            get(handlers::get_transformer)
+                .put(handlers::replace_transformer)
+                .patch(handlers::update_transformer)
+                .delete(handlers::delete_transformer),
+        )
+        .route(
+            "/transformers/:id/status",
+            get(handlers::get_transformer_status),
+        )
+        // Reactions
+        .route(
+            "/reactions",
+            get(handlers::list_reactions).post(handlers::create_reaction),
+        )
+        .route(
+            "/reactions/:id",
+            get(handlers::get_reaction)
+                .put(handlers::replace_reaction)
+                .patch(handlers::update_reaction)
+                .delete(handlers::delete_reaction),
+        )
+        .route("/reactions/:id/status", get(handlers::get_reaction_status))
+        .route("/reactions/:id/start", post(handlers::start_reaction))
+        .route("/reactions/:id/stop", post(handlers::stop_reaction))
         .route("/reactions/:id/events", get(handlers::get_reaction_events))
         .route(
             "/reactions/:id/events/stream",
@@ -199,20 +193,33 @@ fn build_dynamic_instance_router() -> Router {
             "/reactions/:id/logs/stream",
             get(handlers::stream_reaction_logs),
         )
-        .route("/reactions/:id", delete(handlers::delete_reaction))
-        .route("/reactions/:id/start", post(handlers::start_reaction))
-        .route("/reactions/:id/stop", post(handlers::stop_reaction))
-        // Global component events SSE stream
-        .route("/events", get(handlers::stream_all_component_events))
-        // Source data push proxy (avoids browser CORS issues)
-        .route("/sources/:id/push", post(handlers::push_source_data))
-        // Solution deployment to this instance
-        .route("/solutions", post(handlers::deploy_solution))
-        // Clone another instance's configuration into this instance
-        .route("/clone", post(handlers::clone_instance))
-        // Create solution template from this instance's components
+        // Bootstrap providers
         .route(
-            "/catalog/solutions",
-            post(handlers::create_solution_template),
+            "/bootstrap-providers",
+            get(handlers::list_bootstrap_providers).post(handlers::create_bootstrap_provider),
         )
+        .route(
+            "/bootstrap-providers/:id",
+            get(handlers::get_bootstrap_provider)
+                .put(handlers::replace_bootstrap_provider)
+                .patch(handlers::update_bootstrap_provider)
+                .delete(handlers::delete_bootstrap_provider),
+        )
+        .route(
+            "/bootstrap-providers/:id/status",
+            get(handlers::get_bootstrap_provider_status),
+        )
+        // Services
+        .route(
+            "/services",
+            get(handlers::list_services).post(handlers::create_service),
+        )
+        .route(
+            "/services/:id",
+            get(handlers::get_service)
+                .put(handlers::replace_service)
+                .patch(handlers::update_service)
+                .delete(handlers::delete_service),
+        )
+        .route("/services/:id/status", get(handlers::get_service_status))
 }

@@ -426,10 +426,6 @@ where
     T: FromStr + Clone + Serialize + DeserializeOwned,
     T::Err: fmt::Display,
 {
-    ensure!(
-        !matches!(value, ConfigValue::Secret { .. }),
-        "{field}: plugin-backed Secret references are unavailable during early telemetry initialization; use an environment reference"
-    );
     // Parsing errors may include the resolved value; never expose it in diagnostics.
     mapper.resolve_typed(value).map_err(|_| anyhow::anyhow!(
         "{field}: cannot resolve or parse configuration value; check its type and environment reference/default"

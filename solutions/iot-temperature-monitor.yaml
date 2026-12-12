@@ -1,33 +1,31 @@
 # IoT Temperature Monitor Solution Template
 # Monitors sensor data for high temperature events
 
-name: IoT Temperature Monitor
-description: Monitors sensor data and alerts on high temperature events
-version: "1.0.0"
-author: Drasi Team
-license: MIT
-defaultInstanceId: iot-monitor
+# A graph definition with parameters. Use it as an instance's `definitionFile`
+# and give the parameter values in the instance's `parameters`.
 
+version: 1
+parameters:
+  TEMP_THRESHOLD:
+    default: 25
+    description: Temperature threshold in °C (MockSource generates 20-30°C)
+instance:
+  id: iot-monitor
 sources:
-  - kind: mock
-    id: sensor-feed
-    autoStart: true
-    dataType:
-      type: sensorReading
-      sensorCount: 5  # Number of sensors to simulate
-    intervalMs: 5000  # Sensor reading interval in milliseconds
-
-queries:
-  - name: high-temp-alert
-    query: "MATCH (s:SensorReading) WHERE s.temperature > ${TEMP_THRESHOLD:-25} RETURN elementId(s) AS SensorId, s.temperature, s.humidity"  # Temperature threshold in °C (MockSource generates 20-30°C)
-    queryLanguage: Cypher
-    inputs:
-      - sensor-feed
-    autoStart: true
-
+  sensor-feed:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: sensorReading
+        sensorCount: 5
+      intervalMs: 5000
+transformers:
+  high-temp-alert:
+    kind: drasi.query/indexed
+    inputs: [sensor-feed]
+    config:
+      query: MATCH (s:SensorReading) WHERE s.temperature > ${param:TEMP_THRESHOLD} RETURN elementId(s) AS SensorId, s.temperature, s.humidity
 reactions:
-  - kind: log
-    id: temp-logger
-    queries:
-      - high-temp-alert
-    autoStart: true
+  temp-logger:
+    kind: drasi.standard/log
+    inputs: [high-temp-alert]

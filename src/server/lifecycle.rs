@@ -35,12 +35,12 @@ use std::{
 
 use anyhow::{ensure, Context, Result};
 use drasi_lib::{
-    context::workers::{
+    error::OperationFailures,
+    observability::{ComponentLogRuntime, LoggingError},
+    workers::{
         join_owned_worker_gracefully, spawn_owned_blocking_worker, try_spawn_owned_worker,
         WorkerCleanupError, WorkerCompletion,
     },
-    error::OperationFailures,
-    observability::{ComponentLogRuntime, LoggingError},
     DrasiLib, ShutdownCompletion,
 };
 use tokio::{

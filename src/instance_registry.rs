@@ -18,13 +18,11 @@
 //! allowing dynamic creation and deletion of instances at runtime.
 
 use indexmap::IndexMap;
-use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use drasi_lib::DrasiLib;
 
-use crate::api::models::BootstrapProviderConfig;
 use crate::{
     server::{lifecycle::ManagementRequest, ServerCleanupHandle},
     TelemetryBindings,
@@ -42,14 +40,6 @@ struct RuntimeContext {
 #[derive(Clone)]
 pub struct InstanceRegistry {
     instances: Arc<RwLock<IndexMap<String, Arc<DrasiLib>>>>,
-    /// Per-instance top-level bootstrap provider configs, keyed by
-    /// `instance_id` then by bootstrap provider `id`. Populated at startup
-    /// from each instance's `bootstrapProviders`. Consulted by the source
-    /// create/upsert handlers so a source created at runtime that references
-    /// a top-level bootstrap provider (`bootstrapProvider: <id>`) can be
-    /// resolved and wired live.
-    bootstrap_providers: Arc<RwLock<IndexMap<String, HashMap<String, BootstrapProviderConfig>>>>,
-    configuration_stores: crate::managed_configuration::ConfigurationStores,
     runtime: Option<Arc<RuntimeContext>>,
 }
 
@@ -80,8 +70,6 @@ impl InstanceRegistry {
     pub fn new() -> Self {
         Self {
             instances: Arc::new(RwLock::new(IndexMap::new())),
-            bootstrap_providers: Arc::new(RwLock::new(IndexMap::new())),
-            configuration_stores: Default::default(),
             runtime: None,
         }
     }
@@ -90,18 +78,8 @@ impl InstanceRegistry {
     pub fn from_map(instances: IndexMap<String, Arc<DrasiLib>>) -> Self {
         Self {
             instances: Arc::new(RwLock::new(instances)),
-            bootstrap_providers: Arc::new(RwLock::new(IndexMap::new())),
-            configuration_stores: Default::default(),
             runtime: None,
         }
-    }
-
-    pub(crate) fn with_configuration_stores(
-        mut self,
-        stores: crate::managed_configuration::ConfigurationStores,
-    ) -> Self {
-        self.configuration_stores = stores;
-        self
     }
 
     pub(crate) fn with_runtime_context(
@@ -142,16 +120,6 @@ impl InstanceRegistry {
         self.runtime.as_ref().map(|context| context.cleanup.clone())
     }
 
-    pub(crate) fn plugin_log_registry(
-        &self,
-    ) -> Option<Arc<drasi_lib::observability::ComponentLogRegistry>> {
-        self.runtime
-            .as_ref()?
-            .bindings
-            .as_ref()
-            .map(|bindings| bindings.logging().registry())
-    }
-
     pub(crate) async fn publish_instance(
         &self,
         id: String,
@@ -174,12 +142,6 @@ impl InstanceRegistry {
         } else {
             publish()
         }
-    }
-
-    pub(crate) fn configuration_stores(
-        &self,
-    ) -> &crate::managed_configuration::ConfigurationStores {
-        &self.configuration_stores
     }
 
     /// Get an instance by ID.
@@ -239,31 +201,6 @@ impl InstanceRegistry {
     pub async fn is_empty(&self) -> bool {
         let instances = self.instances.read().await;
         instances.is_empty()
-    }
-
-    /// Record the top-level bootstrap provider configs for an instance.
-    ///
-    /// Keyed by bootstrap provider `id`. Overwrites any existing entry for
-    /// the instance. Called at startup once the instance's configured
-    /// `bootstrapProviders` have been collected.
-    pub async fn set_bootstrap_providers(
-        &self,
-        instance_id: String,
-        providers: HashMap<String, BootstrapProviderConfig>,
-    ) {
-        let mut map = self.bootstrap_providers.write().await;
-        map.insert(instance_id, providers);
-    }
-
-    /// Get the top-level bootstrap provider configs for an instance (keyed by
-    /// provider `id`). Returns an empty map when the instance declared none
-    /// (including dynamically created instances).
-    pub async fn bootstrap_providers(
-        &self,
-        instance_id: &str,
-    ) -> HashMap<String, BootstrapProviderConfig> {
-        let map = self.bootstrap_providers.read().await;
-        map.get(instance_id).cloned().unwrap_or_default()
     }
 }
 

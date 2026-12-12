@@ -1,0 +1,54 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# A Drasi Server configuration with one instance, described by its graph
+# definition. It replaces the generator `examples/native-computation.rs`.
+# The plugins its definition names must be installed in the plugins directory.
+
+apiVersion: drasi.io/v1
+host: 0.0.0.0
+port: 8080
+logLevel: info
+persistConfig: false
+
+instances:
+  - definition:
+      version: 1
+      parameters:
+        CAPTURE_PATH:
+          default: server-output.jsonl
+          description: The file the capture reaction writes (the generator's second argument).
+      instance:
+        id: server-example
+      defaults:
+        pipeCapacity: 8
+      sources:
+        counter:
+          kind: drasi.standard/counter
+          config:
+            count: 4
+            start: 2
+            step: 3
+      transformers:
+        middleware:
+          kind: drasi.standard/middleware
+          inputs: [counter]
+          config:
+            middleware:
+            - name: relabel
+              kind: relabel
+              config:
+                labelMappings: {Counter: Projected}
+            pipeline: [relabel]
+        arithmetic:
+          kind: drasi.standard/arithmetic
+          inputs: [middleware]
+          config:
+            add: 10
+            multiply: 2
+      reactions:
+        capture:
+          kind: drasi.standard/capture
+          inputs: [arithmetic]
+          config:
+            path: ${param:CAPTURE_PATH}

@@ -24,7 +24,7 @@ async fn assert_shutdown(
     let instances = if start_empty {
         "[]"
     } else {
-        "[{id: shutdown-test}]"
+        "[{definition: {version: 1, instance: {id: shutdown-test}}}]"
     };
     std::fs::write(
         &config_path,
@@ -79,7 +79,9 @@ async fn assert_shutdown(
         assert_eq!(response["data"], serde_json::json!([]));
         let response: serde_json::Value = client
             .post(format!("{base}/instances"))
-            .json(&serde_json::json!({"id": "created-after-startup"}))
+            .json(&serde_json::json!({
+                "definition": {"version": 1, "instance": {"id": "created-after-startup"}}
+            }))
             .send()
             .await?
             .error_for_status()?

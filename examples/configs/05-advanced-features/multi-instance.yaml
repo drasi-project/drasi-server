@@ -57,138 +57,131 @@ plugins:
   - ref: reaction/log
 
 # Multiple DrasiLib instances
+
+# Each instance is described by its graph definition.
 instances:
-  # Instance 1: Analytics workload
-  - id: analytics
-    persistIndex: true  # Use RocksDB for persistence
-    memoryBudgetMiB: 512 # Shared RocksDB budget for this instance
-
-    sources:
-      - kind: mock
-        id: analytics-events
-        autoStart: true
-        dataType:
-          type: generic
-        intervalMs: 1000
-
-    queries:
-      - name: event-count
-        autoStart: true
-        query: |
-          MATCH (e:Event)
-          RETURN count(e) AS TotalEvents
-        queryLanguage: Cypher
-        inputs:
-          - analytics-events
-
-      - name: event-by-type
-        autoStart: true
-        query: |
-          MATCH (e:Event)
-          RETURN e.type AS EventType, count(e) AS Count
-        queryLanguage: Cypher
-        inputs:
-          - analytics-events
-
-    reactions:
-      - kind: log
-        id: analytics-log
-        queries:
-          - event-count
-          - event-by-type
-        autoStart: true
-        routes:
-          event-count:
-            updated:
-              template: "[ANALYTICS] Event count: {{after.TotalEvents}}"
-          event-by-type:
-            updated:
-              template: "[ANALYTICS] Type={{after.EventType}} Count={{after.Count}}"
-
-  # Instance 2: Real-time monitoring
-  - id: monitoring
-    persistIndex: false  # In-memory for low latency
-
-    sources:
-      - kind: mock
-        id: health-checks
-        autoStart: true
-        dataType:
-          type: sensorReading
-        intervalMs: 500
-
-    queries:
-      - name: health-status
-        autoStart: true
-        query: |
-          MATCH (h:Health)
-          RETURN h.service AS Service, h.status AS Status
-        queryLanguage: Cypher
-        inputs:
-          - health-checks
-
-      - name: unhealthy-services
-        autoStart: true
-        query: |
-          MATCH (h:Health)
-          WHERE h.status <> 'healthy'
-          RETURN h.service AS Service, h.status AS Status, h.message AS Message
-        queryLanguage: Cypher
-        inputs:
-          - health-checks
-
-    reactions:
-      - kind: log
-        id: monitoring-log
-        queries:
-          - health-status
-          - unhealthy-services
-        autoStart: true
-        routes:
-          health-status:
-            added:
-              template: "[MONITORING] + Service={{after.Service}} Status={{after.Status}}"
-            updated:
-              template: "[MONITORING] ~ Service={{after.Service}} Status={{after.Status}}"
-          unhealthy-services:
-            added:
-              template: "[ALERT] Unhealthy service: {{after.Service}} - {{after.Status}}: {{after.Message}}"
-            updated:
-              template: "[ALERT] Service {{after.Service}} still unhealthy: {{after.Status}}"
-
-  # Instance 3: Audit logging
-  - id: audit
-    persistIndex: true
-
-    # Optional: State store for persistent plugin state
-    stateStore:
-      kind: redb
-      path: "./data/audit-state.redb"
-
-    sources:
-      - kind: mock
-        id: audit-events
-        autoStart: true
-        dataType:
-          type: generic
-        intervalMs: 2000
-
-    queries:
-      - name: all-audits
-        autoStart: true
-        query: |
-          MATCH (a:Audit)
-          RETURN a.id AS AuditId, a.user AS User, a.action AS Action, a.timestamp AS Timestamp
-        queryLanguage: Cypher
-        inputs:
-          - audit-events
-
-    reactions:
-      - kind: log
-        id: audit-log
-        queries:
-          - all-audits
-        autoStart: true
-        defaultTemplate:
-          added:
-            template: "[AUDIT] + Id={{after.AuditId}} User={{after.User}} Action={{after.Action}} at {{after.Timestamp}}"
+  - definition:
+      version: 1
+      instance:
+        id: analytics
+      defaults:
+        storage:
+          transformers: indexes
+      storage:
+        indexes:
+          kind: drasi.rocksdb/indexes
+          config:
+            path: ./data/analytics/index
+            memoryBudgetBytes: 536870912
+      sources:
+        analytics-events:
+          kind: drasi.standard/mock
+          config:
+            dataType:
+              type: generic
+            intervalMs: 1000
+      transformers:
+        event-count:
+          kind: drasi.query/indexed
+          inputs: [analytics-events]
+          config:
+            query: |
+              MATCH (e:Event)
+              RETURN count(e) AS TotalEvents
+        event-by-type:
+          kind: drasi.query/indexed
+          inputs: [analytics-events]
+          config:
+            query: |
+              MATCH (e:Event)
+              RETURN e.type AS EventType, count(e) AS Count
+      reactions:
+        analytics-log:
+          kind: drasi.standard/log
+          inputs: [event-count, event-by-type]
+          config:
+            routes:
+              event-count:
+                updated:
+                  template: '[ANALYTICS] Event count: {{after.TotalEvents}}'
+              event-by-type:
+                updated:
+                  template: '[ANALYTICS] Type={{after.EventType}} Count={{after.Count}}'
+  - definition:
+      version: 1
+      instance:
+        id: audit
+      defaults:
+        storage:
+          transformers: indexes
+      storage:
+        indexes:
+          kind: drasi.rocksdb/indexes
+          config:
+            path: ./data/audit/index
+      sources:
+        audit-events:
+          kind: drasi.standard/mock
+          config:
+            dataType:
+              type: generic
+            intervalMs: 2000
+      transformers:
+        all-audits:
+          kind: drasi.query/indexed
+          inputs: [audit-events]
+          config:
+            query: |
+              MATCH (a:Audit)
+              RETURN a.id AS AuditId, a.user AS User, a.action AS Action, a.timestamp AS Timestamp
+      reactions:
+        audit-log:
+          kind: drasi.standard/log
+          inputs: [all-audits]
+          config:
+            defaultTemplate:
+              added:
+                template: '[AUDIT] + Id={{after.AuditId}} User={{after.User}} Action={{after.Action}} at {{after.Timestamp}}'
+  - definition:
+      version: 1
+      instance:
+        id: monitoring
+      sources:
+        health-checks:
+          kind: drasi.standard/mock
+          config:
+            dataType:
+              type: sensorReading
+            intervalMs: 500
+      transformers:
+        health-status:
+          kind: drasi.query/indexed
+          inputs: [health-checks]
+          config:
+            query: |
+              MATCH (h:Health)
+              RETURN h.service AS Service, h.status AS Status
+        unhealthy-services:
+          kind: drasi.query/indexed
+          inputs: [health-checks]
+          config:
+            query: |
+              MATCH (h:Health)
+              WHERE h.status <> 'healthy'
+              RETURN h.service AS Service, h.status AS Status, h.message AS Message
+      reactions:
+        monitoring-log:
+          kind: drasi.standard/log
+          inputs: [health-status, unhealthy-services]
+          config:
+            routes:
+              health-status:
+                added:
+                  template: '[MONITORING] + Service={{after.Service}} Status={{after.Status}}'
+                updated:
+                  template: '[MONITORING] ~ Service={{after.Service}} Status={{after.Status}}'
+              unhealthy-services:
+                added:
+                  template: '[ALERT] Unhealthy service: {{after.Service}} - {{after.Status}}: {{after.Message}}'
+                updated:
+                  template: '[ALERT] Service {{after.Service}} still unhealthy: {{after.Status}}'

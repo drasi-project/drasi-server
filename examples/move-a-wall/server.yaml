@@ -8,257 +8,161 @@ verifyPlugins: false
 corsAllowedOrigins:
   - http://127.0.0.1:5421
 
+# Each instance is described by its graph definition.
 instances:
-  - id: move-a-wall
-    computation:
-      graph:
-        defaultPipeCapacity: 32
-
-        resources:
-          wall-memory-indexes:
-            kind: memoryIndexes
-          # The geometry transformer's state, kept in the memory indexes.
-          wall-geometry-processing:
-            kind: nativeProcessing
-            indexes: wall-memory-indexes
-          wall-query-catalog:
-            kind: queryCatalog
-          wall-output-snapshots:
-            kind: nativeOutputSnapshots
-            outputs:
-              - {component: 00000000-0000-4000-8000-000000000003, port: out}
-              - {component: 00000000-0000-4000-8000-000000000004, port: out}
-              - {component: 00000000-0000-4000-8000-00000000000a, port: out}
-              - {component: 00000000-0000-4000-8000-000000000005, port: out}
-              - {component: 00000000-0000-4000-8000-000000000006, port: out}
-              - {component: 00000000-0000-4000-8000-000000000007, port: out}
-            timeoutMs: 5000
-            maxReaders: 16
-
-        resourceDependencies:
-          wall-geometry-processing: [wall-memory-indexes]
-
-        components:
-          - id: 00000000-0000-4000-8000-000000000001
-            name: scene
-            kind: move-a-wall/scene
-            version: "1"
-
-          # The standard planar geometry transformer: journey paths within
-          # cart radius + clearance of an obstacle polygon are obstructions.
-          - id: 00000000-0000-4000-8000-000000000002
-            name: geometry
-            kind: drasi.standard/geometry
-            version: "1"
-            resources:
-              processing: wall-geometry-processing
-            config:
-              # The host binds each output port to the stream `<component id>/<port>`.
-              stream: 00000000-0000-4000-8000-000000000002/out
-              # Its state is in the memory indexes.
-              volatile: true
-              sets:
-                - name: journeys
-                  label: JourneyFootprint
-                  key: journey_id
-                  geometry: {type: lineString, property: points}
-                - name: obstacles
-                  label: ObstacleFootprint
-                  key: obstacle_id
-                  geometry: {type: polygon, property: vertices}
-              relations:
-                - name: obstruction
-                  left: journeys
-                  right: obstacles
-                  predicate: withinDistance
-                  threshold: {left: [radius, clearance]}
-                  label: Obstruction
-                  properties:
-                    id: id
-                    leftKey: journey_id
-                    rightKey: obstacle_id
-                    distance: distance_m
-                    threshold: required_m
-                  copyLeft: {cart_id: cart_id}
-
-          - id: 00000000-0000-4000-8000-000000000003
-            name: scene-inputs
-            kind: drasi/continuous-query
-            version: "1"
-            resources:
-              indexes: wall-memory-indexes
-              catalog: wall-query-catalog
-            config:
-              outbox_capacity: 128
-              query: |
-                MATCH (n:SceneObject)
-                RETURN n.id AS id, n.kind AS kind, n.name AS name,
-                       n.active AS active, n.cart_id AS cart_id,
-                       n.destination_id AS destination_id, n.points AS points,
-                       n.point AS point, n.vertices AS vertices,
-                       n.radius AS radius, n.clearance AS clearance
-
-          # Footprint queries: active journeys with their cart's reach, and
-          # active obstacle polygons, as geometry input records.
-          - id: 00000000-0000-4000-8000-000000000004
-            name: journey-footprints
-            kind: drasi/continuous-query
-            version: "1"
-            resources:
-              indexes: wall-memory-indexes
-              catalog: wall-query-catalog
-            config:
-              outbox_capacity: 128
-              execution:
-                result: {label: JourneyFootprint}
-                joins:
-                  - id: USES
-                    keys:
-                      - {label: Journey, property: cart_id}
-                      - {label: Cart, property: id}
-              query: |
-                MATCH (j:Journey)-[:USES]->(c:Cart)
-                WHERE j.active = true AND c.active = true
-                RETURN j.id AS journey_id, c.id AS cart_id, j.points AS points,
-                       c.radius AS radius, c.clearance AS clearance
-
-          - id: 00000000-0000-4000-8000-00000000000a
-            name: obstacle-footprints
-            kind: drasi/continuous-query
-            version: "1"
-            resources:
-              indexes: wall-memory-indexes
-              catalog: wall-query-catalog
-            config:
-              outbox_capacity: 128
-              execution:
-                result: {label: ObstacleFootprint}
-              query: |
-                MATCH (o:Obstacle)
-                WHERE o.active = true
-                RETURN o.id AS obstacle_id, o.vertices AS vertices
-
-          - id: 00000000-0000-4000-8000-000000000005
-            name: obstructions
-            kind: drasi/continuous-query
-            version: "1"
-            resources:
-              indexes: wall-memory-indexes
-              catalog: wall-query-catalog
-            config:
-              outbox_capacity: 128
-              query: |
-                MATCH (o:Obstruction)
-                RETURN o.id AS id, o.journey_id AS journey_id,
-                       o.cart_id AS cart_id, o.obstacle_id AS obstacle_id,
-                       o.distance_m AS distance_m, o.required_m AS required_m
-
-          # Joins geometry's Obstruction nodes back to the scene's typed nodes.
-          - id: 00000000-0000-4000-8000-000000000006
-            name: affected-journeys
-            kind: drasi/continuous-query
-            version: "1"
-            resources:
-              indexes: wall-memory-indexes
-              catalog: wall-query-catalog
-            config:
-              outbox_capacity: 128
-              execution:
-                joins:
-                  - id: CART_TASK
-                    keys:
-                      - {label: Cart, property: id}
-                      - {label: Journey, property: cart_id}
-                  - id: TO_DESTINATION
-                    keys:
-                      - {label: Journey, property: destination_id}
-                      - {label: Destination, property: id}
-                  - id: BLOCKS
-                    keys:
-                      - {label: Obstruction, property: journey_id}
-                      - {label: Journey, property: id}
-                  - id: CAUSED_BY
-                    keys:
-                      - {label: Obstruction, property: obstacle_id}
-                      - {label: Obstacle, property: id}
-              query: |
-                MATCH (c:Cart)-[:CART_TASK]->(j:Journey)-[:TO_DESTINATION]->(d:Destination),
-                      (o:Obstruction)-[:BLOCKS]->(j),
-                      (o)-[:CAUSED_BY]->(b:Obstacle)
-                WHERE c.active = true AND j.active = true
-                  AND d.active = true AND b.active = true
-                RETURN o.id AS id, c.id AS cart_id, c.name AS cart,
-                       j.id AS journey_id, j.name AS task,
-                       d.id AS destination_id, d.name AS destination,
-                       b.id AS obstacle_id, b.name AS obstacle,
-                       o.distance_m AS distance_m, o.required_m AS required_m
-
-          # The source's last accepted command and revision.
-          - id: 00000000-0000-4000-8000-000000000007
-            name: scene-status
-            kind: drasi/continuous-query
-            version: "1"
-            resources:
-              indexes: wall-memory-indexes
-              catalog: wall-query-catalog
-            config:
-              outbox_capacity: 128
-              query: |
-                MATCH (s:SceneStatus)
-                RETURN s.id AS id, s.revision AS revision, s.command AS command,
-                       s.changed AS changed, s.objects AS objects
-
-      # Publish the same query results to the stock Server snapshot API.
-          - id: 00000000-0000-4000-8000-000000000008
-            name: query-results
-            kind: drasi/query-results-outlet
-            version: "1"
-            resources:
-              catalog: wall-query-catalog
-
-      # Send query changes directly to the browser over native SSE.
-          - id: 00000000-0000-4000-8000-000000000009
-            name: wall-ui
-            kind: drasi.network/sse-sink
-            version: "1"
-            resources:
-              output_snapshots: wall-output-snapshots
-            config:
-              host: 127.0.0.1
-              port: 8422
-              ssePath: /events
-              # Name each query's output for SSE events and snapshot URLs.
-              outputs:
-                scene-inputs: {component: 00000000-0000-4000-8000-000000000003}
-                journey-footprints: {component: 00000000-0000-4000-8000-000000000004}
-                obstacle-footprints: {component: 00000000-0000-4000-8000-00000000000a}
-                obstructions: {component: 00000000-0000-4000-8000-000000000005}
-                affected-journeys: {component: 00000000-0000-4000-8000-000000000006}
-                scene-status: {component: 00000000-0000-4000-8000-000000000007}
-              heartbeatIntervalMs: 5000
-
-    # A component name selects its single output/input port.
-        connections:
-          - {from: 00000000-0000-4000-8000-000000000001, to: 00000000-0000-4000-8000-000000000003}
-          - {from: 00000000-0000-4000-8000-000000000001, to: 00000000-0000-4000-8000-000000000004}
-          - {from: 00000000-0000-4000-8000-000000000001, to: 00000000-0000-4000-8000-00000000000a}
-          - {from: 00000000-0000-4000-8000-000000000001, to: 00000000-0000-4000-8000-000000000006}
-          - {from: 00000000-0000-4000-8000-000000000001, to: 00000000-0000-4000-8000-000000000007}
-          - {from: 00000000-0000-4000-8000-000000000004, to: 00000000-0000-4000-8000-000000000002}
-          - {from: 00000000-0000-4000-8000-00000000000a, to: 00000000-0000-4000-8000-000000000002}
-          - {from: 00000000-0000-4000-8000-000000000002, to: 00000000-0000-4000-8000-000000000005}
-          - {from: 00000000-0000-4000-8000-000000000002, to: 00000000-0000-4000-8000-000000000006}
-
-          - {from: 00000000-0000-4000-8000-000000000003, to: 00000000-0000-4000-8000-000000000008}
-          - {from: 00000000-0000-4000-8000-000000000004, to: 00000000-0000-4000-8000-000000000008}
-          - {from: 00000000-0000-4000-8000-00000000000a, to: 00000000-0000-4000-8000-000000000008}
-          - {from: 00000000-0000-4000-8000-000000000005, to: 00000000-0000-4000-8000-000000000008}
-          - {from: 00000000-0000-4000-8000-000000000006, to: 00000000-0000-4000-8000-000000000008}
-          - {from: 00000000-0000-4000-8000-000000000007, to: 00000000-0000-4000-8000-000000000008}
-
-          - {from: 00000000-0000-4000-8000-000000000003, to: 00000000-0000-4000-8000-000000000009}
-          - {from: 00000000-0000-4000-8000-000000000004, to: 00000000-0000-4000-8000-000000000009}
-          - {from: 00000000-0000-4000-8000-00000000000a, to: 00000000-0000-4000-8000-000000000009}
-          - {from: 00000000-0000-4000-8000-000000000005, to: 00000000-0000-4000-8000-000000000009}
-          - {from: 00000000-0000-4000-8000-000000000006, to: 00000000-0000-4000-8000-000000000009}
-          - {from: 00000000-0000-4000-8000-000000000007, to: 00000000-0000-4000-8000-000000000009}
+  - definition:
+      version: 1
+      instance:
+        id: move-a-wall
+        allowExternalComponentIds: true
+      defaults:
+        storage: memory
+        pipeCapacity: 32
+        snapshots:
+          maxReaders: 16
+          timeoutMs: 5000
+      sources:
+        scene:
+          kind: move-a-wall/scene
+          version: "1"
+      transformers:
+        scene-inputs:
+          kind: drasi.query/indexed
+          inputs: [scene]
+          bootstrap: none
+          config:
+            query: |
+              MATCH (n:SceneObject)
+              RETURN n.id AS id, n.kind AS kind, n.name AS name,
+                     n.active AS active, n.cart_id AS cart_id,
+                     n.destination_id AS destination_id, n.points AS points,
+                     n.point AS point, n.vertices AS vertices,
+                     n.radius AS radius, n.clearance AS clearance
+            outboxCapacity: 128
+        # Footprint queries: active journeys with their cart's reach, and active obstacle polygons.
+        journey-footprints:
+          kind: drasi.query/indexed
+          inputs: [scene]
+          bootstrap: none
+          config:
+            query: |
+              MATCH (j:Journey)-[:USES]->(c:Cart)
+              WHERE j.active = true AND c.active = true
+              RETURN j.id AS journey_id, c.id AS cart_id, j.points AS points,
+                     c.radius AS radius, c.clearance AS clearance
+            joins:
+            - id: USES
+              keys:
+              - {label: Journey, property: cart_id}
+              - {label: Cart, property: id}
+            result: {label: JourneyFootprint}
+            outboxCapacity: 128
+        obstacle-footprints:
+          kind: drasi.query/indexed
+          inputs: [scene]
+          bootstrap: none
+          config:
+            query: |
+              MATCH (o:Obstacle)
+              WHERE o.active = true
+              RETURN o.id AS obstacle_id, o.vertices AS vertices
+            result: {label: ObstacleFootprint}
+            outboxCapacity: 128
+        # Journey paths within cart radius + clearance of an obstacle polygon are obstructions.
+        geometry:
+          kind: drasi.standard/geometry
+          version: "1"
+          id: 00000000-0000-4000-8000-000000000002
+          inputs: [journey-footprints, obstacle-footprints]
+          config:
+            sets:
+            - name: journeys
+              label: JourneyFootprint
+              key: journey_id
+              geometry: {type: lineString, property: points}
+            - name: obstacles
+              label: ObstacleFootprint
+              key: obstacle_id
+              geometry: {type: polygon, property: vertices}
+            relations:
+            - name: obstruction
+              left: journeys
+              right: obstacles
+              predicate: withinDistance
+              threshold: {left: [radius, clearance]}
+              label: Obstruction
+              properties:
+                id: id
+                leftKey: journey_id
+                rightKey: obstacle_id
+                distance: distance_m
+                threshold: required_m
+              copyLeft: {cart_id: cart_id}
+        obstructions:
+          kind: drasi.query/indexed
+          inputs: [geometry]
+          config:
+            query: |
+              MATCH (o:Obstruction)
+              RETURN o.id AS id, o.journey_id AS journey_id,
+                     o.cart_id AS cart_id, o.obstacle_id AS obstacle_id,
+                     o.distance_m AS distance_m, o.required_m AS required_m
+            outboxCapacity: 128
+        # Joins geometry's Obstruction nodes back to the scene's typed nodes.
+        affected-journeys:
+          kind: drasi.query/indexed
+          inputs:
+          - {from: scene, initialState: false}
+          - geometry
+          config:
+            query: |
+              MATCH (c:Cart)-[:CART_TASK]->(j:Journey)-[:TO_DESTINATION]->(d:Destination),
+                    (o:Obstruction)-[:BLOCKS]->(j),
+                    (o)-[:CAUSED_BY]->(b:Obstacle)
+              WHERE c.active = true AND j.active = true
+                AND d.active = true AND b.active = true
+              RETURN o.id AS id, c.id AS cart_id, c.name AS cart,
+                     j.id AS journey_id, j.name AS task,
+                     d.id AS destination_id, d.name AS destination,
+                     b.id AS obstacle_id, b.name AS obstacle,
+                     o.distance_m AS distance_m, o.required_m AS required_m
+            joins:
+            - id: CART_TASK
+              keys:
+              - {label: Cart, property: id}
+              - {label: Journey, property: cart_id}
+            - id: TO_DESTINATION
+              keys:
+              - {label: Journey, property: destination_id}
+              - {label: Destination, property: id}
+            - id: BLOCKS
+              keys:
+              - {label: Obstruction, property: journey_id}
+              - {label: Journey, property: id}
+            - id: CAUSED_BY
+              keys:
+              - {label: Obstruction, property: obstacle_id}
+              - {label: Obstacle, property: id}
+            outboxCapacity: 128
+        # The source's last accepted command and revision.
+        scene-status:
+          kind: drasi.query/indexed
+          inputs: [scene]
+          bootstrap: none
+          config:
+            query: |
+              MATCH (s:SceneStatus)
+              RETURN s.id AS id, s.revision AS revision, s.command AS command,
+                     s.changed AS changed, s.objects AS objects
+            outboxCapacity: 128
+      reactions:
+        # Sends each query's changes to the browser over SSE; events and snapshot URLs use the input names.
+        wall-ui:
+          kind: drasi.network/sse-reaction
+          version: "1"
+          inputs: [scene-inputs, journey-footprints, obstacle-footprints, obstructions, affected-journeys, scene-status]
+          config:
+            host: 127.0.0.1
+            port: 8422
+            ssePath: /events
+            heartbeatIntervalMs: 5000

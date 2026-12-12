@@ -42,19 +42,12 @@ pub mod shared;
 pub mod v1;
 pub mod version;
 
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod joins_tests;
-
 // Re-export commonly used types from shared module
 pub use shared::error::*;
 pub use shared::responses::*;
 
 // Re-export v1 handlers and types for convenience
 pub use v1::handlers::*;
-pub use v1::openapi::inject_plugin_schemas;
 pub use v1::openapi::ApiDocV1;
 pub use v1::routes::build_v1_router;
 

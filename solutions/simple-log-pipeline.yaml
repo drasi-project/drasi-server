@@ -1,31 +1,26 @@
 # Simple Log Pipeline Solution Template
 # A minimal pipeline that logs all events from a mock source
 
-name: Simple Log Pipeline
-description: Basic pipeline with mock source and log reaction for testing
-version: "1.0.0"
-author: Drasi Team
-defaultInstanceId: simple-pipeline
+# A graph definition with parameters. Use it as an instance's `definitionFile`
+# and give the parameter values in the instance's `parameters`.
 
+version: 1
+instance:
+  id: simple-pipeline
 sources:
-  - kind: mock
-    id: test-source
-    autoStart: true
-    dataType:
-      type: generic
-    intervalMs: 1000  # Event generation interval in milliseconds
-
-queries:
-  - name: all-events
-    query: "MATCH (g) RETURN elementId(g)"
-    queryLanguage: Cypher
-    inputs:
-      - test-source
-    autoStart: true
-
+  test-source:
+    kind: drasi.standard/mock
+    config:
+      dataType:
+        type: generic
+      intervalMs: 1000
+transformers:
+  all-events:
+    kind: drasi.query/indexed
+    inputs: [test-source]
+    config:
+      query: MATCH (g) RETURN elementId(g)
 reactions:
-  - kind: log
-    id: event-logger
-    queries:
-      - all-events
-    autoStart: true
+  event-logger:
+    kind: drasi.standard/log
+    inputs: [all-events]

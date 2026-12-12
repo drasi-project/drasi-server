@@ -14,7 +14,6 @@
 
 //! Common response types shared across API versions.
 
-use drasi_lib::channels::ComponentStatus;
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -28,35 +27,6 @@ pub struct HealthResponse {
 }
 
 /// Response listing a component with its status
-#[derive(Serialize, ToSchema)]
-pub struct ComponentListItem {
-    /// Immutable UUID of the component
-    pub id: String,
-    /// Current graph-owned component name
-    pub name: String,
-    /// Current status of the component
-    pub status: ComponentStatus,
-    /// Error message if the component is in error state
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error_message: Option<String>,
-    /// Hypermedia links for this component
-    pub links: ComponentLinks,
-    /// Optional component configuration (only present when view=full)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub config: Option<serde_json::Value>,
-}
-
-/// Hypermedia links for a component
-#[derive(Serialize, ToSchema)]
-pub struct ComponentLinks {
-    /// Link to the status view of the component
-    #[serde(rename = "self")]
-    pub self_link: String,
-    /// Link to the full configuration view of the component
-    pub full: String,
-}
-
-/// Response listing a DrasiLib instance
 #[derive(Serialize, ToSchema)]
 pub struct InstanceListItem {
     /// ID of the DrasiLib instance
@@ -80,20 +50,39 @@ pub struct InstanceRuntimeInfo {
     #[schema(example = "computationGraph")]
     pub runtime: &'static str,
     pub running: bool,
+    /// The accepted configuration revision.
+    pub revision: u64,
+    /// Whether the running graph has converged on that revision.
+    pub converged: bool,
+    /// The running state of each component.
+    pub components: Vec<crate::api::v1::handlers::ComponentRuntimeStatus>,
 }
 
 /// HATEOAS links for an instance
 #[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct InstanceLinks {
     /// Link to this instance's resources
     #[serde(rename = "self")]
     pub self_link: String,
+    /// Link to the instance's graph definition
+    pub definition: String,
+    /// Link to the instance's configuration changes
+    pub changes: String,
+    /// Link to the instance's running state
+    pub runtime: String,
     /// Link to sources
     pub sources: String,
-    /// Link to queries
+    /// Link to queries (the query transformers)
     pub queries: String,
+    /// Link to transformers, queries included
+    pub transformers: String,
     /// Link to reactions
     pub reactions: String,
+    /// Link to bootstrap providers
+    pub bootstrap_providers: String,
+    /// Link to services
+    pub services: String,
 }
 
 /// Generic API response wrapper
@@ -122,38 +111,26 @@ pub struct ApiResponseSchema {
 /// Simple status message response
 #[derive(Serialize, ToSchema)]
 pub struct StatusResponse {
-    /// Status message
     pub message: String,
-    /// Desired-state outcome for changes to a persisted instance
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub configuration: Option<ConfigurationChange>,
 }
 
-/// Accepted desired-state change on an instance with a `configurationStore`.
+/// An accepted configuration change: its receipt and the change, as
+/// DrasiLib recorded it in the instance's journal.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ConfigurationChange {
-    /// Request ID; replay it as `Idempotency-Key` to retry safely
-    pub request_id: String,
-    /// Committed desired-state revision; pass it as `If-Match` on the next change
-    pub revision: u64,
-    /// Whether the change is durably committed to the configuration store
-    pub durable: bool,
-    /// Component UUID created, updated or removed by this change
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub component_id: Option<String>,
-    /// Accepted update plan when an existing component is updated in place
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<Object>)]
-    pub plan: Option<drasi_lib::computation::v1::ComponentUpdatePlan>,
-    /// Management status of the instance's desired state
-    pub status: String,
-    /// YAML write-back failure; the change remains applied and durable
+pub struct AppliedChange {
+    /// The receipt of the accepted request.
+    #[schema(value_type = Object)]
+    pub receipt: drasi_lib::management::AcceptanceReceipt,
+    /// The change the request made.
+    #[schema(value_type = Object)]
+    pub change: drasi_contracts::configuration_change::ConfigurationChange,
+    /// Set when the change was accepted but the Server configuration could
+    /// not be written back.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub write_back_error: Option<String>,
 }
 
-/// Response listing available API versions
 #[derive(Serialize, ToSchema)]
 pub struct ApiVersionsResponse {
     /// List of available API versions

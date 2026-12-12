@@ -55,63 +55,55 @@ plugins:
   - ref: reaction/log
   - ref: reaction/sse
 
+# Each instance is described by its graph definition.
 instances:
-  - id: read-only-demo
-    persistIndex: false
-
-    sources:
-      - kind: mock
-        id: readonly-source
-        autoStart: true
-        dataType:
-          type: generic
-        intervalMs: 2000
-
-    queries:
-      - name: production-query
-        autoStart: true
-        query: |
-          MATCH (n)
-          RETURN n.id AS Id, n.status AS Status
-        queryLanguage: Cypher
-        inputs:
-          - readonly-source
-
-      - name: monitoring-query
-        autoStart: true
-        query: |
-          MATCH (n)
-          RETURN count(n) AS TotalRecords
-        queryLanguage: Cypher
-        inputs:
-          - readonly-source
-
-    reactions:
-      - kind: log
-        id: production-log
-        queries:
-          - production-query
-          - monitoring-query
-        autoStart: true
-        routes:
-          production-query:
-            added:
-              template: "[PROD] production-query: + Id={{after.Id}} Status={{after.Status}}"
-            updated:
-              template: "[PROD] production-query: ~ Id={{after.Id}} Status={{after.Status}}"
-          monitoring-query:
-            added:
-              template: "[PROD] monitoring-query: + Total records={{after.TotalRecords}}"
-            updated:
-              template: "[PROD] monitoring-query: ~ Total records={{after.TotalRecords}}"
-
-  # SSE for external monitoring
-      - kind: sse
-        id: monitoring-stream
-        queries:
-          - monitoring-query
-        autoStart: true
-        host: "0.0.0.0"
-        port: 8081
-        ssePath: "/monitoring"
-        heartbeatIntervalMs: 30000
+  - definition:
+      version: 1
+      instance:
+        id: read-only-demo
+      sources:
+        readonly-source:
+          kind: drasi.standard/mock
+          config:
+            dataType:
+              type: generic
+            intervalMs: 2000
+      transformers:
+        production-query:
+          kind: drasi.query/indexed
+          inputs: [readonly-source]
+          config:
+            query: |
+              MATCH (n)
+              RETURN n.id AS Id, n.status AS Status
+        monitoring-query:
+          kind: drasi.query/indexed
+          inputs: [readonly-source]
+          config:
+            query: |
+              MATCH (n)
+              RETURN count(n) AS TotalRecords
+      reactions:
+        production-log:
+          kind: drasi.standard/log
+          inputs: [production-query, monitoring-query]
+          config:
+            routes:
+              production-query:
+                added:
+                  template: '[PROD] production-query: + Id={{after.Id}} Status={{after.Status}}'
+                updated:
+                  template: '[PROD] production-query: ~ Id={{after.Id}} Status={{after.Status}}'
+              monitoring-query:
+                added:
+                  template: '[PROD] monitoring-query: + Total records={{after.TotalRecords}}'
+                updated:
+                  template: '[PROD] monitoring-query: ~ Total records={{after.TotalRecords}}'
+        monitoring-stream:
+          kind: drasi.network/sse-reaction
+          inputs: [monitoring-query]
+          config:
+            host: 0.0.0.0
+            port: 8081
+            ssePath: /monitoring
+            heartbeatIntervalMs: 30000

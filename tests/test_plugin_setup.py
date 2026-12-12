@@ -319,7 +319,7 @@ if sys.argv[-2:] == ["run", "build"] and os.environ.get("FAIL_PACKAGE_BUILD") ==
                 if mode == "local":
                     for name in (*plugin_origin.SDK_PACKAGES, "drasi-lib", "drasi-core"):
                         replace_package(
-                            metadata, package(name, plugin_origin.REGISTRY_PACKAGES[name][0], None),
+                            metadata, package(name, plugin_origin.REGISTRY_PACKAGES.get(name, (plugin_origin.REGISTRY_SDK_VERSION,))[0], None),
                         )
                 _, selected = plugin_origin.classify(metadata)
                 core = {
@@ -442,7 +442,7 @@ sys.exit(42)
         metadata = fixture()
         for name in (*plugin_origin.SDK_PACKAGES, "drasi-lib", "drasi-core"):
             replace_package(
-                metadata, package(name, plugin_origin.REGISTRY_PACKAGES[name][0], None, str(core)),
+                metadata, package(name, plugin_origin.REGISTRY_PACKAGES.get(name, (plugin_origin.REGISTRY_SDK_VERSION,))[0], None, str(core)),
             )
         selected = plugin_origin.selected_packages(metadata)
         core_metadata = {
@@ -554,7 +554,7 @@ if "psql" in sys.argv:
         trading, _ = self.local_trading_fixture()
         manifest = self.build_local_fixture(trading)
         self.assertEqual(len(manifest["plugins"]), len(NATIVE_TRADING_CRATES))
-        self.assertIn("drasi-ffi-primitives", manifest["resolved_versions"])
+        self.assertIn("drasi-plugin-abi", manifest["resolved_versions"])
         self.assertEqual(manifest["ffi_abi"], "0.14.0")
         builds = [event for event in self.commands() if event[:2] == ["cargo", "build"]]
         self.assertEqual(len(builds), len(NATIVE_TRADING_CRATES) + 1)
@@ -578,7 +578,7 @@ if "psql" in sys.argv:
         self.assertFalse(any("install_plugins.py" in arg for event in events for arg in event))
         config = (trading / "server/trading-sources-only.yaml").read_text()
         self.assertIn("autoInstallPlugins: false", config)
-        self.assertIn("sources: []", config)
+        self.assertIn("  - definition:", config)
         self.assertIn("plugins: []", config)
         self.assertFalse((trading / "logs/trading-sources-local.yaml").exists())
         self.assertFalse(any("pg_drop_replication_slot" in arg for event in events for arg in event))

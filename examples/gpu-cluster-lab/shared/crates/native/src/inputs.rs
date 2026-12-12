@@ -20,9 +20,9 @@ pub const PLANNER_POLICY_QUERY: &str = include_str!("../../../queries/planner-po
 pub fn processing_queries() -> Vec<(
     &'static str,
     &'static str,
-    drasi_lib::computation::v1::QueryExecutionSettings,
+    drasi_lib::graph::QueryExecutionSettings,
 )> {
-    use drasi_lib::computation::v1::QueryExecutionSettings;
+    use drasi_lib::graph::QueryExecutionSettings;
     let labelled = |label: &str, mut settings: QueryExecutionSettings| {
         settings.result.label = Some(label.into());
         settings

@@ -25,7 +25,6 @@ use std::sync::OnceLock;
 
 use drasi_server::api::mappings::{map_server_settings, DtoMapper};
 use drasi_server::api::models::ConfigValue;
-use drasi_server::computation::ComputationConfigInput;
 use drasi_server::telemetry::StandaloneTelemetry;
 use drasi_server::{load_config_file, save_config_file, DrasiServer, DrasiServerConfig};
 
@@ -42,7 +41,7 @@ fn long_version() -> &'static str {
                 env!("CARGO_PKG_VERSION"),
                 env!("DRASI_RUSTC_VERSION"),
                 env!("DRASI_PLUGIN_SDK_VERSION"),
-                drasi_plugin_sdk::ffi::metadata::FFI_SDK_VERSION,
+                drasi_host_sdk::plugins::ABI_VERSION,
             )
         })
         .as_str()
@@ -148,6 +147,8 @@ enum Commands {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // The registry and fetcher clients use the process-wide rustls provider.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let cli = Cli::parse();
 
     match cli.command {
@@ -175,9 +176,7 @@ async fn main() -> Result<()> {
             validate_config(config, show_resolved, effective_plugins_dir).await
         }
         Some(Commands::Doctor { all }) => run_doctor(all),
-        Some(Commands::Init { output, force }) => {
-            init::run_init(output, force, cli.plugins_dir).await
-        }
+        Some(Commands::Init { output, force }) => init::run_init(output, force).await,
         Some(Commands::Plugin { action }) => {
             plugin::run_plugin_command(action, cli.config, cli.plugins_dir).await
         }
@@ -277,7 +276,7 @@ async fn run_server(
                 "Default configuration created at: {}",
                 config_path.display()
             );
-            info!("Please edit the configuration file to add sources, queries, and reactions.");
+            info!("Please edit the configuration file to add instances and their definitions.");
         }
 
         info!("Starting Drasi Server");
@@ -402,8 +401,6 @@ fn validate_config_body(
     plugins_dir: Option<PathBuf>,
     bindings: &drasi_server::TelemetryBindings,
 ) -> Result<()> {
-    use drasi_server::config::FullValidationResult;
-
     println!("Validating: {}", config_path.display());
     println!();
 
@@ -474,142 +471,64 @@ fn validate_config_body(
             .and_then(|exe| exe.parent().map(|p| p.join("plugins")))
     });
 
-    // Phase 2-5: plugin-aware validation
-    let result: FullValidationResult =
-        drasi_server::config::plugin_validation::validate_with_plugins_with_logging(
-            &config,
-            effective_plugins_dir.as_deref(),
-            bindings,
-        )?;
-
-    // Environment references
-    println!("Environment references:");
-    if result.env_warnings.is_empty() {
-        println!("  [OK] No missing env var references");
-    } else {
-        for w in &result.env_warnings {
-            println!("  [ERR] {}: {}", w.path, w.message);
-        }
-    }
-    println!();
-
-    // Plugins
-    println!(
-        "Plugins ({} loaded{}):",
-        result.plugins_loaded,
-        if let Some(dir) = &effective_plugins_dir {
-            format!(" from {}", dir.display())
-        } else {
-            String::new()
-        }
-    );
-    if result.plugins_not_loaded {
-        println!("  [WARN] No plugins found — skipping plugin config validation.");
-        println!("         Install plugins or use --plugins-dir to specify plugin location.");
-    }
-    for mp in &result.missing_plugins {
-        println!(
-            "  [WARN] {}/{} — not installed (referenced by {})",
-            mp.requirement.category, mp.requirement.kind, mp.requirement.referenced_by
-        );
-    }
-    for (path, error) in &result.plugin_compatibility_errors {
-        println!("  [ERR] {} — {}", path.display(), error);
-    }
-    println!();
-
-    // Config validation
-    println!("Config validation:");
-    let instances = config.resolved_instances(&mapper).unwrap_or_default();
-    let total_sources: usize = instances.iter().map(|i| i.sources.len()).sum();
-    let total_queries: usize = instances.iter().map(|i| i.queries.len()).sum();
-    let total_reactions: usize = instances.iter().map(|i| i.reactions.len()).sum();
-    let computation_counts: Vec<_> = instances
-        .iter()
-        .filter_map(|instance| {
-            instance.computation.as_ref().map(|input| {
-                let count = match input {
-                    ComputationConfigInput::Definition(config) => {
-                        config.definition.components.len()
-                    }
-                    ComputationConfigInput::Graph { graph } => graph.components.len(),
-                };
-                (instance, count)
-            })
-        })
-        .collect();
-    let total_computation_components: usize =
-        computation_counts.iter().map(|(_, count)| count).sum();
-
-    if result.config_errors.is_empty() {
-        // Report OK for each validated component
-        let all_sources = collect_all_sources_for_display(&config);
-        for (id, kind) in &all_sources {
-            println!("  [OK] source '{id}' ({kind})");
-        }
-        let all_reactions = collect_all_reactions_for_display(&config);
-        for (id, kind) in &all_reactions {
-            println!("  [OK] reaction '{id}' ({kind})");
-        }
-        for (instance, count) in &computation_counts {
-            if instance.configuration_store.is_some() {
-                println!(
-                    "  [INFO] computation seed for instance '{}' ({count} component(s)); accepted stored configuration takes priority",
-                    instance.id
-                );
-            } else {
-                println!(
-                    "  [OK] computation graph for instance '{}' ({count} component(s))",
-                    instance.id
-                );
+    let _ = bindings;
+    let mut plugins = drasi_server::PluginRegistry::new();
+    drasi_server::register_core_plugins(&mut plugins)?;
+    let mut error_count = 0;
+    println!("Plugins:");
+    match &effective_plugins_dir {
+        Some(dir) if dir.exists() => {
+            for (path, error) in drasi_server::plugin_install::plugin_compatibility_errors(dir) {
+                println!("  [ERR] {} — {error}", path.display());
+                error_count += 1;
             }
-        }
-        if all_sources.is_empty() && all_reactions.is_empty() && computation_counts.is_empty() {
-            println!("  (no components to validate)");
-        }
-    } else {
-        for report in &result.config_errors {
+            let stats = drasi_server::dynamic_loading::load_plugins(dir, &mut plugins, None)?;
             println!(
-                "  [ERR] {} '{}' ({}):",
-                report.component_type, report.component_id, report.plugin_kind
+                "  [OK] {} plugin(s) loaded from {}",
+                stats.plugins_loaded,
+                dir.display()
             );
-            for err in &report.errors {
-                println!("        - {}: {}", err.field, err.message);
+        }
+        _ => println!("  [WARN] No plugins directory; definitions are checked for structure only"),
+    }
+    println!();
+
+    println!("Definitions:");
+    let reports = drasi_server::config::validation::check_definitions(&config, &plugins);
+    let checked = effective_plugins_dir
+        .as_ref()
+        .is_some_and(|dir| dir.exists());
+    for report in &reports {
+        let name = report
+            .instance_id
+            .clone()
+            .unwrap_or_else(|| format!("instances[{}]", report.index));
+        match (&report.error, checked) {
+            (Some(error), true) => {
+                println!("  [ERR] instance '{name}': {error}");
+                error_count += 1;
             }
+            (_, true) => println!(
+                "  [OK] instance '{name}' ({} component(s))",
+                report.components
+            ),
+            (_, false) => println!(
+                "  [OK] instance '{name}' ({} component(s), structure only)",
+                report.components
+            ),
         }
+    }
+    if reports.is_empty() {
+        println!("  (no instances)");
     }
     println!();
 
-    // Summary
-    let error_count = result.env_warnings.len()
-        + result.config_errors.len()
-        + result.plugin_compatibility_errors.len();
-    let warning_count = result.missing_plugins.len();
-    let instance_count = instances.len();
-
-    print!("Summary: {instance_count} instance(s)");
-    if !computation_counts.is_empty() {
-        print!(", {total_computation_components} computation component(s)");
-    }
-    if computation_counts.is_empty() || total_sources + total_queries + total_reactions > 0 {
-        print!(
-            ", {total_sources} source(s), {total_queries} query/queries, {total_reactions} reaction(s)",
-        );
-    }
-    if error_count > 0 || warning_count > 0 {
-        print!(" — ");
-        let mut parts = Vec::new();
-        if error_count > 0 {
-            parts.push(format!("{error_count} error(s)"));
-        }
-        if warning_count > 0 {
-            parts.push(format!("{warning_count} warning(s)"));
-        }
-        print!("{}", parts.join(", "));
+    print!("Summary: {} instance(s)", reports.len());
+    if error_count > 0 {
+        println!(" — {error_count} error(s)");
     } else {
-        print!(" — all valid");
+        println!(" — all valid");
     }
-    println!();
 
     if show_resolved {
         println!();
@@ -631,28 +550,6 @@ fn validate_config_body(
     }
 
     Ok(())
-}
-
-/// Collect (id, kind) pairs for all sources in the config.
-fn collect_all_sources_for_display(config: &DrasiServerConfig) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for inst in &config.instances {
-        for src in &inst.sources {
-            out.push((src.id.clone(), src.kind.clone()));
-        }
-    }
-    out
-}
-
-/// Collect (id, kind) pairs for all reactions in the config.
-fn collect_all_reactions_for_display(config: &DrasiServerConfig) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for inst in &config.instances {
-        for rxn in &inst.reactions {
-            out.push((rxn.id.clone(), rxn.kind.clone()));
-        }
-    }
-    out
 }
 
 /// Check system dependencies

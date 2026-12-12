@@ -62,7 +62,7 @@ pub async fn upgrade(
         default_registry: registry_url.clone(),
         auth,
     };
-    let client = cli_registry_client(config);
+    let client = cli_registry_client(config)?;
     let host_info = cli_host_version_info();
     let resolver = PluginResolver::new(&client, &host_info);
 
@@ -202,7 +202,6 @@ pub async fn upgrade(
                                     version: resolved.version,
                                     digest: resolved.digest,
                                     sdk_version: resolved.sdk_version,
-                                    abi_family: Some(resolved.abi_family),
                                     abi_version: Some(resolved.abi_version),
                                     core_version: resolved.core_version,
                                     lib_version: resolved.lib_version,

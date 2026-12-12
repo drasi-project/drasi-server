@@ -3,10 +3,8 @@
 
 use super::*;
 use axum::{extract::State, routing::post, Json, Router};
-use drasi_lib::{DrasiLib, Query};
-use drasi_source_application::{
-    ApplicationSource, ApplicationSourceConfig, ApplicationSourceHandle, PropertyMapBuilder,
-};
+use drasi_lib::application::{ApplicationSourceHandle, PropertyMapBuilder};
+use drasi_lib::DrasiLib;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tokio::sync::{mpsc, Notify};
@@ -58,42 +56,21 @@ async fn collect(State(state): State<Arc<CollectorState>>, Json(body): Json<Valu
 }
 
 pub(super) async fn instance(id: &str) -> Result<(Arc<DrasiLib>, ApplicationSourceHandle)> {
-    let (source, input) = ApplicationSource::new(
-        drasi_lib::ComponentId::generate(),
-        ApplicationSourceConfig {
-            properties: Default::default(),
-            durability: None,
-        },
-    )?;
-    let core = Arc::new(
-        crate::query_test_support::builder()
-            .with_id(id)
-            .with_source(drasi_lib::ComponentName::try_new("input")?, source)
-            .with_query(
-                Query::cypher(drasi_lib::ComponentName::try_new("items")?)
-                    .query("MATCH (n:Item) RETURN n.value AS value")
-                    .from_input_by_name(drasi_lib::ComponentName::try_new("input")?)
-                    .enable_bootstrap(false)
-                    .auto_start(true)
-                    .build()?,
-            )
-            .build()
-            .await?,
+    let (builder, input) = crate::test_support::with_input_query(
+        crate::test_support::builder().with_id(id),
+        "MATCH (n:Item) RETURN n.value AS value",
     );
+    let core = Arc::new(builder.build().await?);
     core.start().await?;
     tokio::time::timeout(
         Duration::from_secs(5),
-        core.component_by_name(&drasi_lib::computation::v1::ComponentName::try_new(
-            "items",
-        )?)?
-        .wait_started(),
+        core.component_by_name(&drasi_lib::graph::ComponentName::try_new("items")?)?
+            .wait_started(),
     )
     .await??;
-    core.get_query_results_by_name(&drasi_lib::computation::v1::ComponentName::try_new(
-        "items",
-    )?)
-    .await?;
-    Ok((core, input))
+    core.get_query_results_by_name(&drasi_lib::graph::ComponentName::try_new("items")?)
+        .await?;
+    Ok((core, input.handle().await?))
 }
 
 fn attribute<'a>(attributes: &'a Value, name: &str) -> Option<&'a Value> {
@@ -268,9 +245,7 @@ async fn exported_progress_and_owned_shutdown() -> Result<()> {
     tokio::time::timeout(Duration::from_millis(500), async {
         loop {
             if second
-                .get_query_results_by_name(&drasi_lib::computation::v1::ComponentName::try_new(
-                    "items",
-                )?)
+                .get_query_results_by_name(&drasi_lib::graph::ComponentName::try_new("items")?)
                 .await?
                 == vec![json!({"value": 99})]
             {
@@ -296,7 +271,7 @@ async fn exported_progress_and_owned_shutdown() -> Result<()> {
         .expect_err("stalled actual export must retain its join");
     assert!(expired.downcast_ref::<MetricsCleanupError>().is_some());
     assert!(metrics.worker.read().await.is_some());
-    assert_eq!(second.get_query_progress_metrics()?.len(), 1);
+    assert_eq!(second.query_progress_metrics()?.len(), 1);
     collector.stalled.store(false, Ordering::Release);
     collector.release.notify_waiters();
     tokio::time::timeout(Duration::from_secs(5), metrics.shutdown()).await??;

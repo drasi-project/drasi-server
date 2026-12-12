@@ -24,21 +24,13 @@
 //! - `reactions/` - Reaction configuration mappers
 
 // Core infrastructure
-pub mod core {
-    pub mod mapper;
-    pub mod resolver;
-
-    pub use mapper::{ConfigMapper, DtoMapper, MappingError};
-    pub use resolver::{EnvironmentVariableResolver, ResolverError, SecretResolver, ValueResolver};
-}
+pub mod core;
 
 // Server settings mapper
 pub mod server_settings;
 
 // Query mappers
-pub mod queries;
 
 // Re-export commonly used types at module root for convenience
 pub use core::*;
-pub use queries::QueryConfigMapper;
 pub use server_settings::{map_server_settings, ResolvedServerSettings};

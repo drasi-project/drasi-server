@@ -1,0 +1,68 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# A Drasi Server configuration with one instance, described by its graph
+# definition. It replaces the generator `examples/native-perf-config.rs`.
+# The plugins its definition names must be installed in the plugins directory.
+
+apiVersion: drasi.io/v1
+host: 0.0.0.0
+port: 8080
+logLevel: info
+persistConfig: false
+
+instances:
+  - definition:
+      version: 1
+      parameters:
+        PERF_CAPACITY:
+          default: 10000
+          description: Every pipe, queue and outbox capacity (the generator's capacity argument).
+        PERF_SOURCE_PORT:
+          description: The HTTP source's port on 127.0.0.1 (run_comparison.py assigns a free port).
+        PERF_RECEIVER_PORT:
+          description: The observer port that receives the reaction's requests (run_comparison.py assigns a free port).
+      instance:
+        id: performance
+      defaults:
+        pipeCapacity: ${param:PERF_CAPACITY}
+      sources:
+        facilities-db:
+          kind: drasi.network/http-source
+          streams: {out: facilities-db}
+          config:
+            host: 127.0.0.1
+            port: ${param:PERF_SOURCE_PORT}
+            ingressCapacity: ${param:PERF_CAPACITY}
+            timeoutMs: 60000
+      transformers:
+        building-comfort:
+          kind: drasi.query/indexed
+          inputs: [facilities-db]
+          config:
+            query: |
+              MATCH (r:Room)
+              RETURN elementId(r) AS RoomId,
+                     r.temperature AS Temperature,
+                     r.humidity AS Humidity,
+                     r.co2 AS Co2
+            outboxCapacity: ${param:PERF_CAPACITY}
+      reactions:
+        building-comfort-out:
+          kind: drasi.network/http-reaction
+          inputs: [building-comfort]
+          config:
+            baseUrl: http://127.0.0.1:${param:PERF_RECEIVER_PORT}
+            timeoutMs: 60000
+            onPermanentFailure: skip
+            outputTemplates:
+              routes:
+                building-comfort:
+                  added: &call
+                    method: POST
+                    url: /reaction
+                    headers:
+                      Content-Type: application/json
+                      X-Query-Sequence: building-comfort
+                  updated: *call
+                  deleted: *call

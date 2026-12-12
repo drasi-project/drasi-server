@@ -47,39 +47,10 @@ fn extract_yaml_blocks(content: &str) -> Vec<(usize, String)> {
     blocks
 }
 
-/// Check if a YAML block looks like a complete server config.
-/// Complete configs must have host/port at top level AND at least one component array.
+/// A block with a top-level `instances` list is a complete Server
+/// configuration.
 fn is_complete_server_config(yaml: &str) -> bool {
-    // Check for top-level host and port (must start at column 0)
-    let has_host = yaml.lines().any(|l| l.starts_with("host:"));
-    let has_port = yaml.lines().any(|l| l.starts_with("port:"));
-
-    // Check for top-level component arrays (must start at column 0)
-    let has_sources = yaml.lines().any(|l| l.starts_with("sources:"));
-    let has_queries = yaml.lines().any(|l| l.starts_with("queries:"));
-    let has_reactions = yaml.lines().any(|l| l.starts_with("reactions:"));
-    let has_instances = yaml.lines().any(|l| l.starts_with("instances:"));
-
-    // A complete config must have host+port AND at least sources, queries, or reactions
-    // OR have instances (multi-instance config)
-    let has_server_settings = has_host && has_port;
-    let has_components = has_sources || has_queries || has_reactions;
-
-    (has_server_settings && has_components) || has_instances
-}
-
-/// Check if a YAML block is an incomplete fragment (e.g., just showing postgres source config).
-fn is_incomplete_fragment(yaml: &str) -> bool {
-    // Check for postgres source without required fields
-    if yaml.contains("kind: postgres") {
-        let has_database = yaml.contains("database:");
-        let has_user = yaml.contains("user:");
-        // If it's a postgres source but missing required fields, it's a fragment
-        if !has_database || !has_user {
-            return true;
-        }
-    }
-    false
+    yaml.lines().any(|l| l.starts_with("instances:"))
 }
 
 /// Check if a YAML block contains placeholder comments that would break parsing.
@@ -134,10 +105,7 @@ fn test_readme_complete_configs_validate() {
 
     for (line_num, yaml) in &yaml_blocks {
         // Skip blocks with placeholder comments, incomplete fragments, or that aren't complete configs
-        if has_placeholder_comments(yaml)
-            || is_incomplete_fragment(yaml)
-            || !is_complete_server_config(yaml)
-        {
+        if has_placeholder_comments(yaml) || !is_complete_server_config(yaml) {
             continue;
         }
 
@@ -174,68 +142,4 @@ fn test_readme_complete_configs_validate() {
         validated_count > 0,
         "No complete config examples were found to validate in README.md"
     );
-}
-
-/// Test the specific "Minimal Configuration Example" from README.md
-#[test]
-fn test_readme_minimal_config_example() {
-    let yaml = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: info
-
-instances:
-  - sources:
-      - kind: mock
-        id: test-source
-        autoStart: true
-
-    queries:
-      - name: my-query
-        query: "MATCH (n:Node) RETURN n"
-        inputs:
-          - test-source
-
-    reactions:
-      - kind: log
-        id: log-output
-        queries: [my-query]
-"#;
-
-    let mut temp_file = NamedTempFile::new().expect("Failed to create temp file");
-    temp_file
-        .write_all(yaml.as_bytes())
-        .expect("Failed to write temp file");
-
-    load_config_file(temp_file.path()).expect("Minimal config example from README should be valid");
-}
-
-/// Test the "Server Settings Example" from README.md
-#[test]
-fn test_readme_server_settings_example() {
-    let yaml = r#"
-host: 0.0.0.0
-port: 8080
-logLevel: info
-persistConfig: true
-instances:
-  - id: my-server
-    persistIndex: false
-
-    stateStore:
-      kind: redb
-      path: ./data/state.redb
-
-    sources: []
-    queries: []
-    reactions: []
-"#;
-
-    let mut temp_file = NamedTempFile::new().expect("Failed to create temp file");
-    temp_file
-        .write_all(yaml.as_bytes())
-        .expect("Failed to write temp file");
-
-    load_config_file(temp_file.path())
-        .expect("Server settings example from README should be valid");
 }
