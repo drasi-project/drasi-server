@@ -18,31 +18,29 @@ This is the Drasi Server repository - a standalone server wrapper around DrasiLi
 - Run with plugin verification disabled: `cargo run -- --skip-verification --config config/server.yaml`
 - Run with UI disabled: `cargo run -- --disable-ui`
 - Run with UI enabled (override config): `cargo run -- --enable-ui`
-- Validate config (structure only): `cargo run -- validate --config config/server.yaml`
+- Validate config: `cargo run -- validate --config config/server.yaml`; without `--plugins-dir` it uses the `plugins/` directory next to the binary, and checks structure only when that directory does not exist
 - Validate config (with plugins): `cargo run -- validate --config config/server.yaml --plugins-dir ./plugins`; it matches each definition (compatibility check point 1) with the host facts a start of that instance has: its `configurationStore`, `temporaryDirectory` and `predictableComponentIds`; each refused problem gives its location and the rule (`DefinitionIssue::rule`) that refuses it
 - Check compilation: `cargo check`
 
 ### Plugin Loading
-Plugins are loaded at runtime as cdylib shared libraries (`.so`/`.dylib`/`.dll`) from a `plugins/` directory next to the binary. Source/Reaction/Bootstrap SDK ABI 0.19.0 and independent native ComputationGraph ABI 0.2.0 coexist in the same host. Rebuild plugins against the selected local SDK; do not infer compatibility from an older crate version. Shared family discovery must verify candidates before opening any library; an invalid native declaration never falls back to the legacy ABI. Plugin building is managed by drasi-core, not this repository.
+Plugins are loaded at runtime as cdylib shared libraries (`.so`/`.dylib`/`.dll`) from a `plugins/` directory next to the binary. Every plugin exports the one Drasi plugin ABI (`drasi_plugin_abi::ABI_VERSION`, 0.1.0); a library that does not is refused. Rebuild plugins against the selected local SDK; do not infer compatibility from an older crate version. Plugin building is managed by drasi-core, not this repository.
 
-**Important: path dependencies do NOT rebuild plugins.** Plugins are separate shared libraries loaded at runtime and must be built separately. `scripts/plugin_origin.py` checks the locked Cargo graph: this branch's sibling SDK, host and FFI path dependencies select local mode, so use `make build-local-plugins` to rebuild plugins from the same sibling checkout. Do not assume registry-downloaded plugins (`autoInstallPlugins: true`) match a locally modified SDK.
+**Important: path dependencies do NOT rebuild plugins.** Plugins are separate shared libraries loaded at runtime and must be built separately. `scripts/plugin_origin.py` checks the locked Cargo graph: this branch's sibling `drasi-plugin-sdk`, `drasi-host-sdk` and `drasi-plugin-abi` path dependencies select local mode, so use `make build-local-plugins` to rebuild plugins from the same sibling checkout. Do not assume registry-downloaded plugins (`autoInstallPlugins: true`) match a locally modified SDK.
 
 - Build all plugins from local drasi-core (release): `make build-local-plugins`
 - Build all plugins from local drasi-core (debug): `make build-local-plugins-debug`
-- Build test-only plugins (mock, log, scriptfile): `make build-local-test-plugins`
-- Download test plugins from OCI registry (no drasi-core needed): `make download-test-plugins`
+- Build test-only plugins (mock source, log and HTTP reactions, query plugin): `make build-local-test-plugins`
+- Download signed registry test plugins (registry dependency origin only): `make download-test-plugins`
 - Check plugin origin without building: `python3 scripts/plugin_origin.py mode`
 - Test the plugin origin/setup policy: `make test-tooling`
 
-Trading's native `./start-demo.sh` defaults to local mode and requires the matched build from `examples/trading/build-local-plugins.sh`: the native query plugin, PostgreSQL/HTTP source and bootstrap libraries, and the existing SSE output adapter. The build generates the canonical native group from actual factory metadata and the app's query definitions; secret settings remain references. Startup checks source/binary fingerprints, starts an empty instance, and lets the app install its complete fixed-member group before live prices begin. It rejects registry fallback and never recreates configured slots. The ownership-checked Learning tutorial launcher runs this same application with isolated loopback ports and disposable data. Older registry-based devcontainer preparation alone is not the native Trading build. `scripts/install_plugins.py` still supports its separately reviewed registry groups; their historical versions do not describe the current local native ABI or factories. Python 3.11 or later is required. See `docs/main-runtime-integration.md` for provenance and upgrade boundaries.
+Trading's `./start-demo.sh` defaults to local mode and requires the matched build from `examples/trading/build-local-plugins.sh`: the query plugin, PostgreSQL/HTTP source and bootstrap libraries, and the SSE reaction. The build checks them with the Server's `validate` and records the server, plugin and checkout fingerprints in `local-build.json`. Startup checks those fingerprints, starts the instance with its sources only, and lets the app merge its queries and SSE reaction into the definition. It rejects registry fallback and never recreates configured slots. The ownership-checked Learning tutorial launcher runs this same application with isolated loopback ports and disposable data. Registry-based devcontainer preparation alone is not the local Trading build. `scripts/install_plugins.py` still supports its separately reviewed registry groups; their versions do not describe the current local ABI or factories. Python 3.11 or later is required. See `docs/main-runtime-integration.md` for provenance.
 
 A Continuous Query is a continuous model of kind `drasi.query/indexed`, from
 the query plugin (`drasi-continuous-query`). Include it in local plugin
 bundles. The RocksDB
 index provider (`drasi.rocksdb/indexes`) is linked into the Server and
 registered with every plugin registry it loads (`register_core_plugins`).
-
-**Persistent-state upgrade:** all affected numeric groups, including ordinary integer and nested compound keys, need complete authoritative reconstruction of grouping/default state, lazy min/max sets, indexes and output together. The one-time source-rank configuration-hash rebootstrap and named MessagePack writer do not repair malformed old positional records. Strict errors remain visible. Do not delete user state, clear only output rows, or claim an automatic migration.
 
 **Local directory plugin sources:** The `pluginRegistry` config field (and `--registry` CLI flag) accepts local filesystem paths in addition to OCI registry URLs. When a path is detected (e.g., `/path/to/plugins`, `./plugins`, `../drasi-core/target/debug/plugins`, `file:///opt/plugins`), the system scans the directory for plugin binaries instead of contacting an OCI registry. This is useful for development workflows where plugins are built locally. Detection is cross-platform: Unix absolute paths, relative paths (`./`, `../`), home-relative (`~/`), `file://` URIs, Windows drive letters, and UNC paths are all recognized as local directories.
 
@@ -54,7 +52,7 @@ registered with every plugin registry it loads (`register_core_plugins`).
 - Run integration tests: `cargo test --locked --tests`
 - Run plugin smoke tests: `make test-smoke`
 - Run with logging: `RUST_LOG=debug cargo test -- --nocapture`
-- Run host-sdk integration tests: `cd ../drasi-core && cargo test -p drasi-host-sdk --test integration_test`
+- Run host-sdk integration tests: `cd ../drasi-core && make test-host-sdk`
 
 ### Code Quality
 - Format code: `cargo fmt`
@@ -72,7 +70,8 @@ This repository contains only the server wrapper functionality:
    - `v1/` - API version 1 handlers, routes, and OpenAPI spec
    - `v1/plugin_handlers.rs` - Plugin management API endpoints
    - `v1/handlers/definition_handlers.rs` - Export, apply, merge, preview, schema and the change journal
-   - `v1/handlers/component_handlers.rs` - Component status, lifecycle, removal, events and logs
+   - `v1/handlers/entry_handlers.rs` - Component list, create, get, replace, update, removal and status
+   - `v1/handlers/component_handlers.rs` - Component start and stop, events and logs
    - `shared/` - Error types and response types shared across versions
    - `shared/extractor.rs` - `ConfigBody<T>` request-body extractor (JSON/YAML content negotiation). New handlers that accept a config request body should use `ConfigBody<T>` rather than `axum::Json<T>` so JSON and YAML are accepted interchangeably. A definition body is read as YAML text, which JSON also is.
    - `version.rs` - API version constants and utilities
@@ -94,25 +93,24 @@ The actual data processing functionality is provided by drasi-lib:
 2. **Continuous models** - Components that keep state up to date from changes on their inputs; Continuous Queries (Cypher or GQL, with joins and bootstrap) are the common kind
 3. **Reactions** - Automated responses to changes (webhooks, SSE, logging, etc.)
 4. **ComputationGraph** - The only runtime, owning component nodes, pipes, and lifecycle
-5. **Plugin adapters** - Bridge existing Source/Reaction implementations into graph nodes
+5. **Plugins** - Sources, reactions, bootstrap providers, continuous models and providers implement the plugin SDK; the Host SDK connects them to the graph
 
 ### Data Flow Architecture
 
 ```
-Source adapters → Graph pipes → Continuous model nodes → Graph pipes → Reaction adapters
-        ↓                                ↓
- Bootstrap data                  Continuous model output
+Sources → Graph pipes → Continuous model nodes → Graph pipes → Reactions
+   ↓                                ↓
+ Bootstrap data             Continuous model output
 ```
 
 ### Channel Communication
 
-ComputationGraph owns dataflow and readiness. Existing source/reaction plugin
-interfaces remain adapters, including their channel and subscription contracts.
-The server must use DrasiLib's public graph-backed APIs, not construct a shadow
-runtime graph or call removed managers.
+ComputationGraph owns dataflow and readiness. Plugins implement the plugin
+SDK's factories and role traits; the Host SDK connects their operations to the
+graph. The server must use DrasiLib's public graph-backed APIs, not construct
+a runtime graph of its own.
 Use the instance's `/runtime`, `/definition`, `/changes` and per-component
-`/status` APIs for graph observability. A graph does not synthesize a
-`__component_graph__` entry in the ordinary source catalog.
+`/status` APIs for graph observability.
 
 ## Configuration
 
@@ -128,10 +126,8 @@ run (`parameters`), its `temporaryDirectory`, an optional
 stores, identity providers, defaults, instance settings) is in the definition;
 do not add Server fields that restate it. An absent or empty list starts an
 empty Server; do not synthesize a default instance or route component
-operations to the first instance. ComputationGraph is unconditional; reject
-obsolete fields (`executionMode`, the retired per-instance `id`, `sources`,
-`queries`, `reactions`, `persistIndex`, `stateStore`, `computation`, ...) as
-unknown fields.
+operations to the first instance. ComputationGraph is unconditional; the
+Server configuration refuses unknown fields (`deny_unknown_fields`).
 
 ```yaml
 apiVersion: drasi.io/v1
@@ -220,7 +216,7 @@ plugin registry the program populated instead of a plugins directory.
 
 ### Test Organization
 - Unit tests: In module files or `src/*/tests.rs`; `src/test_support.rs` links the
-  query, mock source and log reaction plugins statically and seeds instances from
+  query, mock and HTTP source, and log and SSE reaction plugins statically and seeds instances from
   definitions with application sources the test feeds
 - Server tests over definitions: `src/server/definition_tests.rs` (seeding,
   apply, preview and the journal through the REST API)
@@ -366,10 +362,10 @@ or add new ones — never use ad-hoc string error codes.
   internals) belong in `ErrorDetail::technical_details`.
 
 **Persistence failures:** After an accepted change, handlers write the Server
-configuration back. A failed write does not undo the change: apply and clone
-report it in the response's `writeBackError`; removal and instance creation
-return `PERSISTENCE_FAILED` (HTTP 500) with the underlying error in
-`ErrorDetail::technical_details`.
+configuration back. A failed write does not undo the change: apply, clone and
+component edits (removal included) report it in the response's
+`writeBackError`; instance creation returns `PERSISTENCE_FAILED` (HTTP 500)
+with the underlying error in `ErrorDetail::technical_details`.
 
 ### Async/Await
 - All I/O operations are async using Tokio
@@ -377,7 +373,7 @@ return `PERSISTENCE_FAILED` (HTTP 500) with the underlying error in
 - Channel communication is async
 
 ### State Management
-- Components track their status (Stopped/Starting/Running/Stopping/Failed)
+- Components track their status (Added/Starting/Running/Stopping/Stopped/Reconfiguring/Error/Removed)
 - Plugins track their lifecycle (Loaded/Active/Failed)
 - Plugin registry uses `Arc<RwLock<PluginRegistry>>` for concurrent read/write access
 - Configuration persisted to YAML files (when persistence enabled)
@@ -443,7 +439,7 @@ See [Builder-Based Configuration](#builder-based-configuration).
 - Plugin metadata validation checks the plugin ABI version and the target triple at load time
 - All data processing logic resides in drasi-lib
 - This repository focuses on API and server lifecycle management
-- Plugin signature verification is enabled by default (`verifyPlugins: true` in config). Use `--skip-verification` CLI flag or `verifyPlugins: false` to disable. Uses Sigstore/cosign keyless verification against the Rekor transparency log.
+- Plugin signature verification is enabled by default (`verifyPlugins: true` in config). Use `--skip-verification` CLI flag or `verifyPlugins: false` to disable. Uses cosign keyless verification: the Fulcio certificate chain to the Sigstore root CA and the signature over the artifact.
 - **Plugin lifecycle management**: Plugins can be loaded and installed at runtime via the `/api/v1/plugins/` API. Dynamic upgrade/replacement of a running plugin is not currently supported — restart the server to replace a plugin.
 - **Plugin registry is mutable**: Uses `Arc<RwLock<PluginRegistry>>` — shared types (PluginRegistry, PluginLockfile, PluginLifecycleManager, PluginWatcher) live in `drasi-host-sdk`, re-exported by this repo
 - **Shared plugin operations**: `PluginOperations` in `src/plugin_operations.rs` provides the single source of truth for plugin management used by CLI, init, startup, and API
