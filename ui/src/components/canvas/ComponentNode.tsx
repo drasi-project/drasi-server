@@ -14,7 +14,7 @@ type ComponentFlowNode = Node<{
   locked?: boolean;
 }>;
 
-/** A transformer that is not a query, a bootstrap provider or a service. */
+/** A continuous model that is not a Continuous Query, a bootstrap provider or a service. */
 export default memo(function ComponentNode({ data, id }: NodeProps<ComponentFlowNode>) {
   const color = SECTION_COLORS[data.section];
   return (

@@ -30,7 +30,7 @@ sources:
       dataType:
         type: sensorReading
         sensorCount: 10
-transformers:
+continuousModels:
   available-drivers-query:
     kind: drasi.query/indexed
     inputs: [vehicle-location-source]

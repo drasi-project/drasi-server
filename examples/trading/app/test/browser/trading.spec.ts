@@ -18,7 +18,7 @@ test('stopped setup restarts only the known resources before reconnecting', asyn
   const state = await (await request.get('/__fixture/state')).json();
   const writes = state.requests.filter(isWrite);
   expect(writes.slice(1).map((item: { path: string }) => item.path)).toEqual([
-    '/api/v1/instances/trading-server/queries/watchlist-query/start',
+    '/api/v1/instances/trading-server/continuous-models/watchlist-query/start',
     '/api/v1/instances/trading-server/reactions/sse-stream/start',
   ]);
   expect(state.connections).toBe(1);

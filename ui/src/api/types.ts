@@ -11,12 +11,12 @@ export type ComponentStatus =
 
 /** The kind of component an event or log message is about. */
 export type ComponentType =
-  | "Source"
-  | "Transformer"
-  | "Query"
-  | "Reaction"
-  | "Service"
-  | "BootstrapProvider";
+  | "source"
+  | "continuousModel"
+  | "continuousQuery"
+  | "reaction"
+  | "service"
+  | "bootstrapProvider";
 
 /** A lifecycle event; `componentId` is the component's UUID. */
 export interface ComponentEvent {
@@ -38,7 +38,7 @@ export interface LogMessage {
 export interface InstanceInfo {
   id: string;
   source_count: number;
-  query_count: number;
+  continuous_model_count: number;
   reaction_count: number;
 }
 

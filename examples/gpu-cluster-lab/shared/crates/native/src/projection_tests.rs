@@ -25,7 +25,7 @@ async fn shared_data_policy_rules_are_projected_from_configuration_with_currentn
     configuration.validate()?;
     let epoch = Uuid::new_v4();
     let assessment = policy::reference_assessment(&configuration)?;
-    let mut source = Emitter::new(
+    let mut source = crate::test_contexts::emitter(
         StreamId::try_new("shared-policy-projection")?,
         crate::test_contexts::component_id("policy-projection-fixture")?,
         None,
@@ -589,7 +589,7 @@ async fn simulator_activity_names_actual_moves_without_inventing_moves_on_bootst
         .await?;
     let mut input = query("move-input", "MATCH (i:Input) RETURN i.payload AS payload").await?;
     let mut timeline = defined("move-timeline", "ui-timeline").await?;
-    let mut source = Emitter::new(
+    let mut source = crate::test_contexts::emitter(
         StreamId::try_new("move-source")?,
         crate::test_contexts::component_id("replica-move-fixture")?,
         None,
@@ -808,7 +808,7 @@ async fn project_workload_updates(
 #[tokio::test]
 async fn workload_identity_survives_readiness_and_execution_transitions() -> Result<()> {
     let mut query = defined("ui-workloads", "ui-workloads").await?;
-    let mut source = Emitter::new(
+    let mut source = crate::test_contexts::emitter(
         StreamId::try_new("workload-identity")?,
         crate::test_contexts::component_id("workload-fixture")?,
         None,
@@ -989,7 +989,7 @@ async fn rejected_startup_plan_preserves_observed_input_readiness() -> Result<()
         )
         .await?;
         let mut status_query = defined("startup-status", "ui-status").await?;
-        let mut source = Emitter::new(
+        let mut source = crate::test_contexts::emitter(
             StreamId::try_new("rejected-plan-source")?,
             crate::test_contexts::component_id("rejected-plan-fixture")?,
             None,
@@ -1091,7 +1091,7 @@ async fn simultaneous_heartbeat_expiry_preserves_one_capacity_per_gpu() -> Resul
         unreachable!()
     };
     let mut query = defined("placement-gpus", "placement-gpus").await?;
-    let mut database = Emitter::new(
+    let mut database = crate::test_contexts::emitter(
         StreamId::try_new("expiry-database")?,
         crate::test_contexts::component_id("expiry-database-fixture")?,
         None,
@@ -1101,7 +1101,7 @@ async fn simultaneous_heartbeat_expiry_preserves_one_capacity_per_gpu() -> Resul
         &database_configuration(&mut database, &fixture)?,
     )
     .await?;
-    let mut context = Emitter::new(
+    let mut context = crate::test_contexts::emitter(
         StreamId::try_new("expiry-context")?,
         crate::test_contexts::component_id("expiry-context-fixture")?,
         None,
@@ -1114,7 +1114,7 @@ async fn simultaneous_heartbeat_expiry_preserves_one_capacity_per_gpu() -> Resul
         .record("FleetConfiguration", "demo", &snapshot)?
         .unwrap();
     project(&mut query, &context.emit(vec![change], None)?).await?;
-    let mut reports = Emitter::new(
+    let mut reports = crate::test_contexts::emitter(
         StreamId::try_new("expiry-simulator")?,
         crate::test_contexts::component_id("expiry-simulator-fixture")?,
         None,
@@ -1198,7 +1198,7 @@ async fn inventory_views_preserve_reports_until_the_real_deadline() -> Result<()
         "MATCH (i:Input) RETURN i.payload AS payload",
     )
     .await?;
-    let mut source = Emitter::new(
+    let mut source = crate::test_contexts::emitter(
         StreamId::try_new("inventory-source")?,
         crate::test_contexts::component_id("inventory-fixture")?,
         None,
@@ -1379,7 +1379,7 @@ async fn optional_native_join_replaces_the_unmatched_snapshot_row() -> Result<()
         }),
     )
     .await?;
-    let mut source = Emitter::new(
+    let mut source = crate::test_contexts::emitter(
         StreamId::try_new("optional-join-probe-source")?,
         crate::test_contexts::component_id("optional-join-fixture")?,
         None,
@@ -1433,7 +1433,7 @@ async fn optional_native_join_replaces_the_unmatched_snapshot_row() -> Result<()
 async fn optional_fleet_context_preserves_inventory_before_bootstrap() -> Result<()> {
     let mut query = query("optional-context",
         "MATCH (w:workload_requirements) OPTIONAL MATCH (a:AppliedPlan) RETURN w.workload_id AS workload_id, a.fleet_id AS fleet_id").await?;
-    let mut source = Emitter::new(
+    let mut source = crate::test_contexts::emitter(
         StreamId::try_new("optional-context")?,
         crate::test_contexts::component_id("optional-context-fixture")?,
         None,
@@ -1460,7 +1460,7 @@ async fn optional_assignment_list_preserves_null_before_and_after_context() -> R
         "optional-assignment-list",
         "MATCH (w:workload_requirements) OPTIONAL MATCH (p:gpu_placements) RETURN w.workload_id AS workload_id, [d IN p.assignments WHERE d = 'replica'] AS matching",
     ).await?;
-    let mut source = Emitter::new(
+    let mut source = crate::test_contexts::emitter(
         StreamId::try_new("optional-assignment-list-source")?,
         crate::test_contexts::component_id("optional-assignment-fixture")?,
         None,
@@ -1509,7 +1509,7 @@ async fn assignment_list_matches_equal_property_maps() -> Result<()> {
         "assignment-equality",
         "MATCH (w:workload_requirements) OPTIONAL MATCH (p:gpu_placements) RETURN w.workload_id AS workload_id, [d IN p.assignments WHERE d = w.assignment] AS matching",
     ).await?;
-    let mut source = Emitter::new(
+    let mut source = crate::test_contexts::emitter(
         StreamId::try_new("assignment-equality-source")?,
         crate::test_contexts::component_id("assignment-equality-fixture")?,
         None,
@@ -1541,7 +1541,7 @@ async fn aggregate_count_equals_integer_list_size() -> Result<()> {
     let mut query = query("numeric-count-equality",
         "MATCH (w:workload_requirements) WITH sum(w.replicas) AS count RETURN count AS count, size([1,2]) AS expected, count = size([1,2]) AS equal, count <> size([1,2]) AS unequal"
     ).await?;
-    let mut source = Emitter::new(
+    let mut source = crate::test_contexts::emitter(
         StreamId::try_new("numeric-count-source")?,
         crate::test_contexts::component_id("numeric-count-fixture")?,
         None,
@@ -1909,7 +1909,7 @@ async fn native_evidence_projects_into_real_ui_queries() -> Result<()> {
 
 #[test]
 fn graph_projection_rejects_lossy_integers_without_caching_failed_records() -> Result<()> {
-    let mut emitter = Emitter::new(
+    let mut emitter = crate::test_contexts::emitter(
         StreamId::try_new("typed-record-test")?,
         crate::test_contexts::component_id("typed-record-fixture")?,
         None,

@@ -14,7 +14,9 @@
 
 //! REST API implementation for Drasi Server.
 //!
-//! This module provides the HTTP API endpoints for managing sources, queries, and reactions.
+//! This module provides the HTTP API endpoints for managing an instance's
+//! definition and its components: sources, continuous models, reactions,
+//! bootstrap providers and services.
 //! The API uses URL-based versioning with all endpoints prefixed with `/api/v1/`.
 //!
 //! ## API Structure
@@ -24,8 +26,10 @@
 //! /api/versions                              - List available API versions
 //! /api/v1/instances                          - List DrasiLib instances
 //! /api/v1/instances/{id}/sources             - Source management
-//! /api/v1/instances/{id}/queries             - Query management
+//! /api/v1/instances/{id}/continuous-models   - Continuous model management
 //! /api/v1/instances/{id}/reactions           - Reaction management
+//! /api/v1/instances/{id}/bootstrap-providers - Bootstrap provider management
+//! /api/v1/instances/{id}/services            - Service management
 //! ```
 //!
 //! ## Module Organization

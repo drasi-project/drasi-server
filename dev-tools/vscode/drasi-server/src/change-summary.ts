@@ -25,10 +25,11 @@ export function summarizeChange(change: ConfigurationChange, knownNames: Map<str
     const record: ChangeRecord | undefined = operation.record ?? (operation as ChangeRecord).after ?? operation.before;
     const verb = VERBS[operation.op] ?? operation.op;
     if (record?.record === 'component') {
-      const role = typeof record.role === 'string' ? record.role.toLowerCase() : 'component';
+      // A role is camelCase (`continuousModel`); show it as words.
+      const role = typeof record.role === 'string' ? record.role.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() : 'component';
       lines.push(`${verb} ${role} ${record.name ?? record.id} (${record.kind})`);
     } else if (record?.record === 'connection') {
-      const link = `${name(record.producer)}.${record.outputPort} → ${name(record.consumer)}.${record.inputPort}`;
+      const link = `${name(record.producer)}.${record.outputPort} → ${name(record.subscriber)}.${record.inputPort}`;
       lines.push(`${operation.op === 'added' ? 'Connected' : operation.op === 'deleted' ? 'Disconnected' : 'Changed connection'} ${link}`);
     } else {
       resources[verb] = (resources[verb] ?? 0) + 1;

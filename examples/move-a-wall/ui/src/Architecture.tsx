@@ -46,10 +46,10 @@ const components: Component[] = [
     note: 'MATCH (j:Journey)-[:USES]->(c:Cart) WHERE j.active = true AND c.active = true RETURN j.id AS journey_id, c.id AS cart_id, j.points AS points, c.radius AS radius, c.clearance AS clearance',
   },
   {
-    id: 'geometry', kind: 'native', label: 'NATIVE TRANSFORMER', title: 'Geometry',
+    id: 'geometry', kind: 'native', label: 'CONTINUOUS GEOMETRY', title: 'Geometry',
     summary: 'Compute and diff obstructions.', x: 930, y: 210,
     implementation: 'geometry · drasi.standard/geometry · Rust geo',
-    detail: 'The standard geometry transformer, configured in server.yaml: a withinDistance relation between journey line strings and obstacle polygons, with threshold = the journey row\'s radius + clearance. It keeps every footprint and re-evaluates only pairs that a change touches. Contact counts as obstruction.',
+    detail: 'The Continuous Geometry (drasi.standard/geometry), configured in server.yaml: a withinDistance relation between journey line strings and obstacle polygons, with threshold = the journey row\'s radius + clearance. It keeps every footprint and re-evaluates only pairs that a change touches. Contact counts as obstruction.',
     input: 'in ← journey-footprints.out and obstacle-footprints.out (graph changes carrying Result nodes).',
     output: 'out → Obstruction graph changes: inserts, updates and deletes per journey/obstacle pair.',
     note: 'Numerical tolerance: 1e-7. Stable IDs: journey/obstacle. Moving the obstacle away emits a deletion. No simulation timer.',
@@ -70,7 +70,7 @@ const components: Component[] = [
     detail: 'Three independent queries expose the authoritative scene (including inactive objects), geometric obstruction records, and the source revision and last command. The inspector also shows the footprint and impact queries.',
     input: 'scene-inputs and scene-status ← scene.out; obstructions ← geometry.out.',
     output: 'Each out → wall-ui. All six query feeds are available to the UI.',
-    note: 'Grouped here for clarity. These are query projections, not transformer cache inspection or a transport event log.',
+    note: 'Grouped here for clarity. These are query projections, not continuous model cache inspection or a transport event log.',
   },
   {
     id: 'results', kind: 'delivery', label: 'QUERY STATE', title: 'Current results',
@@ -175,7 +175,7 @@ export function Architecture({onClose, scrollOffset = 0}: {onClose: () => void; 
     <section className="architecture-intro" aria-labelledby="architecture-title">
       <div><h1 id="architecture-title">Obstacle Impact</h1>
         <p className="architecture-subtitle" id="architecture-subtitle">Architecture Overview</p></div>
-      <p>Move an obstacle and Drasi updates which planned journeys are affected. The standard geometry transformer
+      <p>Move an obstacle and Drasi updates which planned journeys are affected. The Continuous Geometry
         uses the geo library to measure <strong>Euclidean distance</strong>: the shortest gap between
         a planned path and an obstacle. The gap is zero if they touch or overlap. Comparing it with
         the cart's radius plus clearance checks whether the whole cart can pass, even when its
@@ -185,7 +185,7 @@ export function Architecture({onClose, scrollOffset = 0}: {onClose: () => void; 
       <div className="architecture-guide">
         <p id="architecture-hint"><span aria-hidden="true">ⓘ</span> Click a component or arrow for details. Click anywhere or press Esc to dismiss.</p>
         <div className="architecture-legend" aria-label="Connection types">
-          <span className="graph">Source / transformer output</span><span className="rows">Query output</span><span className="transport">HTTP / SSE</span>
+          <span className="graph">Source / continuous model output</span><span className="rows">Query output</span><span className="transport">HTTP / SSE</span>
         </div>
       </div>
       <div className="architecture-diagram">

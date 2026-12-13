@@ -12,7 +12,7 @@ queries, and an awaited stored-procedure reaction (`effect`,
 Build the SQL Server source, bootstrap and stored-procedure reaction libraries
 from the matching `drasi-core` checkout with `dynamic-plugin`
 (`drasi-source-mssql`, `drasi-bootstrap-mssql`, `drasi-reaction-storedproc-mssql`,
-plus `drasi-transformer-query`), then start the Server with that file.
+plus `drasi-continuous-query`), then start the Server with that file.
 
 Each deployment setting is a JSON environment reference, not a credential in
 the definition: `DRASI_MSSQL_<SETTING>` for the source (`HOST`, `PORT`,

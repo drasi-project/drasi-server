@@ -20,7 +20,7 @@ use drasi_plugin_sdk::{
 };
 use serde::Deserialize;
 use serde_json::json;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use tokio::sync::mpsc;
 use tokio::sync::{oneshot, Mutex};
 
@@ -48,6 +48,9 @@ pub struct SceneSource {
     descriptor: ComponentDescriptor,
     stream: StreamId,
     receiver: mpsc::Receiver<OutputEnvelope>,
+    /// The output incarnation the host assigns at the first start, shared
+    /// with the store that numbers the output.
+    incarnation: Arc<OnceLock<u64>>,
     started: bool,
     http_store: Option<Arc<Mutex<Store>>>,
     server: Option<(
@@ -75,17 +78,24 @@ fn channel_with_descriptor(
     scope: Option<&Scope>,
 ) -> Result<(Store, SceneSource)> {
     let (sender, receiver) = mpsc::channel(32);
+    let incarnation = Arc::new(OnceLock::new());
     Ok((
         Store {
             revision: 0,
             scene: Scene::new(),
-            emitter: Emitter::new(stream.clone(), descriptor.id().clone(), scope)?,
+            emitter: Emitter::new(
+                stream.clone(),
+                descriptor.id().clone(),
+                scope,
+                incarnation.clone(),
+            ),
             sender,
         },
         SceneSource {
             descriptor,
             stream,
             receiver,
+            incarnation,
             started: false,
             http_store: None,
             server: None,
@@ -251,12 +261,15 @@ impl PluginComponent for SceneSource {
         Ok(json!({"stream": self.stream}))
     }
     drasi_plugin_sdk::passive_lifecycle!(initialize);
-    async fn start(&mut self, _ctx: &mut StartContext) -> LifecycleResult {
+    async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         async {
             ensure!(
                 !self.started,
                 "source restart requires a new graph and explicit bootstrap"
             );
+            let incarnation = ctx.output_incarnation(&PortId::try_new("out")?)?;
+            // The source keeps the incarnation of its first start.
+            let _ = self.incarnation.set(incarnation);
             if let Some(store) = &self.http_store {
                 let listener = tokio::net::TcpListener::bind("127.0.0.1:8423").await?;
                 store.lock().await.command(0, Command::Reset).await?;

@@ -90,7 +90,7 @@ exporter integrations land.
 
 ### [move-a-wall/](move-a-wall/)
 **Geometry over a live scene** - A browser scene whose scene source plugin
-feeds footprint queries, Drasi Core's geometry transformer and an enriched
+feeds footprint queries, Drasi Core's Continuous Geometry and an enriched
 impact query; the UI reads them through an SSE reaction on the stock Server.
 
 - `./demo setup` builds the scene plugin and Core's query, geometry and SSE
@@ -101,7 +101,7 @@ impact query; the UI reads them through an SSE reaction on the stock Server.
 
 ### [gpu-cluster-lab/](gpu-cluster-lab/)
 **GPU workload placement** - PostgreSQL CDC, the lab's own plugin, Core's
-policy and optimization transformers and nine UI queries, in one definition
+Continuous Policy and Continuous Optimizer and nine UI queries, in one definition
 (`shared/gpu-demo.yaml`).
 
 - `embedded/` hosts it in the `gpu-runtime` executable (Docker Compose with
@@ -116,7 +116,7 @@ policy and optimization transformers and nine UI queries, in one definition
 
 Each configuration lists the instances the Server hosts. Each instance is one
 graph definition (`definition`, written inline): its sources, bootstrap
-providers, transformers (queries are transformers of kind
+providers, continuous models (Continuous Queries are continuous models of kind
 `drasi.query/indexed`), reactions and stores, each naming its plugin by `kind`.
 The plugins a definition names must be installed in the plugins directory.
 

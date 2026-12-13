@@ -5,14 +5,14 @@ const DRASI_API_PREFIX = 'drasi.io/';
 /** The top-level keys of a graph definition. */
 export const DEFINITION_KEYS = [
   'version', 'parameters', 'instance', 'defaults', 'storage', 'secretStores', 'identityProviders',
-  'sources', 'bootstrapProviders', 'transformers', 'reactions', 'services',
+  'sources', 'bootstrapProviders', 'continuousModels', 'reactions', 'services',
 ];
 
 /** The sections of a graph definition that hold components, and their Server collections. */
 export const COMPONENT_SECTIONS: Record<string, string> = {
   sources: 'sources',
   bootstrapProviders: 'bootstrap-providers',
-  transformers: 'transformers',
+  continuousModels: 'continuous-models',
   reactions: 'reactions',
   services: 'services',
 };

@@ -15,12 +15,12 @@ pub use status::{RuntimeComponent, RuntimeObservation};
 
 use anyhow::Result;
 use drasi_plugin_sdk::contracts::{
-    definition::DerivedSetting, ComponentDescription, GraphChangeCodec, OutputDescription,
-    PermanentFailurePolicy, PortId, ProgressPersistence, ReactionCompletion,
+    definition::DerivedSetting, GraphChangeCodec, InstanceDeclaration, PermanentFailurePolicy,
+    PortId, ReactionCompletion,
 };
 use drasi_plugin_sdk::{
     config::{Field, Schema, ValueType},
-    wire::{CreateRequest, DescribeRequest},
+    wire::{CreateRequest, DeclareRequest},
     Capabilities, Component, ControlSender, CreatedComponent, Factory, FactoryMetadata,
     PluginDefinition, ServiceBindings,
 };
@@ -60,20 +60,20 @@ fn stream() -> Field {
         .derived(DerivedSetting::Stream)
 }
 impl Factory for NativeFactory {
-    fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
-        Ok(request.volatile_transformer())
+    fn declare(&self, request: &DeclareRequest) -> Result<InstanceDeclaration> {
+        Ok(request.volatile_continuous_model())
     }
     fn configuration(&self) -> Schema {
         Schema::new([stream()])
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::transformer(self.kind.name(), &self.configuration()).with_capabilities(
-            Capabilities {
+        FactoryMetadata::continuous_model(self.kind.name(), &self.configuration())
+            .with_capabilities(Capabilities {
                 control: true,
                 wakeups: true,
                 ..Capabilities::default()
-            },
-        )
+            })
+            .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_continuous_model())
     }
     fn create(
         &self,
@@ -94,7 +94,7 @@ impl Factory for NativeFactory {
         })
             as Arc<dyn drasi_plugin_sdk::PluginControlHandler>);
         Ok(CreatedComponent {
-            component: Component::Transformer(Box::new(processor)),
+            component: Component::ContinuousModel(Box::new(processor)),
             control_handler,
         })
     }
@@ -141,11 +141,11 @@ pub const PLAN_WRITER: &str = "gpu.lab/plan-writer";
 pub const RUNTIME_STATUS: &str = "gpu.lab/runtime-status";
 
 impl Factory for AuxiliaryFactory {
-    fn describe(&self, request: &DescribeRequest) -> Result<ComponentDescription> {
+    fn declare(&self, request: &DeclareRequest) -> Result<InstanceDeclaration> {
         Ok(if self.reaction {
             request.unkeyed_reaction(PermanentFailurePolicy::Stall)
         } else {
-            request.source_description(OutputDescription::VOLATILE, ProgressPersistence::Undeclared)
+            request.volatile_outputs()
         })
     }
     fn configuration(&self) -> Schema {
@@ -181,12 +181,12 @@ impl Factory for AuxiliaryFactory {
                 ..Capabilities::default()
             })
         } else {
-            FactoryMetadata::source(RUNTIME_STATUS, &self.configuration()).with_capabilities(
-                Capabilities {
+            FactoryMetadata::source(RUNTIME_STATUS, &self.configuration())
+                .with_capabilities(Capabilities {
                     control: true,
                     ..Capabilities::default()
-                },
-            )
+                })
+                .with_kind_capabilities(drasi_plugin_sdk::wire::kind_lists::volatile_source())
         }
     }
     fn create(

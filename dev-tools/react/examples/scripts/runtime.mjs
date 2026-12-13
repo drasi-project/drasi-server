@@ -52,7 +52,7 @@ export async function waitForQueries(rest, events, directory, checkServer) {
     try {
       let allRunning = true;
       for (const query of ['north-room', 'south-room']) {
-        const body = await get(`${rest}/api/v1/instances/cold-chain/queries/${query}/status`);
+        const body = await get(`${rest}/api/v1/instances/cold-chain/continuous-models/${query}/status`);
         assert(body?.success === true && body.data !== null &&
           typeof body.data === 'object' && !Array.isArray(body.data),
         `Invalid status response for ${query}; see ${directory}/server.log`);

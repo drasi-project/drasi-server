@@ -25,7 +25,7 @@ instances:
         scene:
           kind: move-a-wall/scene
           version: "1"
-      transformers:
+      continuousModels:
         scene-inputs:
           kind: drasi.query/indexed
           inputs: [scene]

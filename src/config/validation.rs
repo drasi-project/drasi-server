@@ -165,7 +165,7 @@ storage:
   main: {kind: drasi.rocksdb/indexes, config: {path: ./data}}
 sources:
   ticks: {kind: drasi.standard/mock, config: {dataType: {type: counter}}}
-transformers:
+continuousModels:
   kept:
     kind: drasi.query/indexed
     storage: main
@@ -179,7 +179,7 @@ storage:
   scratch: {kind: drasi.rocksdb/indexes, temporary: true}
 sources:
   ticks: {kind: drasi.standard/mock, config: {dataType: {type: counter}}}
-transformers:
+continuousModels:
   counted:
     kind: drasi.query/indexed
     storage: scratch
@@ -204,12 +204,12 @@ transformers:
             (
                 none.clone(),
                 PERSISTENT_QUERY,
-                Some(("transformers.kept.storage", "M1.i")),
+                Some(("continuousModels.kept.storage", "M1.i")),
             ),
             (
                 unpredictable,
                 PERSISTENT_QUERY,
-                Some(("transformers.kept.storage", "M1.i")),
+                Some(("continuousModels.kept.storage", "M1.i")),
             ),
             (store, PERSISTENT_QUERY, None),
             (predictable, PERSISTENT_QUERY, None),
@@ -247,7 +247,7 @@ transformers:
     fn a_description_names_each_rule_once() {
         let error = DefinitionError {
             issues: vec![
-                DefinitionIssue::new("transformers.q.storage", "`q` keeps data [M1.i]; ..."),
+                DefinitionIssue::new("continuousModels.q.storage", "`q` keeps data [M1.i]; ..."),
                 DefinitionIssue {
                     location: "reactions.r.inputs[0].from".into(),
                     message: "`r` cannot read `q`".into(),
@@ -259,7 +259,7 @@ transformers:
         assert_eq!(
             describe(&error),
             "invalid graph definition (3 problems):\n  \
-             - transformers.q.storage: `q` keeps data [M1.i]; ...\n  \
+             - continuousModels.q.storage: `q` keeps data [M1.i]; ...\n  \
              - reactions.r.inputs[0].from: `r` cannot read `q` [R3]\n  \
              - sources.s.kind: unknown kind"
         );

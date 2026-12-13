@@ -193,7 +193,7 @@ mod otlp {
         process: Option<SnapshotSource>,
     ) -> MetricsMode {
         let config: TelemetryConfig = serde_json::from_value(serde_json::json!({
-            "filters":{"exclude":if progress_enabled { Vec::<&str>::new() } else { vec!["drasi.query.progress."] }},
+            "filters":{"exclude":if progress_enabled { Vec::<&str>::new() } else { vec!["drasi.continuous_model.progress."] }},
             "metrics":{"backend":"otlp","otlp":{
                 "endpoint":endpoint,"protocol":"http/protobuf"
             }}
@@ -201,7 +201,7 @@ mod otlp {
         let effective = config.resolve(&DtoMapper::new(), 8080, true).unwrap();
         let progress_enabled = effective
             .policy()
-            .allows_metric("drasi.query.progress.sequence");
+            .allows_metric("drasi.continuous_model.progress.sequence");
         let process = process.map(|source| ProcessMetrics::with_source(effective.policy(), source));
         MetricsMode::CoreOtlp {
             destination: effective.metrics_otlp.unwrap(),
@@ -670,12 +670,14 @@ mod otlp {
             runtime.activate().unwrap();
             let body = capture(&collector).await;
             if enabled {
-                let Data::Gauge(gauge) =
-                    metric(&body, "drasi.progress", "drasi.query.progress.sequence")
-                        .data
-                        .as_ref()
-                        .unwrap()
-                else {
+                let Data::Gauge(gauge) = metric(
+                    &body,
+                    "drasi.progress",
+                    "drasi.continuous_model.progress.sequence",
+                )
+                .data
+                .as_ref()
+                .unwrap() else {
                     panic!("progress must remain a gauge")
                 };
                 assert_eq!(gauge.data_points.len(), 2);
@@ -689,11 +691,11 @@ mod otlp {
                         Some(&Value::BoolValue(false))
                     );
                     for key in [
-                        "drasi.query.id",
+                        "drasi.component.id",
                         "drasi.component.generation",
                         "drasi.component.operation",
-                        "drasi.query.output.generation",
-                        "drasi.query.config_hash",
+                        "drasi.output.generation",
+                        "drasi.component.config_hash",
                     ] {
                         assert!(matches!(
                             attribute(&point.attributes, key),
@@ -721,7 +723,7 @@ mod otlp {
                     .iter()
                     .flat_map(|r| &r.scope_metrics)
                     .flat_map(|s| &s.metrics)
-                    .any(|m| m.name == "drasi.query.progress.sequence"));
+                    .any(|m| m.name == "drasi.continuous_model.progress.sequence"));
             }
             runtime.shutdown().await.unwrap();
             core.shutdown().await.unwrap();

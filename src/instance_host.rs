@@ -22,7 +22,7 @@ use crate::config::{DefinitionSource, DrasiLibInstanceConfig};
 use crate::managed_configuration::ConfigurationStores;
 use crate::plugin_registry::PluginRegistry;
 
-/// The middleware types the Host SDK's resolver offers transformers.
+/// The middleware types the Host SDK's resolver offers continuous models.
 pub fn middleware_registry() -> Arc<drasi_core::middleware::MiddlewareTypeRegistry> {
     let mut registry = drasi_core::middleware::MiddlewareTypeRegistry::new();
     for factory in drasi_middleware::source_middleware_factories() {
@@ -144,7 +144,7 @@ storage:
   main: {{kind: drasi.rocksdb/indexes, config: {{path: '{}'}}}}
 sources:
   ticks: {{kind: drasi.standard/mock, config: {{dataType: {{type: counter}}}}}}
-transformers:
+continuousModels:
   kept:
     kind: drasi.query/indexed
     storage: main
@@ -173,7 +173,7 @@ transformers:
             .await
             .expect("export");
         let value: serde_yaml::Value = serde_yaml::from_str(&exported.to_yaml()).expect("yaml");
-        value["transformers"]["kept"]["id"]
+        value["continuousModels"]["kept"]["id"]
             .as_str()
             .expect("an id")
             .to_string()
@@ -202,7 +202,7 @@ transformers:
             .iter()
             .map(|issue| (issue.location.as_str(), issue.rule.as_deref()))
             .collect();
-        assert_eq!(issues, [("transformers.kept.storage", Some("M1.i"))]);
+        assert_eq!(issues, [("continuousModels.kept.storage", Some("M1.i"))]);
 
         let lib = host
             .build(&instance(directory.path(), true), Ok)

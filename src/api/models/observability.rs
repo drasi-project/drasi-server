@@ -18,13 +18,15 @@ use chrono::{DateTime, Utc};
 use drasi_lib::{ComponentEvent, ComponentSemanticKind, ComponentStatus, LogLevel, LogMessage};
 use serde::{Deserialize, Serialize};
 
-/// The kind of component an event or log message is about.
+/// The kind of component an event or log message is about, as DrasiLib
+/// names it (`source`, `continuousModel`, `continuousQuery`, ...).
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 #[schema(as = ComponentType)]
+#[serde(rename_all = "camelCase")]
 pub enum ComponentTypeDto {
     Source,
-    Transformer,
-    Query,
+    ContinuousModel,
+    ContinuousQuery,
     Reaction,
     Service,
     BootstrapProvider,
@@ -34,8 +36,8 @@ impl From<ComponentSemanticKind> for ComponentTypeDto {
     fn from(kind: ComponentSemanticKind) -> Self {
         match kind {
             ComponentSemanticKind::Source => Self::Source,
-            ComponentSemanticKind::Transformer => Self::Transformer,
-            ComponentSemanticKind::Query => Self::Query,
+            ComponentSemanticKind::ContinuousModel => Self::ContinuousModel,
+            ComponentSemanticKind::ContinuousQuery => Self::ContinuousQuery,
             ComponentSemanticKind::Reaction => Self::Reaction,
             ComponentSemanticKind::Service => Self::Service,
             ComponentSemanticKind::BootstrapProvider => Self::BootstrapProvider,

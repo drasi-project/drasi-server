@@ -201,7 +201,11 @@ pub async fn list_instances(
     let mut data = Vec::with_capacity(instances.len());
     for (id, instance) in instances {
         let source_count = instance.list_sources().await.map(|v| v.len()).unwrap_or(0);
-        let query_count = instance.list_queries().await.map(|v| v.len()).unwrap_or(0);
+        let continuous_model_count = instance
+            .list_continuous_models()
+            .await
+            .map(|v| v.len())
+            .unwrap_or(0);
         let reaction_count = instance
             .list_reactions()
             .await
@@ -211,7 +215,7 @@ pub async fn list_instances(
         data.push(InstanceListItem {
             id: id.clone(),
             source_count,
-            query_count,
+            continuous_model_count,
             reaction_count,
             links: InstanceLinks {
                 self_link: base_path.clone(),
@@ -219,8 +223,7 @@ pub async fn list_instances(
                 changes: format!("{base_path}/changes"),
                 runtime: format!("{base_path}/runtime"),
                 sources: format!("{base_path}/sources"),
-                queries: format!("{base_path}/queries"),
-                transformers: format!("{base_path}/transformers"),
+                continuous_models: format!("{base_path}/continuous-models"),
                 reactions: format!("{base_path}/reactions"),
                 bootstrap_providers: format!("{base_path}/bootstrap-providers"),
                 services: format!("{base_path}/services"),

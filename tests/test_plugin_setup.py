@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 NATIVE_TRADING_CRATES = {
     "drasi-source-http", "drasi-source-postgres",
     "drasi-bootstrap-http", "drasi-bootstrap-postgres",
-    "drasi-transformer-query",
+    "drasi-continuous-query",
     "drasi-reaction-sse",
 }
 sys.modules["plugin_origin"] = plugin_origin

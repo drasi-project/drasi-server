@@ -37,7 +37,7 @@ assert.equal(missing.status, 404, 'Missing assets must not return HTML');
 const instances = await json('/api/v1/instances');
 assert.deepEqual(instances.map(instance => instance.id), ['gpu-demo']);
 const base = '/api/v1/instances/gpu-demo';
-for (const kind of ['sources', 'queries']) {
+for (const kind of ['sources', 'continuous-models']) {
   const components = await json(`${base}/${kind}`);
   assert.ok(components.length > 0, `No ${kind} found`);
   for (const component of components.filter(component => !component.name.startsWith('__'))) {

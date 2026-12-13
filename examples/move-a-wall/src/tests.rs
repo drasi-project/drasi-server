@@ -41,13 +41,13 @@ fn definition() -> Result<String> {
 }
 
 /// The plugins server.yaml names, linked statically: the scene, the query,
-/// the geometry transformer and the SSE reaction.
+/// the Continuous Geometry and the SSE reaction.
 fn plugins() -> Result<PluginRegistry> {
     let mut plugins = PluginRegistry::new();
     for definition in [
         plugin(),
-        drasi_transformer_query::plugin(),
-        drasi_transformer_geometry::plugin(),
+        drasi_continuous_query::plugin(),
+        drasi_continuous_geometry::plugin(),
         drasi_reaction_sse::plugin(),
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(definition?)?)?;

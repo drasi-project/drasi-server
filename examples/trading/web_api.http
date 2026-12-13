@@ -47,7 +47,7 @@ GET http://{{hostname}}:{{port}}/api/v1/instances/{{instanceId}}/changes
 GET http://{{hostname}}:{{port}}/api/v1/instances/{{instanceId}}/sources
 
 ### GET LIST of Queries for specific instance
-GET http://{{hostname}}:{{port}}/api/v1/instances/{{instanceId}}/queries
+GET http://{{hostname}}:{{port}}/api/v1/instances/{{instanceId}}/continuous-models
 
 ### GET LIST of Reactions for specific instance
 GET http://{{hostname}}:{{port}}/api/v1/instances/{{instanceId}}/reactions

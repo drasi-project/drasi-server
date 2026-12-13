@@ -78,28 +78,45 @@ pub fn decode(input: &InputEnvelope) -> Result<Vec<Message>> {
 
 pub struct Emitter {
     pub stream: StreamId,
-    identity: GraphProducerIdentity,
+    component: ComponentId,
+    scope: (String, String),
+    /// Numbered from the incarnation the graph assigns the output at the
+    /// component's first start.
+    identity: Option<GraphProducerIdentity>,
     sequence: u64,
     rows: BTreeMap<String, serde_json::Value>,
 }
 impl Emitter {
     pub fn new(stream: StreamId, component: ComponentId, scope: Option<&Scope>) -> Result<Self> {
-        let identity = GraphProducerIdentity::volatile(
-            scope
-                .map_or("volatile", |scope| scope.instance_id.as_str())
-                .into(),
-            scope
-                .map_or("volatile", |scope| scope.graph_id.as_str())
-                .into(),
-            component,
-            stream.clone(),
-        )?;
         Ok(Self {
             stream,
-            identity,
+            component,
+            scope: (
+                scope
+                    .map_or("volatile", |scope| scope.instance_id.as_str())
+                    .into(),
+                scope
+                    .map_or("volatile", |scope| scope.graph_id.as_str())
+                    .into(),
+            ),
+            identity: None,
             sequence: 0,
             rows: BTreeMap::new(),
         })
+    }
+    /// Numbers the output from `incarnation`, the one the graph assigned it;
+    /// the emitter keeps the incarnation of the first start.
+    pub fn assign_incarnation(&mut self, incarnation: u64) -> Result<()> {
+        if self.identity.is_none() {
+            self.identity = Some(GraphProducerIdentity::volatile(
+                self.scope.0.clone(),
+                self.scope.1.clone(),
+                self.component.clone(),
+                self.stream.clone(),
+                incarnation,
+            )?);
+        }
+        Ok(())
     }
     pub fn record<T: Serialize>(
         &mut self,
@@ -193,7 +210,11 @@ impl Emitter {
                 Some(chrono::Utc::now()),
             )?,
         };
-        GraphProducerProgress::annotate(&mut envelope, &self.identity, sequence)?;
+        let identity = self
+            .identity
+            .as_ref()
+            .context("the component has not started: its output has no incarnation")?;
+        GraphProducerProgress::annotate(&mut envelope, identity, sequence)?;
         self.sequence = sequence;
         Ok(vec![OutputEnvelope {
             execution_context: Default::default(),

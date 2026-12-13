@@ -65,5 +65,5 @@ export const emptyState: OutputSubscriptionState = { ...state, status: 'empty' }
 
 export function handleError(error: DrasiError): string {
   const retryable: boolean = error.retryable;
-  return error.code === 'QUERY_NOT_FOUND' && !retryable ? error.resourceId ?? '' : error.message;
+  return error.code === 'CONTINUOUS_MODEL_NOT_FOUND' && !retryable ? error.resourceId ?? '' : error.message;
 }

@@ -37,7 +37,7 @@ sources:
       dataType:
         type: sensorReading
       intervalMs: 3000
-transformers:
+continuousModels:
   all-sensors:
     kind: drasi.query/indexed
     inputs: [sensors]

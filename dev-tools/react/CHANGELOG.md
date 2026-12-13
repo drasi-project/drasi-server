@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `QueryResult` become `OutputSnapshot`, `OutputDelta` and `OutputResult` with an
   `outputId` field, `QuerySubscription*` becomes `OutputSubscription*`, and the
   provider/client option `queryIds` becomes `outputIds`. There are no aliases.
-- Add `useDrasiOutput` for source, transformer or query outputs;
+- Add `useDrasiOutput` for source or continuous model outputs (Continuous Queries included);
   `useDrasiQuery` remains the continuous-query facade.
 - Add native graph-change support: `nativeGraphResultAdapter`, identity-keyed
   rows (`graphRowKey`), `graphSnapshots`, truthful `PATCH`/`DELETE` application

@@ -16,7 +16,7 @@ dynamic-plugin = []
 runtime = [
     "dep:axum", "dep:drasi-server", "dep:drasi-host-sdk",
     "dep:drasi-source-postgres", "dep:drasi-bootstrap-postgres",
-    "dep:drasi-transformer-query", "dep:drasi-transformer-policy", "dep:drasi-transformer-optimization",
+    "dep:drasi-continuous-query", "dep:drasi-continuous-policy", "dep:drasi-continuous-optimizer",
     "dep:drasi-reaction-sse",
     "dep:tracing", "dep:tracing-subscriber", "dep:futures-util",
     "dep:sqlx", "dep:serde_yaml",
@@ -48,9 +48,9 @@ drasi-server = { path = "../../../../..", optional = true }
 drasi-host-sdk = { path = "../../../../../../drasi-core/components/host-sdk", optional = true }
 drasi-source-postgres = { path = "../../../../../../drasi-core/components/sources/postgres", optional = true }
 drasi-bootstrap-postgres = { path = "../../../../../../drasi-core/components/bootstrap/postgres", optional = true }
-drasi-transformer-query = { path = "../../../../../../drasi-core/components/transformers/query", optional = true }
-drasi-transformer-policy = { path = "../../../../../../drasi-core/components/transformers/policy", optional = true }
-drasi-transformer-optimization = { path = "../../../../../../drasi-core/components/transformers/optimization", optional = true }
+drasi-continuous-query = { path = "../../../../../../drasi-core/components/continuous-models/query", optional = true }
+drasi-continuous-policy = { path = "../../../../../../drasi-core/components/continuous-models/policy", optional = true }
+drasi-continuous-optimizer = { path = "../../../../../../drasi-core/components/continuous-models/optimizer", optional = true }
 drasi-reaction-sse = { path = "../../../../../../drasi-core/components/reactions/sse", optional = true }
 tracing = { version = "0.1", optional = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
@@ -64,9 +64,9 @@ drasi-lib = { path = "../../../../../../drasi-core/lib", features = ["test-suppo
 drasi-middleware = { path = "../../../../../../drasi-core/middleware", default-features = false, features = ["parse_json"] }
 drasi-host-sdk = { path = "../../../../../../drasi-core/components/host-sdk" }
 drasi-plugin-sdk = { path = "../../../../../../drasi-core/components/plugin-sdk", features = ["test-support"] }
-drasi-transformer-query = { path = "../../../../../../drasi-core/components/transformers/query" }
-drasi-transformer-policy = { path = "../../../../../../drasi-core/components/transformers/policy" }
-drasi-transformer-optimization = { path = "../../../../../../drasi-core/components/transformers/optimization" }
+drasi-continuous-query = { path = "../../../../../../drasi-core/components/continuous-models/query" }
+drasi-continuous-policy = { path = "../../../../../../drasi-core/components/continuous-models/policy" }
+drasi-continuous-optimizer = { path = "../../../../../../drasi-core/components/continuous-models/optimizer" }
 drasi-source-postgres = { path = "../../../../../../drasi-core/components/sources/postgres" }
 drasi-bootstrap-postgres = { path = "../../../../../../drasi-core/components/bootstrap/postgres" }
 drasi-reaction-sse = { path = "../../../../../../drasi-core/components/reactions/sse" }

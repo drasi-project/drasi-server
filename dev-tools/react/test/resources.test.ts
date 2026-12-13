@@ -8,7 +8,7 @@ import { DrasiClient } from '../src/client/DrasiClient';
 import { DrasiError } from '../src/client/errors';
 import { readComponent, readEntry, readQueryEntry, readResponse, readRows, readsFrom } from '../src/client/resources';
 import captured from './fixtures/server-v1-definition/contract.json';
-import { json } from './server';
+import { failure, json } from './server';
 
 const queryDetails = { instanceId: 'demo', resourceKind: 'query' as const, resourceId: 'readings' };
 const reactionDetails = { instanceId: 'demo', resourceKind: 'reaction' as const, resourceId: 'sse-stream' };
@@ -113,4 +113,11 @@ describe('real server read contract', () => {
       .rejects.toMatchObject({ code: 'INVALID_PAYLOAD' });
     await expect(readResponse(json(null), queryDetails)).resolves.toBeNull();
   });
+
+  it.each(['CONTINUOUS_MODEL_NOT_FOUND', 'COMPONENT_NOT_FOUND'])(
+    'reports the Server\'s %s for a missing query as it is', async code => {
+      await expect(readResponse(failure(404, code), queryDetails))
+        .rejects.toMatchObject({ code, resourceKind: 'query', resourceId: 'readings', status: 404 });
+    },
+  );
 });

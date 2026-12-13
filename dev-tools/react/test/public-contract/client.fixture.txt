@@ -179,7 +179,7 @@ export const details: DrasiErrorDetails = {
   instanceId: options.instanceId, resourceKind: 'query', resourceId: 'temperatures',
   status: 404, resourceStatus: 'Stopped',
 };
-export const code: DrasiErrorCode = 'QUERY_NOT_FOUND';
+export const code: DrasiErrorCode = 'CONTINUOUS_MODEL_NOT_FOUND';
 export const resultCodes: readonly DrasiErrorCode[] = [
   'SNAPSHOT_OVERLAP', 'RESULT_BUFFER_OVERFLOW', 'INVALID_ROW_KEY',
   'RESULT_PROCESSING_FAILED', 'UNROUTABLE_RESULT',

@@ -121,7 +121,7 @@ instances:
           config:                            # The plugin's own settings
             dataType: {type: sensorReading}
             intervalMs: 1000
-      transformers:
+      continuousModels:
         my-query:
           kind: drasi.query/indexed
           inputs: [my-source]                # What the component reads, by name
@@ -158,7 +158,7 @@ Once running, access the server at:
 - `GET /api/v1/openapi.json` - OpenAPI specification
 - `GET /api/v1/docs/` - Swagger UI
 - `GET /api/v1/instances/{instanceId}/sources` - List sources
-- `GET /api/v1/instances/{instanceId}/queries` - List queries
+- `GET /api/v1/instances/{instanceId}/continuous-models` - List the continuous models (Continuous Queries included)
 - `GET /api/v1/instances/{instanceId}/reactions` - List reactions
 
 ## License

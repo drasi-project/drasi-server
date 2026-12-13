@@ -1431,6 +1431,99 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-continuous-arithmetic"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "drasi-continuous-geometry"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-plugin-sdk",
+ "geo",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "drasi-continuous-middleware"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-middleware-common",
+ "drasi-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "drasi-continuous-optimizer"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-plugin-sdk",
+ "good_lp",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-continuous-policy"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-plugin-sdk",
+ "regorus",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-continuous-query"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "drasi-core",
+ "drasi-middleware",
+ "drasi-plugin-sdk",
+ "drasi-query-common",
+ "log",
+ "ordered-float",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-continuous-view"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-middleware-common",
+ "drasi-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "drasi-contracts"
 version = "0.11.3"
 dependencies = [
@@ -2141,6 +2234,13 @@ dependencies = [
  "drasi-bootstrap-postgres",
  "drasi-bootstrap-sqlite",
  "drasi-config-store-redb",
+ "drasi-continuous-arithmetic",
+ "drasi-continuous-geometry",
+ "drasi-continuous-middleware",
+ "drasi-continuous-optimizer",
+ "drasi-continuous-policy",
+ "drasi-continuous-query",
+ "drasi-continuous-view",
  "drasi-contracts",
  "drasi-core",
  "drasi-host-sdk",
@@ -2170,13 +2270,6 @@ dependencies = [
  "drasi-source-otel",
  "drasi-source-postgres",
  "drasi-source-sqlite",
- "drasi-transformer-arithmetic",
- "drasi-transformer-geometry",
- "drasi-transformer-middleware",
- "drasi-transformer-optimization",
- "drasi-transformer-policy",
- "drasi-transformer-query",
- "drasi-transformer-view",
  "flate2",
  "futures",
  "futures-util",
@@ -2457,99 +2550,6 @@ dependencies = [
  "handlebars",
  "serde_json",
  "thiserror 2.0.18",
-]
-
-[[package]]
-name = "drasi-transformer-arithmetic"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-plugin-sdk",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "drasi-transformer-geometry"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-plugin-sdk",
- "geo",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "drasi-transformer-middleware"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-middleware-common",
- "drasi-plugin-sdk",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "drasi-transformer-optimization"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-plugin-sdk",
- "good_lp",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-transformer-policy"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-plugin-sdk",
- "regorus",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-transformer-query"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-stream",
- "async-trait",
- "bytes",
- "chrono",
- "drasi-core",
- "drasi-middleware",
- "drasi-plugin-sdk",
- "drasi-query-common",
- "log",
- "ordered-float",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-transformer-view"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-middleware-common",
- "drasi-plugin-sdk",
- "serde",
- "serde_json",
 ]
 
 [[package]]

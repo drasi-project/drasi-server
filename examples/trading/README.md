@@ -149,7 +149,7 @@ This script:
 The current workspace already selects the sibling Core through path dependencies.
 The build script uses Cargo's actual dependency origins, not the mere presence of
 a directory. It builds the Server, the PostgreSQL/HTTP source and bootstrap
-libraries, the query transformer and the SSE reaction.
+libraries, the query plugin (Continuous Queries) and the SSE reaction.
 
 ```bash
 ./examples/trading/build-local-plugins.sh
@@ -208,7 +208,7 @@ name the replication slots and publications. They must already exist; startup
 checks them without resetting anything.
 
 The local directory contains `drasi-source-postgres`, `drasi-bootstrap-postgres`,
-`drasi-source-http`, `drasi-bootstrap-http`, `drasi-transformer-query` and
+`drasi-source-http`, `drasi-bootstrap-http`, `drasi-continuous-query` and
 `drasi-reaction-sse`. `trading-sources-only.yaml` is the instance's graph
 definition with its sources and their bootstrap providers:
 
@@ -250,7 +250,7 @@ only adds the missing entries. If another tab or client changes the definition
 first, the revision conflict makes setup re-read and re-check before trying
 again (at most three merges).
 
-The queries are `drasi.query/indexed` transformers and the reaction is a
+The queries are Continuous Queries (`drasi.query/indexed`) and the reaction is a
 `drasi.network/sse-reaction` that reads all of them. The reaction listens on
 `127.0.0.1` (the SSE plugin refuses an unauthenticated listener on any other
 address) and allows the page's origin (`corsAllowedOrigins`). It sends each
@@ -658,7 +658,7 @@ Full API documentation, usage, styling, and build instructions are in
 ### Adding the queries
 
 Edit the real declarations in `app/src/services/queries.ts`. `config.ts` turns
-each into a `drasi.query/indexed` transformer entry (`TRADING_DEFINITION`), and
+each into a Continuous Query (`drasi.query/indexed`) entry (`TRADING_DEFINITION`), and
 the app merges them, with the reaction, into the instance's definition:
 
 ```typescript
@@ -670,7 +670,7 @@ await fetch(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       version: 1,
-      transformers: {
+      continuousModels: {
         'portfolio-query': {
           kind: 'drasi.query/indexed',
           inputs: ['postgres-stocks', 'price-feed'],

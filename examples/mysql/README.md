@@ -27,7 +27,7 @@ libraries are required; rebuilding Server alone does not update them. From
 cargo build --offline --locked --manifest-path ../drasi-core/Cargo.toml \
   -p drasi-source-mysql \
   -p drasi-bootstrap-mysql \
-  -p drasi-transformer-query \
+  -p drasi-continuous-query \
   -p drasi-reaction-storedproc-mysql \
   -p drasi-reaction-sse --features dynamic-plugin
 cargo build --offline --locked --bin drasi-server

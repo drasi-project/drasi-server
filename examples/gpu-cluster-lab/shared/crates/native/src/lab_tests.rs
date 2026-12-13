@@ -55,12 +55,12 @@ fn definition(ui: &[&str]) -> Result<Value> {
         .context("sources")?;
     let id = sources["postgres"]["id"].clone();
     sources.insert("postgres".into(), json!({"kind": "application", "id": id}));
-    let transformers = object
-        .get_mut("transformers")
+    let models = object
+        .get_mut("continuousModels")
         .and_then(Value::as_object_mut)
-        .context("transformers")?;
-    transformers.retain(|name, _| !name.starts_with("ui-") || ui.contains(&name.as_str()));
-    let input = transformers
+        .context("continuousModels")?;
+    models.retain(|name, _| !name.starts_with("ui-") || ui.contains(&name.as_str()));
+    let input = models
         .get_mut(DATABASE_QUERY)
         .and_then(Value::as_object_mut)
         .context("input-configuration")?;
@@ -85,16 +85,16 @@ impl Lab {
         let mut plugins = PluginRegistry::new();
         for definition in [
             crate::plugin_with_workers(workers.clone()),
-            drasi_transformer_query::plugin_with_middleware_registry(middleware()),
-            drasi_transformer_policy::plugin(),
-            drasi_transformer_optimization::plugin(),
+            drasi_continuous_query::plugin_with_middleware_registry(middleware()),
+            drasi_continuous_policy::plugin(),
+            drasi_continuous_optimizer::plugin(),
         ] {
             plugins.register_plugin(PluginLibrary::from_definition(definition?)?)?;
         }
         let definition = definition(ui)?;
-        let queries = definition["transformers"]
+        let queries = definition["continuousModels"]
             .as_object()
-            .context("transformers")?
+            .context("continuousModels")?
             .iter()
             .filter(|(_, entry)| entry["kind"] == "drasi.query/indexed")
             .map(|(name, _)| name.clone())
@@ -144,7 +144,7 @@ impl Lab {
         Ok(Self {
             core,
             database,
-            emitter: Emitter::new(
+            emitter: crate::test_contexts::emitter(
                 StreamId::try_new("lab-database")?,
                 crate::test_contexts::component_id("lab-database")?,
                 None,
@@ -163,7 +163,7 @@ impl Lab {
     pub(super) async fn probe(&mut self, id: &str, text: &str, producers: &[&str]) -> Result<()> {
         let definition = json!({
             "version": 1,
-            "transformers": {id: {
+            "continuousModels": {id: {
                 "kind": "drasi.query/indexed",
                 "inputs": producers,
                 "config": {"query": text},

@@ -93,13 +93,13 @@ it('opens the scenario first and keeps dashboard selection/expansion across clos
   expect(document.activeElement).toBe(trigger);
 });
 
-it('introduces the scenario, Drasi composition and the implementation and role of each transformer', async () => {
+it('introduces the scenario, Drasi composition and the implementation and role of each continuous model', async () => {
   await click('.architecture-toggle');
   const intro = element('.gpu-architecture-intro');
   expect(intro.textContent).toContain('simulated cluster of GPUs');
   expect(intro.textContent).toContain('Built with Drasi');
-  expect(intro.textContent).toContain('sources, continuous queries, transformers and reactions');
-  const cards = [...intro.querySelectorAll('.gpu-transformer-cards > div')];
+  expect(intro.textContent).toContain('sources, Continuous Queries, other continuous models and reactions');
+  const cards = [...intro.querySelectorAll('.gpu-continuous-model-cards > div')];
   expect(cards.map(card => card.querySelector('h2')?.textContent)).toEqual([
     'Policy evaluator', 'Placement solver', 'Resilience assessor', 'Telemetry simulator',
   ]);

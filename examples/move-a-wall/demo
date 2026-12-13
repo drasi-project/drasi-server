@@ -43,12 +43,12 @@ case "${1:-help}" in
       # crates from their own workspace, so build the plugins in a separate target
       # directory rather than letting the two builds overwrite each other.
       CARGO_TARGET_DIR="$plugin_target" cargo build --locked --manifest-path ../drasi-core/Cargo.toml \
-        -p drasi-transformer-query -p drasi-transformer-geometry -p drasi-reaction-sse --features dynamic-plugin --lib
+        -p drasi-continuous-query -p drasi-continuous-geometry -p drasi-reaction-sse --features dynamic-plugin --lib
     )
     rm -rf .build/plugins
     mkdir -p .build/plugins
     cp "$CARGO_TARGET_DIR/debug/libmove_a_wall.$extension" ".build/plugins/libdrasi_move_a_wall.$extension"
-    for plugin in drasi_transformer_query drasi_transformer_geometry drasi_reaction_sse; do
+    for plugin in drasi_continuous_query drasi_continuous_geometry drasi_reaction_sse; do
       cp "$plugin_target/debug/lib$plugin.$extension" ".build/plugins/lib$plugin.$extension"
     done
     validate_config
@@ -57,8 +57,8 @@ case "${1:-help}" in
   start)
     test -x "$server_binary" &&
       test -f ".build/plugins/libdrasi_move_a_wall.$extension" &&
-      test -f ".build/plugins/libdrasi_transformer_query.$extension" &&
-      test -f ".build/plugins/libdrasi_transformer_geometry.$extension" &&
+      test -f ".build/plugins/libdrasi_continuous_query.$extension" &&
+      test -f ".build/plugins/libdrasi_continuous_geometry.$extension" &&
       test -f ".build/plugins/libdrasi_reaction_sse.$extension" &&
       test -f ui/node_modules/vite/bin/vite.js &&
       test -f ui/node_modules/@drasi/react/dist/index.js ||

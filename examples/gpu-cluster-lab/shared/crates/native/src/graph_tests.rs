@@ -25,7 +25,7 @@ pub(super) fn definition() -> Result<Value> {
 /// The `config` of the query the lab's definition names `name`.
 pub(super) fn defined_query(name: &str) -> Result<Value> {
     let definition = definition()?;
-    let entry = &definition["transformers"][name];
+    let entry = &definition["continuousModels"][name];
     anyhow::ensure!(
         entry["kind"] == "drasi.query/indexed",
         "{name} is not a query of the definition"
@@ -35,7 +35,7 @@ pub(super) fn defined_query(name: &str) -> Result<Value> {
 
 /// The query plugin's middleware with the lab's PostgreSQL JSON decoding.
 pub(super) fn middleware() -> Arc<drasi_core::middleware::MiddlewareTypeRegistry> {
-    let standard = drasi_transformer_query::default_middleware_registry();
+    let standard = drasi_continuous_query::default_middleware_registry();
     let mut registry = drasi_core::middleware::MiddlewareTypeRegistry::new();
     for kind in standard.kinds() {
         if let Some(factory) = standard.get(kind) {
@@ -54,9 +54,9 @@ pub(super) fn plugins() -> &'static PluginRegistry {
         let mut plugins = PluginRegistry::new();
         for definition in [
             crate::plugin(),
-            drasi_transformer_query::plugin_with_middleware_registry(middleware()),
-            drasi_transformer_policy::plugin(),
-            drasi_transformer_optimization::plugin(),
+            drasi_continuous_query::plugin_with_middleware_registry(middleware()),
+            drasi_continuous_policy::plugin(),
+            drasi_continuous_optimizer::plugin(),
         ] {
             plugins
                 .register_plugin(
@@ -129,9 +129,9 @@ async fn instance(definition: &Value, source: &str) -> Result<(DrasiLib, Applica
 /// The last input sequence `query` committed, and its last output sequence.
 fn progress(core: &DrasiLib, query: &ComponentId) -> Result<Option<(u64, u64)>> {
     Ok(core
-        .query_progress_metrics()?
+        .continuous_model_progress_metrics()?
         .into_iter()
-        .find(|progress| &progress.query_id == query)
+        .find(|progress| &progress.component_id == query)
         .map(|progress| {
             (
                 progress
@@ -165,7 +165,7 @@ impl TestQuery {
             "version": 1,
             "instance": {"id": "gpu-test", "allowExternalComponentIds": true},
             "sources": {"input": {"kind": "application"}},
-            "transformers": {name: {
+            "continuousModels": {name: {
                 "kind": "drasi.query/indexed",
                 "id": id.as_str(),
                 "inputs": ["input"],

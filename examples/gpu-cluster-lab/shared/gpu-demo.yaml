@@ -20,7 +20,7 @@
 # its inputs apart by their query IDs, and the managed replication slot's
 # name derives from the PostgreSQL source's ID.
 #
-# The configuration transformer takes its starting state from the host: the
+# The configuration continuous model takes its starting state from the host: the
 # host waits until input-configuration matches a read-only database
 # snapshot, then sends the bootstrap boundary to configuration through
 # input-configuration's control channel; it also sends runtime observations
@@ -85,7 +85,7 @@ sources:
 bootstrapProviders:
   postgres-bootstrap:
     kind: drasi.postgres/coordinated-bootstrap
-transformers:
+continuousModels:
   # One aggregate row of {table, value} records from every published table, persisted with its source position.
   input-configuration:
     kind: drasi.query/indexed

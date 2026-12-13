@@ -43,7 +43,7 @@ suite('Drasi schema mapping', () => {
   });
 
   test('a graph definition file is a Drasi file', async () => {
-    const doc = await open('graphs/monitoring.yaml', 'version: 1\ntransformers:\n  hot:\n    kind: drasi.query/indexed\n    inputs: [sensors]\n');
+    const doc = await open('graphs/monitoring.yaml', 'version: 1\ncontinuousModels:\n  hot:\n    kind: drasi.query/indexed\n    inputs: [sensors]\n');
     assert.ok(isDrasiYaml(doc.getText()));
   });
 

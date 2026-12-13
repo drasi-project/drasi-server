@@ -96,11 +96,11 @@ try {
   const runtime = await get('/runtime');
   // The SSE reaction names each output by the producer's component ID.
   const id = Object.fromEntries(runtime.components.map(component => [component.name, component.id]));
-  const entries = {...definition.sources,...definition.transformers,...definition.reactions};
+  const entries = {...definition.sources,...definition.continuousModels,...definition.reactions};
   // An input names its producer: `name`, `name.port` or `{from: ...}`.
   const producers = name => (entries[name]?.inputs ?? []).map(input => (typeof input === 'string' ? input : input.from).split('.')[0]);
   const edge = (from,to) => producers(to).includes(from);
-  assert.equal(definition.transformers?.geometry?.kind,'drasi.standard/geometry','the definition must contain the standard geometry transformer');
+  assert.equal(definition.continuousModels?.geometry?.kind,'drasi.standard/geometry','the definition must contain the Continuous Geometry');
   assert.equal(definition.reactions?.['wall-ui']?.kind,'drasi.network/sse-reaction','UI delivery must be the SSE reaction');
   for (const [from,to] of [['scene','journey-footprints'],['scene','obstacle-footprints'],['journey-footprints','geometry'],
     ['obstacle-footprints','geometry'],['geometry','obstructions'],['geometry','affected-journeys'],['scene','affected-journeys'],['scene','scene-status']]) {

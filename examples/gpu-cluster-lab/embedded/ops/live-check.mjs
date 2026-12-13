@@ -182,8 +182,8 @@ async function rejectedCommands() {
     [path, { method: 'PATCH', headers, body: JSON.stringify({ ...valid, changes: { background_compute_units: -1 } }) }, 422],
     [`/api/gpus/${randomUUID()}/telemetry`, { method: 'PATCH', headers, body: JSON.stringify(valid) }, 404],
     ['/api/demo/presets/not-a-fixture', { method: 'POST', headers }, 422],
-    ['/api/v1/instances/gpu-demo/queries/input-configuration/results', {}, 404],
-    ['/api/v1/instances/gpu-demo/queries/ui-gpus', { method: 'POST', headers }, 405],
+    ['/api/v1/instances/gpu-demo/continuous-models/input-configuration/results', {}, 404],
+    ['/api/v1/instances/gpu-demo/continuous-models/ui-gpus', { method: 'POST', headers }, 405],
   ]) {
     const response = await fetch(`${demo}${url}`, { signal: AbortSignal.timeout(15_000), ...options });
     assert.equal(response.status, status, `${url} must reject the invalid request`);
@@ -406,7 +406,7 @@ for (const [name, role] of [['postgres', 'source'], ['input-configuration', 'que
 // What each component reads is in the instance's definition.
 const { data: definition } = await json(drasi, '/api/v1/instances/gpu-demo/definition');
 const producers = entry => (entry?.inputs ?? []).map(input => (typeof input === 'string' ? input : input.from).split('.')[0]);
-const readers = Object.entries({ ...definition.transformers, ...definition.reactions })
+const readers = Object.entries({ ...definition.continuousModels, ...definition.reactions })
   .filter(([, entry]) => producers(entry).includes('postgres')).map(([name]) => name);
 assert.deepEqual(readers, ['input-configuration'], 'PostgreSQL must have exactly one persistent transaction owner');
 assert.equal(definition.reactions['gpu-demo-ui'].kind, 'drasi.network/sse-reaction');
@@ -414,7 +414,7 @@ for (const query of queryIds) {
   assert.ok(producers(definition.reactions['gpu-demo-ui']).includes(query), `${query}: missing SSE reaction input`);
 }
 for (const query of queryIds) {
-  const status = await json(demo, `/api/v1/instances/gpu-demo/queries/${query}/status`);
+  const status = await json(demo, `/api/v1/instances/gpu-demo/continuous-models/${query}/status`);
   assert.equal(String(status.data.status).toLowerCase(), 'running');
   assert.ok((await rows(query)).length > 0, `${query}: no live rows`);
 }

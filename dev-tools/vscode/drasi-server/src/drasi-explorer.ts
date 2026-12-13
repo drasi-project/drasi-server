@@ -19,12 +19,12 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
     this.drasiClient = drasiClient;
     this.registry = registry;
     vscode.commands.registerCommand('drasi.refresh', this.refresh.bind(this));
-    vscode.commands.registerCommand('drasi.query.watch', this.watchQuery.bind(this));
+    vscode.commands.registerCommand('drasi.continuousModel.watch', this.watchContinuousModel.bind(this));
     vscode.commands.registerCommand('drasi.resource.delete', this.deleteResource.bind(this));
     vscode.commands.registerCommand('drasi.source.start', this.startSource.bind(this));
     vscode.commands.registerCommand('drasi.source.stop', this.stopSource.bind(this));
-    vscode.commands.registerCommand('drasi.query.start', this.startQuery.bind(this));
-    vscode.commands.registerCommand('drasi.query.stop', this.stopQuery.bind(this));
+    vscode.commands.registerCommand('drasi.continuousModel.start', this.startContinuousModel.bind(this));
+    vscode.commands.registerCommand('drasi.continuousModel.stop', this.stopContinuousModel.bind(this));
     vscode.commands.registerCommand('drasi.reaction.start', this.startReaction.bind(this));
     vscode.commands.registerCommand('drasi.reaction.stop', this.stopReaction.bind(this));
     vscode.commands.registerCommand('drasi.events.view', this.viewEvents.bind(this));
@@ -81,7 +81,7 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
         }
         return [
           new CategoryNode(Category.sources, instance),
-          new CategoryNode(Category.queries, instance),
+          new CategoryNode(Category.continuousModels, instance),
           new CategoryNode(Category.reactions, instance)
         ];
       }
@@ -96,7 +96,7 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
       }
       return [
         new CategoryNode(Category.sources, element.instance),
-        new CategoryNode(Category.queries, element.instance),
+        new CategoryNode(Category.continuousModels, element.instance),
         new CategoryNode(Category.reactions, element.instance)
       ];
     }
@@ -105,8 +105,8 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
       switch (element.category) {
         case Category.sources:
           return (await this.drasiClient.listSources()).map((x) => new SourceNode(x, element.instance));
-        case Category.queries:
-          return (await this.drasiClient.listQueries()).map((x) => new QueryNode(x, element.instance));
+        case Category.continuousModels:
+          return (await this.drasiClient.listContinuousModels()).map((x) => new ContinuousModelNode(x, element.instance));
         case Category.reactions:
           return (await this.drasiClient.listReactions()).map((x) => new ReactionNode(x, element.instance));
       }
@@ -115,7 +115,7 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
     return [];
   }
 
-  async watchQuery(queryNode: QueryNode) {
+  async watchContinuousModel(queryNode: ContinuousModelNode) {
     if (!queryNode?.component?.id) {
       return;
     }
@@ -162,12 +162,12 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
     await this.startStopResource(resourceNode, 'stop', () => this.drasiClient.stopSource(resourceNode.component.id));
   }
 
-  async startQuery(resourceNode: QueryNode) {
-    await this.startStopResource(resourceNode, 'start', () => this.drasiClient.startQuery(resourceNode.component.id));
+  async startContinuousModel(resourceNode: ContinuousModelNode) {
+    await this.startStopResource(resourceNode, 'start', () => this.drasiClient.startContinuousModel(resourceNode.component.id));
   }
 
-  async stopQuery(resourceNode: QueryNode) {
-    await this.startStopResource(resourceNode, 'stop', () => this.drasiClient.stopQuery(resourceNode.component.id));
+  async stopContinuousModel(resourceNode: ContinuousModelNode) {
+    await this.startStopResource(resourceNode, 'stop', () => this.drasiClient.stopContinuousModel(resourceNode.component.id));
   }
 
   async startReaction(resourceNode: ReactionNode) {
@@ -326,8 +326,8 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
     switch (resourceNode.kind) {
       case 'source':
         return this.drasiClient.getComponentEntry('sources', resourceNode.component.id);
-      case 'query':
-        return this.drasiClient.getComponentEntry('queries', resourceNode.component.id);
+      case 'continuousModel':
+        return this.drasiClient.getComponentEntry('continuous-models', resourceNode.component.id);
       case 'reaction':
         return this.drasiClient.getComponentEntry('reactions', resourceNode.component.id);
       default:
@@ -503,8 +503,8 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
     switch (resourceNode.kind) {
       case 'source':
         return this.drasiClient.getSourceEvents(resourceNode.component.id);
-      case 'query':
-        return this.drasiClient.getQueryEvents(resourceNode.component.id);
+      case 'continuousModel':
+        return this.drasiClient.getContinuousModelEvents(resourceNode.component.id);
       case 'reaction':
         return this.drasiClient.getReactionEvents(resourceNode.component.id);
       default:
@@ -516,8 +516,8 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
     switch (resourceNode.kind) {
       case 'source':
         return this.drasiClient.getSourceLogs(resourceNode.component.id);
-      case 'query':
-        return this.drasiClient.getQueryLogs(resourceNode.component.id);
+      case 'continuousModel':
+        return this.drasiClient.getContinuousModelLogs(resourceNode.component.id);
       case 'reaction':
         return this.drasiClient.getReactionLogs(resourceNode.component.id);
       default:
@@ -529,8 +529,8 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
     switch (resourceNode.kind) {
       case 'source':
         return this.drasiClient.getSourceEventsStreamUrl(resourceNode.component.id);
-      case 'query':
-        return this.drasiClient.getQueryEventsStreamUrl(resourceNode.component.id);
+      case 'continuousModel':
+        return this.drasiClient.getContinuousModelEventsStreamUrl(resourceNode.component.id);
       case 'reaction':
         return this.drasiClient.getReactionEventsStreamUrl(resourceNode.component.id);
       default:
@@ -542,8 +542,8 @@ export class DrasiExplorer implements vscode.TreeDataProvider<ExplorerNode> {
     switch (resourceNode.kind) {
       case 'source':
         return this.drasiClient.getSourceLogsStreamUrl(resourceNode.component.id);
-      case 'query':
-        return this.drasiClient.getQueryLogsStreamUrl(resourceNode.component.id);
+      case 'continuousModel':
+        return this.drasiClient.getContinuousModelLogsStreamUrl(resourceNode.component.id);
       case 'reaction':
         return this.drasiClient.getReactionLogsStreamUrl(resourceNode.component.id);
       default:
@@ -606,7 +606,7 @@ class InstanceNode extends ExplorerNode {
 }
 
 enum Category {
-  queries,
+  continuousModels,
   sources,
   reactions
 }
@@ -622,8 +622,8 @@ class CategoryNode extends ExplorerNode {
       case Category.sources:
         label = 'Sources';
         break;
-      case Category.queries:
-        label = 'Queries';
+      case Category.continuousModels:
+        label = 'Continuous models';
         break;
       case Category.reactions:
         label = 'Reactions';
@@ -636,11 +636,11 @@ class CategoryNode extends ExplorerNode {
 }
 
 class ResourceNode extends ExplorerNode {
-  kind: 'source' | 'query' | 'reaction';
+  kind: 'source' | 'continuousModel' | 'reaction';
   component: ComponentListItem;
   instance: InstanceListItem;
 
-  constructor(kind: 'source' | 'query' | 'reaction', component: ComponentListItem, instance: InstanceListItem) {
+  constructor(kind: 'source' | 'continuousModel' | 'reaction', component: ComponentListItem, instance: InstanceListItem) {
     super(component.id, vscode.TreeItemCollapsibleState.None);
     this.kind = kind;
     this.component = component;
@@ -652,12 +652,12 @@ class ResourceNode extends ExplorerNode {
   }
 }
 
-class QueryNode extends ResourceNode {
-  contextValue = 'drasi.queryNode';
+class ContinuousModelNode extends ResourceNode {
+  contextValue = 'drasi.continuousModelNode';
 
-  constructor(query: ComponentListItem, instance: InstanceListItem) {
-    super('query', query, instance);
-    this.iconPath = statusIcon(query.status, 'code');
+  constructor(model: ComponentListItem, instance: InstanceListItem) {
+    super('continuousModel', model, instance);
+    this.iconPath = statusIcon(model.status, 'code');
   }
 }
 
@@ -700,8 +700,8 @@ async function deleteByKind(client: DrasiClient, kind: string, id: string) {
     case 'source':
       await client.deleteSource(id);
       break;
-    case 'query':
-      await client.deleteQuery(id);
+    case 'continuousModel':
+      await client.deleteContinuousModel(id);
       break;
     case 'reaction':
       await client.deleteReaction(id);

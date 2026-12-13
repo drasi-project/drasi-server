@@ -2,15 +2,15 @@ import axios from "axios";
 import { instancePath } from "./paths.ts";
 
 /** The sections of a graph definition that hold components. */
-export type Section = "sources" | "bootstrapProviders" | "transformers" | "reactions" | "services";
+export type Section = "sources" | "bootstrapProviders" | "continuousModels" | "reactions" | "services";
 
-export const SECTIONS: Section[] = ["sources", "bootstrapProviders", "transformers", "reactions", "services"];
+export const SECTIONS: Section[] = ["sources", "bootstrapProviders", "continuousModels", "reactions", "services"];
 
 /** The Server's component collection of each section. */
 export const COLLECTION: Record<Section, string> = {
   sources: "sources",
   bootstrapProviders: "bootstrap-providers",
-  transformers: "transformers",
+  continuousModels: "continuous-models",
   reactions: "reactions",
   services: "services",
 };
@@ -18,7 +18,7 @@ export const COLLECTION: Record<Section, string> = {
 export const SECTION_NOUN: Record<Section, string> = {
   sources: "source",
   bootstrapProviders: "bootstrap provider",
-  transformers: "transformer",
+  continuousModels: "continuous model",
   reactions: "reaction",
   services: "service",
 };
@@ -43,7 +43,7 @@ export interface GraphDefinition {
   version: number;
   sources?: Record<string, ComponentEntry>;
   bootstrapProviders?: Record<string, ComponentEntry>;
-  transformers?: Record<string, ComponentEntry>;
+  continuousModels?: Record<string, ComponentEntry>;
   reactions?: Record<string, ComponentEntry>;
   services?: Record<string, ComponentEntry>;
   [key: string]: unknown;
@@ -215,12 +215,6 @@ export function listChanges(instanceId: string, after = 0): Promise<Configuratio
   return call(http.get(instancePath(instanceId, "changes"), { params: { after } }));
 }
 
-/** The names of the instance's transformers that are queries. */
-export async function listQueryNames(instanceId: string): Promise<string[]> {
-  const queries = await call<{ name: string }[]>(http.get(instancePath(instanceId, "queries")));
-  return queries.map((query) => query.name);
-}
-
 export interface ComponentChange {
   revision: number;
   change: ConfigurationChange;
@@ -258,12 +252,15 @@ export function removeComponent(
   return call(http.delete(instancePath(instanceId, COLLECTION[section], name), { params: options }));
 }
 
-/** The collections whose components can be started and stopped. */
-export function lifecycleCollection(section: Section, query: boolean): string | undefined {
-  if (section === "sources") return "sources";
-  if (section === "reactions") return "reactions";
-  if (section === "transformers" && query) return "queries";
-  return undefined;
+/**
+ * The collection a component is started and stopped through. DrasiLib starts
+ * and stops sources, continuous models and reactions; bootstrap providers and
+ * services run while the instance runs.
+ */
+export function lifecycleCollection(section: Section): string | undefined {
+  return section === "sources" || section === "continuousModels" || section === "reactions"
+    ? COLLECTION[section]
+    : undefined;
 }
 
 export function startComponent(instanceId: string, collection: string, name: string): Promise<void> {
@@ -379,10 +376,11 @@ export function summarizeChange(change: ConfigurationChange, knownNames: Map<str
     const record = operation.record ?? operation.after ?? operation.before;
     const verb = VERBS[operation.op] ?? operation.op;
     if (record?.record === "component") {
-      const role = typeof record.role === "string" ? record.role.toLowerCase() : "component";
+      // A role is camelCase (`continuousModel`); show it as words.
+      const role = typeof record.role === "string" ? record.role.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase() : "component";
       lines.push(`${verb} ${role} ${String(record.name ?? record.id)} (${String(record.kind)})`);
     } else if (record?.record === "connection") {
-      const link = `${name(record.producer)}.${String(record.outputPort)} → ${name(record.consumer)}.${String(record.inputPort)}`;
+      const link = `${name(record.producer)}.${String(record.outputPort)} → ${name(record.subscriber)}.${String(record.inputPort)}`;
       lines.push(`${operation.op === "added" ? "Connected" : operation.op === "deleted" ? "Disconnected" : "Changed connection"} ${link}`);
     } else {
       derived[verb] = (derived[verb] ?? 0) + 1;

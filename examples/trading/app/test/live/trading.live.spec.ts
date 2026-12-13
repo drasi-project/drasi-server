@@ -129,7 +129,7 @@ test('real Trading services: fresh provisioning, CRUD/live/delete, existing relo
     expect(response.ok(), await response.text()).toBe(true);
   };
   try {
-    expect(await get(`${instancePath}/queries`)).toEqual([]);
+    expect(await get(`${instancePath}/continuous-models`)).toEqual([]);
     expect(await get(`${instancePath}/reactions`)).toEqual([]);
     await page.goto('/');
     await expect(page.getByText('Connected', { exact: true })).toBeVisible();
@@ -142,15 +142,15 @@ test('real Trading services: fresh provisioning, CRUD/live/delete, existing relo
     // Soft assertions still fail the gate, but retain later reconnect evidence
     // when the baseline already has an incorrect initial aggregate snapshot.
     await expect.soft(panel(page, 'Portfolio').getByText('$2,000.00')).toBeVisible();
-    const createdQueries = mutations.filter(item => item.url === `${instancePath}/queries`);
+    const createdQueries = mutations.filter(item => item.url === `${instancePath}/continuous-models`);
     expect(createdQueries).toHaveLength(11);
     expect(createdQueries.map(item => item.body)).toEqual(ALL_QUERIES.map(query => ({
       id: query.id, query: query.query, inputs: query.inputs, joins: query.joins,
       autoStart: true, queryLanguage: 'Cypher',
     })));
     expect(mutations.filter(item => item.url === `${instancePath}/reactions`)).toHaveLength(1);
-    await get(`${instancePath}/queries/portfolio-summary-query?view=full`);
-    await get(`${instancePath}/queries/watchlist-query?view=full`);
+    await get(`${instancePath}/continuous-models/portfolio-summary-query?view=full`);
+    await get(`${instancePath}/continuous-models/watchlist-query?view=full`);
     await get(`${instancePath}/reactions/sse-stream?view=full`);
     await rows('watchlist-query');
     await rows('portfolio-query');

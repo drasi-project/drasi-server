@@ -97,10 +97,15 @@ async fn assert_shutdown(
             .await?;
         assert_eq!(response["data"]["instanceId"], "created-after-startup");
         assert_eq!(response["data"]["running"], true);
-        let response = client.get(format!("{base}/queries")).send().await?;
+        let response = client
+            .get(format!("{base}/continuous-models"))
+            .send()
+            .await?;
         assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
         let response: serde_json::Value = client
-            .get(format!("{base}/instances/created-after-startup/queries"))
+            .get(format!(
+                "{base}/instances/created-after-startup/continuous-models"
+            ))
             .send()
             .await?
             .error_for_status()?

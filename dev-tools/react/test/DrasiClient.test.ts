@@ -69,8 +69,8 @@ describe('connect-only DrasiClient', () => {
     const first = deferred<Response>(), second = deferred<Response>();
     const read = server.fetch.getMockImplementation()!;
     server.fetch.mockImplementation((input, init) => {
-      if (String(input).endsWith('/queries/stocks')) return first.promise;
-      if (String(input).endsWith('/queries/other')) return second.promise;
+      if (String(input).endsWith('/continuous-models/stocks')) return first.promise;
+      if (String(input).endsWith('/continuous-models/other')) return second.promise;
       return read(input, init);
     });
     const connected = client.initialize();
@@ -91,8 +91,8 @@ describe('connect-only DrasiClient', () => {
     const read = server.fetch.getMockImplementation()!;
     let otherSignal: AbortSignal | null | undefined;
     server.fetch.mockImplementation((input, init) => {
-      if (String(input).endsWith('/queries/stocks')) return Promise.resolve(failure(404, 'QUERY_NOT_FOUND'));
-      if (String(input).endsWith('/queries/other')) {
+      if (String(input).endsWith('/continuous-models/stocks')) return Promise.resolve(failure(404, 'CONTINUOUS_MODEL_NOT_FOUND'));
+      if (String(input).endsWith('/continuous-models/other')) {
         otherSignal = init?.signal;
         return other.promise;
       }
@@ -103,13 +103,13 @@ describe('connect-only DrasiClient', () => {
     await new Promise(resolve => setTimeout(resolve, 10));
     expect(settled).not.toHaveBeenCalled();
     expect(otherSignal?.aborted).toBe(false);
-    other.resolve(failure(404, 'QUERY_NOT_FOUND'));
-    expect(await result).toMatchObject({ code: 'QUERY_NOT_FOUND', resourceId: 'stocks' });
+    other.resolve(failure(404, 'CONTINUOUS_MODEL_NOT_FOUND'));
+    expect(await result).toMatchObject({ code: 'CONTINUOUS_MODEL_NOT_FOUND', resourceId: 'stocks' });
     expect(otherSignal?.aborted).toBe(false);
   });
 
   it.each([
-    ['query', 'QUERY_NOT_FOUND', 'stocks'],
+    ['query', 'CONTINUOUS_MODEL_NOT_FOUND', 'stocks'],
     ['reaction', 'REACTION_NOT_FOUND', 'stream'],
     ['instance', 'INSTANCE_NOT_FOUND', refs.instanceId],
   ] as const)('surfaces missing %s without provisioning or retrying', async (kind, code, resourceId) => {
@@ -164,7 +164,7 @@ describe('connect-only DrasiClient', () => {
 
   it('classifies network errors without interpreting their text as absence', async () => {
     const { client, server } = setup();
-    server.fetch.mockRejectedValue(new TypeError('404 QUERY_NOT_FOUND network secret'));
+    server.fetch.mockRejectedValue(new TypeError('404 CONTINUOUS_MODEL_NOT_FOUND network secret'));
     await expect(client.initialize()).rejects.toMatchObject({ code: 'SERVER_UNAVAILABLE', retryable: true });
   });
 

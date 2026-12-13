@@ -1,4 +1,4 @@
-//! Placement eligibility decided by the `drasi.standard/policy` transformer.
+//! Placement eligibility decided by the Continuous Policy (`drasi.standard/policy`).
 //!
 //! The policy plugin emits one `PlacementEligibility` row per workload/cluster
 //! pair. Consumers rebuild a complete, current [`Assessment`] from those rows
@@ -40,7 +40,7 @@ pub struct Eligibility {
     pub error: Option<String>,
 }
 
-/// A `PlacementEligibility` row as published by the policy transformer.
+/// A `PlacementEligibility` row as published by the Continuous Policy.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Decision {
     pub id: String,
@@ -243,7 +243,7 @@ impl Assessment {
 pub const POLICY_QUERY: &str = "data.gpu.eligibility.result";
 
 /// The policy part of the `drasi.standard/policy` instance configuration:
-/// exactly the fields the transformer hashes into `policy_hash`.
+/// exactly the fields the Continuous Policy hashes into `policy_hash`.
 pub fn policy_bundle() -> serde_json::Value {
     serde_json::json!({
         "regoVersion": "v1",
@@ -256,7 +256,7 @@ pub fn policy_bundle() -> serde_json::Value {
     })
 }
 
-/// The `policy_hash` the policy transformer stamps on decisions made with
+/// The `policy_hash` the Continuous Policy stamps on decisions made with
 /// [`policy_bundle`]: SHA-256 over its canonical (key-sorted) JSON.
 pub fn bundle_hash() -> String {
     use sha2::{Digest, Sha256};
@@ -305,7 +305,7 @@ pub fn signature(bundle: &str, pairs: &BTreeMap<String, Eligibility>) -> Result<
 }
 
 /// A reference model of `eligibility.rego`, used to build expected decisions
-/// in tests. The live demo always decides through the policy transformer.
+/// in tests. The live demo always decides through the Continuous Policy.
 pub fn reference_decisions(config: &Configuration, bundle: &str) -> Vec<Decision> {
     let mut rows = Vec::new();
     for w in config.workloads.values() {
@@ -356,7 +356,7 @@ pub fn reference_decisions(config: &Configuration, bundle: &str) -> Vec<Decision
 }
 
 /// The reference assessment of `config`, for tests and seed data. It carries
-/// the live [`bundle_hash`], so it equals the transformer's assessment.
+/// the live [`bundle_hash`], so it equals the Continuous Policy's assessment.
 pub fn reference_assessment(config: &Configuration) -> Result<Assessment> {
     Assessment::from_decisions(config, &reference_decisions(config, &bundle_hash()))
 }

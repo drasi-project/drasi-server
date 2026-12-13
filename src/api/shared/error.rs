@@ -43,11 +43,11 @@ pub mod error_codes {
     pub const SOURCE_STOP_FAILED: &str = "SOURCE_STOP_FAILED";
     pub const SOURCE_DELETE_FAILED: &str = "SOURCE_DELETE_FAILED";
 
-    pub const QUERY_CREATE_FAILED: &str = "QUERY_CREATE_FAILED";
-    pub const QUERY_NOT_FOUND: &str = "QUERY_NOT_FOUND";
-    pub const QUERY_START_FAILED: &str = "QUERY_START_FAILED";
-    pub const QUERY_STOP_FAILED: &str = "QUERY_STOP_FAILED";
-    pub const QUERY_DELETE_FAILED: &str = "QUERY_DELETE_FAILED";
+    pub const CONTINUOUS_MODEL_CREATE_FAILED: &str = "CONTINUOUS_MODEL_CREATE_FAILED";
+    pub const CONTINUOUS_MODEL_NOT_FOUND: &str = "CONTINUOUS_MODEL_NOT_FOUND";
+    pub const CONTINUOUS_MODEL_START_FAILED: &str = "CONTINUOUS_MODEL_START_FAILED";
+    pub const CONTINUOUS_MODEL_STOP_FAILED: &str = "CONTINUOUS_MODEL_STOP_FAILED";
+    pub const CONTINUOUS_MODEL_DELETE_FAILED: &str = "CONTINUOUS_MODEL_DELETE_FAILED";
 
     pub const REACTION_CREATE_FAILED: &str = "REACTION_CREATE_FAILED";
     pub const REACTION_NOT_FOUND: &str = "REACTION_NOT_FOUND";
@@ -89,7 +89,12 @@ pub mod error_codes {
     pub const PLUGIN_KIND_NOT_FOUND: &str = "PLUGIN_KIND_NOT_FOUND";
     pub const PLUGIN_INVALID_CATEGORY: &str = "PLUGIN_INVALID_CATEGORY";
 
+    /// A component that is not a source, continuous model or reaction (a
+    /// bootstrap provider or a service), or of a type the Server does not
+    /// name, does not exist.
     pub const COMPONENT_NOT_FOUND: &str = "COMPONENT_NOT_FOUND";
+    /// DrasiLib has no such operation for this component type.
+    pub const OPERATION_NOT_SUPPORTED: &str = "OPERATION_NOT_SUPPORTED";
     pub const UPSTREAM_UNAVAILABLE: &str = "UPSTREAM_UNAVAILABLE";
 }
 
@@ -113,7 +118,7 @@ pub struct ErrorResponse {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct IssueDto {
     /// Where the problem is: a path of keys and list indices in the
-    /// definition, such as `transformers.late-orders.config.query`. Empty for
+    /// definition, such as `continuousModels.late-orders.config.query`. Empty for
     /// the document itself.
     pub location: String,
     /// What is wrong.
@@ -278,7 +283,7 @@ fn status_from_code(code: &str) -> StatusCode {
     match code {
         error_codes::SOURCE_NOT_FOUND
         | error_codes::COMPONENT_NOT_FOUND
-        | error_codes::QUERY_NOT_FOUND
+        | error_codes::CONTINUOUS_MODEL_NOT_FOUND
         | error_codes::REACTION_NOT_FOUND
         | error_codes::INSTANCE_NOT_FOUND
         | error_codes::COMPUTATION_NOT_FOUND
@@ -296,6 +301,9 @@ fn status_from_code(code: &str) -> StatusCode {
         error_codes::TELEMETRY_SCRAPE_UNAVAILABLE | error_codes::TELEMETRY_METRICS_UNAVAILABLE => {
             StatusCode::SERVICE_UNAVAILABLE
         }
+
+        // DrasiLib has no such operation for the component type.
+        error_codes::OPERATION_NOT_SUPPORTED => StatusCode::NOT_IMPLEMENTED,
 
         error_codes::INVALID_REQUEST
         | error_codes::PLUGIN_INVALID_PATH
@@ -362,12 +370,13 @@ impl From<DrasiError> for ErrorResponse {
                 component_type,
                 subject,
             } => {
+                // Every missing component is a 404, whatever its type.
                 let code = match component_type.as_str() {
                     "source" => error_codes::SOURCE_NOT_FOUND,
-                    "query" => error_codes::QUERY_NOT_FOUND,
+                    "continuousModel" => error_codes::CONTINUOUS_MODEL_NOT_FOUND,
                     "reaction" => error_codes::REACTION_NOT_FOUND,
                     "computation" => error_codes::COMPUTATION_NOT_FOUND,
-                    _ => error_codes::INTERNAL_ERROR,
+                    _ => error_codes::COMPONENT_NOT_FOUND,
                 };
 
                 ErrorResponse::new(code, format!("{component_type} '{subject}' not found"))
@@ -436,7 +445,7 @@ mod tests {
             DrasiError::invalid_config("invalid graph definition").with_cause(DefinitionError {
                 issues: vec![
                     DefinitionIssue::new(
-                        "transformers.q.storage",
+                        "continuousModels.q.storage",
                         "`q` keeps data in `main`, which provides `persistence`, and requires \
                      `stableComponentIds` [M1.i]; the configuration store is in memory",
                     ),
@@ -446,7 +455,7 @@ mod tests {
                         rule: Some("R3".into()),
                     },
                     DefinitionIssue {
-                        location: "transformers.q.inputs[0].from".into(),
+                        location: "continuousModels.q.inputs[0].from".into(),
                         message: "unknown component `x` [M1.a]".into(),
                         rule: None,
                     },
@@ -459,7 +468,7 @@ mod tests {
             body.0["issues"],
             serde_json::json!([
                 {
-                    "location": "transformers.q.storage",
+                    "location": "continuousModels.q.storage",
                     "message": "`q` keeps data in `main`, which provides `persistence`, and requires `stableComponentIds` [M1.i]; the configuration store is in memory",
                     "rule": "M1.i",
                 },
@@ -469,7 +478,7 @@ mod tests {
                     "rule": "R3",
                 },
                 {
-                    "location": "transformers.q.inputs[0].from",
+                    "location": "continuousModels.q.inputs[0].from",
                     "message": "unknown component `x` [M1.a]",
                 },
             ])
@@ -492,7 +501,7 @@ mod tests {
         let existing = ComponentConflict {
             id: ComponentId::generate(),
             name: ComponentName::try_new("existing").unwrap(),
-            kind: ComponentSemanticKind::Query,
+            kind: ComponentSemanticKind::ContinuousQuery,
             implementation: None,
             plugin: None,
             realization: None,
@@ -507,12 +516,12 @@ mod tests {
             },
         ] {
             let error = drasi_lib::DrasiError::operation_failed(
-                "query",
+                "continuousModel",
                 drasi_lib::error::OperationSubject::Name(existing.name.clone()),
                 "add",
                 "conflicting declaration",
             )
-            .with_cause(anyhow::Error::new(conflict).context("query registration"));
+            .with_cause(anyhow::Error::new(conflict).context("continuous model registration"));
             let response = ErrorResponse::from(error);
             assert_eq!(response.code, error_codes::DUPLICATE_RESOURCE);
             assert_eq!(response.with_status().0, StatusCode::CONFLICT);
@@ -620,7 +629,7 @@ mod tests {
     #[test]
     fn test_error_response_serialization_with_details() {
         let details = ErrorDetail {
-            component_type: Some("query".to_string()),
+            component_type: Some("continuousModel".to_string()),
             component_id: None,
             technical_details: None,
         };
@@ -629,7 +638,7 @@ mod tests {
         let json = serde_json::to_string(&response).expect("Failed to serialize");
 
         assert!(json.contains("\"details\""));
-        assert!(json.contains("\"component_type\":\"query\""));
+        assert!(json.contains("\"component_type\":\"continuousModel\""));
         // Null fields should be omitted
         assert!(!json.contains("component_id"));
         assert!(!json.contains("technical_details"));
@@ -646,7 +655,11 @@ mod tests {
             StatusCode::NOT_FOUND
         );
         assert_eq!(
-            status_from_code(error_codes::QUERY_NOT_FOUND),
+            status_from_code(error_codes::CONTINUOUS_MODEL_NOT_FOUND),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            status_from_code(error_codes::COMPONENT_NOT_FOUND),
             StatusCode::NOT_FOUND
         );
         assert_eq!(
@@ -732,7 +745,7 @@ mod tests {
             StatusCode::INTERNAL_SERVER_ERROR
         );
         assert_eq!(
-            status_from_code(error_codes::QUERY_START_FAILED),
+            status_from_code(error_codes::CONTINUOUS_MODEL_START_FAILED),
             StatusCode::INTERNAL_SERVER_ERROR
         );
         assert_eq!(
@@ -759,14 +772,27 @@ mod tests {
     }
 
     #[test]
-    fn test_drasi_error_component_not_found_query() {
+    fn test_drasi_error_component_not_found_continuous_model() {
         let err = DrasiError::ComponentNotFound {
-            component_type: "query".to_string(),
+            component_type: "continuousModel".to_string(),
             subject: subject("test-query"),
         };
 
         let response: ErrorResponse = err.into();
-        assert_eq!(response.code, error_codes::QUERY_NOT_FOUND);
+        assert_eq!(response.code, error_codes::CONTINUOUS_MODEL_NOT_FOUND);
+    }
+
+    /// A missing component of any other type is a 404 too, not a 500.
+    #[test]
+    fn a_missing_component_of_any_type_is_not_found() {
+        for component_type in ["component", "bootstrapProvider", "service"] {
+            let response = ErrorResponse::from(DrasiError::ComponentNotFound {
+                component_type: component_type.to_string(),
+                subject: subject("missing"),
+            });
+            assert_eq!(response.code, error_codes::COMPONENT_NOT_FOUND);
+            assert_eq!(response.into_response().status(), StatusCode::NOT_FOUND);
+        }
     }
 
     #[test]
@@ -853,7 +879,7 @@ mod tests {
     #[test]
     fn test_drasi_error_to_status_conflict() {
         let err = DrasiError::AlreadyExists {
-            component_type: "query".to_string(),
+            component_type: "continuousModel".to_string(),
             subject: subject("test"),
         };
         assert_eq!(drasi_error_to_status(&err), StatusCode::CONFLICT);
@@ -907,7 +933,7 @@ mod tests {
             },
             || {
                 DrasiError::already_exists_by_name(
-                    "query",
+                    "continuousModel",
                     &drasi_lib::ComponentName::try_new("query").unwrap(),
                 )
             },
@@ -953,11 +979,11 @@ mod tests {
             error_codes::SOURCE_START_FAILED,
             error_codes::SOURCE_STOP_FAILED,
             error_codes::SOURCE_DELETE_FAILED,
-            error_codes::QUERY_CREATE_FAILED,
-            error_codes::QUERY_NOT_FOUND,
-            error_codes::QUERY_START_FAILED,
-            error_codes::QUERY_STOP_FAILED,
-            error_codes::QUERY_DELETE_FAILED,
+            error_codes::CONTINUOUS_MODEL_CREATE_FAILED,
+            error_codes::CONTINUOUS_MODEL_NOT_FOUND,
+            error_codes::CONTINUOUS_MODEL_START_FAILED,
+            error_codes::CONTINUOUS_MODEL_STOP_FAILED,
+            error_codes::CONTINUOUS_MODEL_DELETE_FAILED,
             error_codes::REACTION_CREATE_FAILED,
             error_codes::REACTION_NOT_FOUND,
             error_codes::REACTION_START_FAILED,
@@ -976,6 +1002,8 @@ mod tests {
             error_codes::PLUGIN_NO_DIRECTORY,
             error_codes::PLUGIN_KIND_NOT_FOUND,
             error_codes::PLUGIN_INVALID_CATEGORY,
+            error_codes::COMPONENT_NOT_FOUND,
+            error_codes::OPERATION_NOT_SUPPORTED,
         ];
 
         let mut unique: std::collections::HashSet<&str> = std::collections::HashSet::new();

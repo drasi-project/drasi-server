@@ -28,7 +28,7 @@ cargo build --locked --bin drasi-server
     -p drasi-bootstrap-postgres \
     -p drasi-source-http \
     -p drasi-bootstrap-http \
-    -p drasi-transformer-query \
+    -p drasi-continuous-query \
     -p drasi-reaction-log -p drasi-reaction-http -p drasi-reaction-sse
 )
 ```

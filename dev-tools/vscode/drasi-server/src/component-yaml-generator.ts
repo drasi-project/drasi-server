@@ -7,11 +7,11 @@ import { ConnectionRegistry } from './sdk/config';
 import { isGraphDefinition } from './drasi-yaml';
 
 /** A definition section a generated entry is written in. */
-type Section = 'sources' | 'transformers' | 'reactions';
+type Section = 'sources' | 'continuousModels' | 'reactions';
 
 const NOUNS: Record<Section, string> = {
   sources: 'source',
-  transformers: 'transformer',
+  continuousModels: 'continuous model',
   reactions: 'reaction',
 };
 
@@ -33,8 +33,8 @@ export class ComponentYamlGenerator {
     await this.createComponentYaml('sources');
   }
 
-  async createTransformerYaml() {
-    await this.createComponentYaml('transformers');
+  async createContinuousModelYaml() {
+    await this.createComponentYaml('continuousModels');
   }
 
   async createReactionYaml() {

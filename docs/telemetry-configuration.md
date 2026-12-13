@@ -64,7 +64,7 @@ deferred query-observation blocker are recorded separately in the baseline.
 | Configuration | Behavior |
 |---|---|
 | Neither section | Existing logging, graph/log/SSE APIs and inspection behavior remain; no new exporters or listeners |
-| Root `metrics` only | Existing query-progress OTLP/HTTP JSON export remains unchanged |
+| Root `metrics` only | Existing continuous-model progress OTLP/HTTP JSON export remains unchanged |
 | `telemetry` only | Resolve the new policy below; check runtime readiness at startup |
 | Both root `metrics` and any `telemetry` section | Reject with migration guidance, including `{}`, Off, tracing-only and inspection-only telemetry |
 
@@ -75,7 +75,7 @@ or inspection because it has no destinations and metrics defaults to None.
 The legacy `metrics` contract remains HTTP/JSON with a full metrics URL,
 10,000 ms default interval (100..=3,600,000) and 5,000 ms default timeout
 (100..=30,000). `DrasiServer::with_metrics` and the
-`drasi.query.progress.sequence` gauge are unchanged.
+`drasi.continuous_model.progress.sequence` gauge are unchanged.
 
 | New setting | Default | Validation |
 |---|---|---|
@@ -200,15 +200,16 @@ than one query; there is only one depth series per queue.
 
 ### Same-provider progress migration
 
-New OTLP registers the existing `drasi.query.progress.sequence` observable gauge
+New OTLP registers the existing `drasi.continuous_model.progress.sequence` observable gauge
 once, under scope `drasi.progress`, on the same provider as Core metrics.
 Do not add legacy root `metrics` to get progress; the combination is rejected.
 Progress retains its existing labels, stages (`input.committed` versus
 `output.produced`), generation/operation/configuration-hash identity, signed-range
-protection and unsupported/unready-query omission. Input which changes no result
+protection and unsupported/unready continuous model omission. Input which changes no result
 can advance committed input without advancing produced output. A collector's old
-sample is not evidence that a stopped query was observed again. Prometheus has
-no progress callback. Exclude `drasi.query.progress.` to omit it from new OTLP.
+sample is not evidence that a stopped continuous model was observed again.
+Prometheus has no progress callback. Exclude `drasi.continuous_model.progress.`
+to omit it from new OTLP.
 
 Both OTLP scopes share an explicit resource: configured service name (default
 `drasi-server`), Server version, PID, and one runtime/process-start-unique
@@ -503,7 +504,7 @@ startup-only. For example:
 | `metrics.backend` | Effective `none`, `prometheus` or `otlp` (`none` under `off`) |
 | `metrics.processMetrics` | Effective setting; per-OS availability is documented above, not returned |
 | `metrics.path` | `"/api/v1/telemetry/metrics"` when the Prometheus backend is active, otherwise `null` |
-| `logs.pathTemplate`, `logs.streamPathTemplate` | Constant templates for the existing log routes; `{collection}` is `sources`, `queries` or `reactions` |
+| `logs.pathTemplate`, `logs.streamPathTemplate` | Constant templates for the existing log routes; `{collection}` is `sources`, `continuous-models`, `reactions`, `bootstrap-providers` or `services` |
 
 All fields are required; only `metrics.path` is nullable. Endpoint URLs, hosts,
 header names or values, credentials, raw YAML and environment values are never

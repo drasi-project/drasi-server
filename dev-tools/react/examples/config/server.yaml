@@ -25,7 +25,7 @@ instances:
             host: 127.0.0.1
             port: ${env:EXAMPLE_FEED_PORT}
             timeoutMs: 10000
-      transformers:
+      continuousModels:
         north-room:
           kind: drasi.query/indexed
           inputs: [probe-feed]

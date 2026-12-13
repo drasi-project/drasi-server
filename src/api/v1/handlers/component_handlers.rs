@@ -12,9 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The sources, queries and reactions of an instance: listing, status,
-//! lifecycle, removal, events and logs. Components are added
-//! and changed through the instance's definition.
+//! The lifecycle, events and logs of an instance's components, for every
+//! collection: sources, continuous models, reactions, bootstrap providers
+//! and services. Components are added and changed through the instance's
+//! definition (`entry_handlers`).
 
 use axum::{
     extract::{Extension, Path, Query},
@@ -23,7 +24,9 @@ use axum::{
         Json,
     },
 };
-use drasi_lib::{ComponentName, DrasiLib};
+use drasi_lib::definition::{ExportOptions, RoleSection};
+use drasi_lib::observability::ComponentLogKey;
+use drasi_lib::{ComponentEvent, ComponentId, ComponentName, ComponentSemanticKind, DrasiLib};
 use futures_util::{stream, Stream, StreamExt};
 use serde::Deserialize;
 use std::convert::Infallible;
@@ -53,22 +56,90 @@ fn apply_limit<T>(mut items: Vec<T>, limit: Option<usize>) -> Vec<T> {
     items
 }
 
-/// The role a component route addresses.
+/// The component collection a lifecycle or observability route addresses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Source,
-    Query,
+    /// Every continuous model, Continuous Queries included.
+    ContinuousModel,
     Reaction,
+    BootstrapProvider,
+    Service,
 }
 
 impl Role {
-    fn kind(self) -> &'static str {
+    fn noun(self) -> &'static str {
         match self {
             Self::Source => "source",
-            Self::Query => "query",
+            Self::ContinuousModel => "continuous model",
             Self::Reaction => "reaction",
+            Self::BootstrapProvider => "bootstrap provider",
+            Self::Service => "service",
         }
     }
+
+    /// The role string DrasiLib uses for the collection.
+    fn role(self) -> &'static str {
+        match self {
+            Self::Source => "source",
+            Self::ContinuousModel => "continuousModel",
+            Self::Reaction => "reaction",
+            Self::BootstrapProvider => "bootstrapProvider",
+            Self::Service => "service",
+        }
+    }
+
+    /// The kind of a component of a collection DrasiLib has no operations of
+    /// its own for (bootstrap providers and services).
+    fn defined_kind(self) -> Option<ComponentSemanticKind> {
+        match self {
+            Self::BootstrapProvider => Some(ComponentSemanticKind::BootstrapProvider),
+            Self::Service => Some(ComponentSemanticKind::Service),
+            Self::Source | Self::ContinuousModel | Self::Reaction => None,
+        }
+    }
+}
+
+/// A component of the instance's definition, found by its name or UUID.
+struct DefinedComponent {
+    id: ComponentId,
+    name: ComponentName,
+    kind: ComponentSemanticKind,
+}
+
+/// The bootstrap provider or service `value` (a name or a UUID) of the
+/// instance's definition. DrasiLib's graph inspection reports neither, so
+/// its identity is read from the definition with its IDs.
+async fn defined_component(
+    core: &DrasiLib,
+    role: Role,
+    kind: ComponentSemanticKind,
+    value: &str,
+) -> Result<DefinedComponent, ErrorResponse> {
+    let section = match role {
+        Role::BootstrapProvider => RoleSection::BootstrapProviders,
+        _ => RoleSection::Services,
+    };
+    let definition = core.export_definition(ExportOptions::exact()).await?;
+    definition
+        .section(section)
+        .iter()
+        .find(|(name, entry)| {
+            name.as_str() == value || entry.id.as_ref().is_some_and(|id| id.to_string() == value)
+        })
+        .and_then(|(name, entry)| {
+            Some(DefinedComponent {
+                id: entry.id.clone()?,
+                name: ComponentName::try_new(name.as_str()).ok()?,
+                kind,
+            })
+        })
+        .ok_or_else(|| {
+            ErrorResponse::new(
+                error_codes::COMPONENT_NOT_FOUND,
+                format!("{} '{value}' not found", role.noun()),
+            )
+        })
 }
 
 /// Resolves a path segment that names a component, or gives its UUID.
@@ -77,11 +148,19 @@ async fn resolve_name(
     role: Role,
     value: &str,
 ) -> Result<ComponentName, ErrorResponse> {
-    if let Ok(id) = drasi_lib::ComponentId::try_new(value) {
+    if let Some(kind) = role.defined_kind() {
+        return Ok(defined_component(core, role, kind, value).await?.name);
+    }
+    if let Ok(id) = ComponentId::try_new(value) {
         let by_id = match role {
             Role::Source => core.get_source_info_by_id(&id).await.ok().map(|i| i.name),
-            Role::Query => core.get_query_info_by_id(&id).await.ok().map(|i| i.name),
+            Role::ContinuousModel => core
+                .get_continuous_model_info_by_id(&id)
+                .await
+                .ok()
+                .map(|i| i.name),
             Role::Reaction => core.get_reaction_info_by_id(&id).await.ok().map(|i| i.name),
+            Role::BootstrapProvider | Role::Service => None,
         };
         if let Some(name) = by_id {
             return Ok(name);
@@ -90,14 +169,26 @@ async fn resolve_name(
     ComponentName::try_new(value).map_err(|error| {
         ErrorResponse::new(
             error_codes::INVALID_REQUEST,
-            format!("Invalid {} name", role.kind()),
+            format!("Invalid {} name", role.noun()),
         )
         .with_details(ErrorDetail {
-            component_type: Some(role.kind().to_string()),
+            component_type: Some(role.role().to_string()),
             component_id: Some(value.to_string()),
             technical_details: Some(error.to_string()),
         })
     })
+}
+
+/// DrasiLib starts and stops sources, continuous models and reactions; a
+/// bootstrap provider or a service has no lifecycle operation of its own.
+fn lifecycle_unsupported(role: Role, name: &ComponentName, operation: &str) -> ErrorResponse {
+    ErrorResponse::new(
+        error_codes::OPERATION_NOT_SUPPORTED,
+        format!(
+            "DrasiLib cannot {operation} {} '{name}' on its own; it runs while the instance runs",
+            role.noun()
+        ),
+    )
 }
 
 async fn start(
@@ -109,11 +200,14 @@ async fn start(
     let name = resolve_name(&core, role, &path.id).await?;
     match role {
         Role::Source => core.start_source_by_name(&name).await,
-        Role::Query => core.start_query_by_name(&name).await,
+        Role::ContinuousModel => core.start_continuous_model_by_name(&name).await,
         Role::Reaction => core.start_reaction_by_name(&name).await,
+        Role::BootstrapProvider | Role::Service => {
+            return Err(lifecycle_unsupported(role, &name, "start"))
+        }
     }?;
     Ok(Json(ApiResponse::success(StatusResponse {
-        message: format!("{} '{name}' started", role.kind()),
+        message: format!("{} '{name}' started", role.noun()),
     })))
 }
 
@@ -126,11 +220,14 @@ async fn stop(
     let name = resolve_name(&core, role, &path.id).await?;
     match role {
         Role::Source => core.stop_source_by_name(&name).await,
-        Role::Query => core.stop_query_by_name(&name).await,
+        Role::ContinuousModel => core.stop_continuous_model_by_name(&name).await,
         Role::Reaction => core.stop_reaction_by_name(&name).await,
+        Role::BootstrapProvider | Role::Service => {
+            return Err(lifecycle_unsupported(role, &name, "stop"))
+        }
     }?;
     Ok(Json(ApiResponse::success(StatusResponse {
-        message: format!("{} '{name}' stopped", role.kind()),
+        message: format!("{} '{name}' stopped", role.noun()),
     })))
 }
 
@@ -141,8 +238,7 @@ async fn events(
     role: Role,
 ) -> Result<Json<ApiResponse<Vec<ComponentEventDto>>>, ErrorResponse> {
     let core = get_instance_or_error(&registry, &path.instance_id).await?;
-    let name = resolve_name(&core, role, &path.id).await?;
-    let (history, _) = subscribe_events(&core, role, &name).await?;
+    let (history, _) = subscribe_events(&core, role, &path.id).await?;
     let data = apply_limit(
         history.into_iter().map(ComponentEventDto::from).collect(),
         query.limit,
@@ -150,10 +246,13 @@ async fn events(
     Ok(Json(ApiResponse::success(data)))
 }
 
-type EventSubscription = (
-    Vec<drasi_lib::ComponentEvent>,
-    broadcast::Receiver<drasi_lib::ComponentEvent>,
-);
+/// Retained events and the receiver of later ones; the receiver may also
+/// carry other components' events, which [`EventSubscription::of`] drops.
+struct EventSubscription {
+    history: Vec<ComponentEvent>,
+    receiver: broadcast::Receiver<ComponentEvent>,
+    of: Option<ComponentId>,
+}
 type LogSubscription = (
     Vec<drasi_lib::LogMessage>,
     broadcast::Receiver<drasi_lib::LogMessage>,
@@ -162,38 +261,75 @@ type LogSubscription = (
 async fn subscribe_events(
     core: &DrasiLib,
     role: Role,
-    name: &ComponentName,
-) -> drasi_lib::Result<EventSubscription> {
-    match role {
-        Role::Source => core.subscribe_source_events_by_name(name).await,
-        Role::Query => core.subscribe_query_events_by_name(name).await,
-        Role::Reaction => core.subscribe_reaction_events_by_name(name).await,
-    }
+    value: &str,
+) -> Result<(Vec<ComponentEvent>, EventSubscription), ErrorResponse> {
+    let subscription = if let Some(kind) = role.defined_kind() {
+        let component = defined_component(core, role, kind, value).await?;
+        let receiver = core.subscribe_all_component_events();
+        let history = core
+            .component_graph()
+            .get_events_by_id(&component.id)
+            .await?;
+        EventSubscription {
+            history,
+            receiver,
+            of: Some(component.id),
+        }
+    } else {
+        let name = resolve_name(core, role, value).await?;
+        let (history, receiver) = match role {
+            Role::Source => core.subscribe_source_events_by_name(&name).await,
+            Role::ContinuousModel => core.subscribe_continuous_model_events_by_name(&name).await,
+            Role::Reaction => core.subscribe_reaction_events_by_name(&name).await,
+            Role::BootstrapProvider | Role::Service => {
+                unreachable!("defined kinds are handled above")
+            }
+        }?;
+        EventSubscription {
+            history,
+            receiver,
+            of: None,
+        }
+    };
+    Ok((subscription.history.clone(), subscription))
 }
 
 async fn subscribe_logs(
     core: &DrasiLib,
     role: Role,
-    name: &ComponentName,
-) -> drasi_lib::Result<LogSubscription> {
-    match role {
-        Role::Source => core.subscribe_source_logs_by_name(name).await,
-        Role::Query => core.subscribe_query_logs_by_name(name).await,
-        Role::Reaction => core.subscribe_reaction_logs_by_name(name).await,
+    value: &str,
+) -> Result<LogSubscription, ErrorResponse> {
+    if let Some(kind) = role.defined_kind() {
+        let component = defined_component(core, role, kind, value).await?;
+        let key = ComponentLogKey::new(core.config().id.clone(), component.kind, component.id);
+        return Ok(core.log_registry().subscribe_by_key(&key).await);
     }
+    let name = resolve_name(core, role, value).await?;
+    Ok(match role {
+        Role::Source => core.subscribe_source_logs_by_name(&name).await,
+        Role::ContinuousModel => core.subscribe_continuous_model_logs_by_name(&name).await,
+        Role::Reaction => core.subscribe_reaction_logs_by_name(&name).await,
+        Role::BootstrapProvider | Role::Service => unreachable!("defined kinds are handled above"),
+    }?)
 }
 
-fn live<T: Clone + Send + 'static, D: serde::Serialize + From<T> + Send + 'static>(
+/// The history, then each later item `keep` accepts.
+fn live<T, D>(
     history: Vec<T>,
     receiver: broadcast::Receiver<T>,
-) -> impl Stream<Item = Result<Event, Infallible>> {
+    keep: impl Fn(&T) -> bool + Send + 'static,
+) -> impl Stream<Item = Result<Event, Infallible>>
+where
+    T: Clone + Send + 'static,
+    D: serde::Serialize + From<T> + Send + 'static,
+{
     let history = stream::iter(history.into_iter().map(D::from)).filter_map(sse_event_async);
-    let live = stream::unfold(receiver, |mut receiver| async move {
+    let live = stream::unfold((receiver, keep), |(mut receiver, keep)| async move {
         loop {
             match receiver.recv().await {
-                Ok(item) => return Some((D::from(item), receiver)),
+                Ok(item) if keep(&item) => return Some((D::from(item), (receiver, keep))),
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => return None,
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
             }
         }
     })
@@ -207,9 +343,13 @@ async fn stream_events(
     role: Role,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ErrorResponse> {
     let core = get_instance_or_error(&registry, &path.instance_id).await?;
-    let name = resolve_name(&core, role, &path.id).await?;
-    let (history, receiver) = subscribe_events(&core, role, &name).await?;
-    Ok(Sse::new(live::<_, ComponentEventDto>(history, receiver)))
+    let (_, subscription) = subscribe_events(&core, role, &path.id).await?;
+    let of = subscription.of;
+    Ok(Sse::new(live::<_, ComponentEventDto>(
+        subscription.history,
+        subscription.receiver,
+        move |event: &ComponentEvent| of.as_ref().is_none_or(|id| &event.component_id == id),
+    )))
 }
 
 async fn logs(
@@ -219,8 +359,7 @@ async fn logs(
     role: Role,
 ) -> Result<Json<ApiResponse<Vec<LogMessageDto>>>, ErrorResponse> {
     let core = get_instance_or_error(&registry, &path.instance_id).await?;
-    let name = resolve_name(&core, role, &path.id).await?;
-    let (history, _) = subscribe_logs(&core, role, &name).await?;
+    let (history, _) = subscribe_logs(&core, role, &path.id).await?;
     let data = apply_limit(
         history.into_iter().map(LogMessageDto::from).collect(),
         query.limit,
@@ -234,10 +373,9 @@ async fn stream_logs(
     role: Role,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ErrorResponse> {
     let core = get_instance_or_error(&registry, &path.instance_id).await?;
-    let name = resolve_name(&core, role, &path.id).await?;
-    let (history, receiver) = subscribe_logs(&core, role, &name).await?;
+    let (history, receiver) = subscribe_logs(&core, role, &path.id).await?;
     let cleanup = registry.cleanup_handle();
-    let stream = live::<_, LogMessageDto>(history, receiver).take_until(async move {
+    let stream = live::<_, LogMessageDto>(history, receiver, |_| true).take_until(async move {
         match cleanup {
             Some(cleanup) => cleanup.admission_closed().await,
             None => std::future::pending::<()>().await,
@@ -246,281 +384,196 @@ async fn stream_logs(
     Ok(Sse::new(stream))
 }
 
-/// Start a source
-#[utoipa::path(
-    post,
-    path = "/api/v1/instances/{instanceId}/sources/{id}/start",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Source name or UUID")),
-    responses((status = 200, description = "Started", body = ApiResponse)),
-    tag = "Sources"
-)]
-pub async fn start_source(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-) -> Result<Json<ApiResponse<StatusResponse>>, ErrorResponse> {
-    start(registry, path, Role::Source).await
+/// The start, stop, events and logs routes of one component collection.
+macro_rules! lifecycle_routes {
+    (
+        role = $role:expr,
+        tag = $tag:literal,
+        noun = $noun:literal,
+        base = $base:literal,
+        start = $start:ident,
+        stop = $stop:ident,
+        events = $events:ident,
+        stream_events = $stream_events:ident,
+        logs = $logs:ident,
+        stream_logs = $stream_logs:ident $(,)?
+    ) => {
+        #[doc = concat!("Start a ", $noun)]
+        #[utoipa::path(
+            post,
+            path = concat!($base, "/start"),
+            params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Name or UUID")),
+            responses(
+                (status = 200, description = "Started", body = ApiResponse),
+                (status = 404, description = "Not found", body = ErrorResponse),
+            ),
+            tag = $tag
+        )]
+        pub async fn $start(
+            Extension(registry): Extension<InstanceRegistry>,
+            Path(path): Path<ResourcePath>,
+        ) -> Result<Json<ApiResponse<StatusResponse>>, ErrorResponse> {
+            start(registry, path, $role).await
+        }
+
+        #[doc = concat!("Stop a ", $noun)]
+        #[utoipa::path(
+            post,
+            path = concat!($base, "/stop"),
+            params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Name or UUID")),
+            responses(
+                (status = 200, description = "Stopped", body = ApiResponse),
+                (status = 404, description = "Not found", body = ErrorResponse),
+            ),
+            tag = $tag
+        )]
+        pub async fn $stop(
+            Extension(registry): Extension<InstanceRegistry>,
+            Path(path): Path<ResourcePath>,
+        ) -> Result<Json<ApiResponse<StatusResponse>>, ErrorResponse> {
+            stop(registry, path, $role).await
+        }
+
+        #[doc = concat!("Get a ", $noun, "'s lifecycle events")]
+        #[utoipa::path(
+            get,
+            path = concat!($base, "/events"),
+            params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Name or UUID"), ObservabilityQuery),
+            responses(
+                (status = 200, description = "Events", body = ApiResponse),
+                (status = 404, description = "Not found", body = ErrorResponse),
+            ),
+            tag = $tag
+        )]
+        pub async fn $events(
+            Extension(registry): Extension<InstanceRegistry>,
+            Path(path): Path<ResourcePath>,
+            Query(query): Query<ObservabilityQuery>,
+        ) -> Result<Json<ApiResponse<Vec<ComponentEventDto>>>, ErrorResponse> {
+            events(registry, path, query, $role).await
+        }
+
+        #[doc = concat!("Stream a ", $noun, "'s lifecycle events (SSE)")]
+        #[utoipa::path(
+            get,
+            path = concat!($base, "/events/stream"),
+            params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Name or UUID")),
+            responses(
+                (status = 200, description = "Event stream"),
+                (status = 404, description = "Not found", body = ErrorResponse),
+            ),
+            tag = $tag
+        )]
+        pub async fn $stream_events(
+            Extension(registry): Extension<InstanceRegistry>,
+            Path(path): Path<ResourcePath>,
+        ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ErrorResponse> {
+            stream_events(registry, path, $role).await
+        }
+
+        #[doc = concat!("Get a ", $noun, "'s logs")]
+        #[utoipa::path(
+            get,
+            path = concat!($base, "/logs"),
+            params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Name or UUID"), ObservabilityQuery),
+            responses(
+                (status = 200, description = "Logs", body = ApiResponse),
+                (status = 404, description = "Not found", body = ErrorResponse),
+            ),
+            tag = $tag
+        )]
+        pub async fn $logs(
+            Extension(registry): Extension<InstanceRegistry>,
+            Path(path): Path<ResourcePath>,
+            Query(query): Query<ObservabilityQuery>,
+        ) -> Result<Json<ApiResponse<Vec<LogMessageDto>>>, ErrorResponse> {
+            logs(registry, path, query, $role).await
+        }
+
+        #[doc = concat!("Stream a ", $noun, "'s logs (SSE)")]
+        #[utoipa::path(
+            get,
+            path = concat!($base, "/logs/stream"),
+            params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Name or UUID")),
+            responses(
+                (status = 200, description = "Log stream"),
+                (status = 404, description = "Not found", body = ErrorResponse),
+            ),
+            tag = $tag
+        )]
+        pub async fn $stream_logs(
+            Extension(registry): Extension<InstanceRegistry>,
+            Path(path): Path<ResourcePath>,
+        ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ErrorResponse> {
+            stream_logs(registry, path, $role).await
+        }
+    };
 }
 
-/// Stop a source
-#[utoipa::path(
-    post,
-    path = "/api/v1/instances/{instanceId}/sources/{id}/stop",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Source name or UUID")),
-    responses((status = 200, description = "Stopped", body = ApiResponse)),
-    tag = "Sources"
-)]
-pub async fn stop_source(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-) -> Result<Json<ApiResponse<StatusResponse>>, ErrorResponse> {
-    stop(registry, path, Role::Source).await
-}
+lifecycle_routes!(
+    role = Role::Source,
+    tag = "Sources",
+    noun = "source",
+    base = "/api/v1/instances/{instanceId}/sources/{id}",
+    start = start_source,
+    stop = stop_source,
+    events = get_source_events,
+    stream_events = stream_source_events,
+    logs = get_source_logs,
+    stream_logs = stream_source_logs,
+);
 
-/// Get a source's lifecycle events
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/sources/{id}/events",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Source name or UUID"), ObservabilityQuery),
-    responses((status = 200, description = "Events", body = ApiResponse)),
-    tag = "Sources"
-)]
-pub async fn get_source_events(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-    Query(query): Query<ObservabilityQuery>,
-) -> Result<Json<ApiResponse<Vec<ComponentEventDto>>>, ErrorResponse> {
-    events(registry, path, query, Role::Source).await
-}
+lifecycle_routes!(
+    role = Role::ContinuousModel,
+    tag = "Continuous models",
+    noun = "continuous model",
+    base = "/api/v1/instances/{instanceId}/continuous-models/{id}",
+    start = start_continuous_model,
+    stop = stop_continuous_model,
+    events = get_continuous_model_events,
+    stream_events = stream_continuous_model_events,
+    logs = get_continuous_model_logs,
+    stream_logs = stream_continuous_model_logs,
+);
 
-/// Stream a source's lifecycle events (SSE)
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/sources/{id}/events/stream",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Source name or UUID")),
-    responses((status = 200, description = "Event stream")),
-    tag = "Sources"
-)]
-pub async fn stream_source_events(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ErrorResponse> {
-    stream_events(registry, path, Role::Source).await
-}
+lifecycle_routes!(
+    role = Role::Reaction,
+    tag = "Reactions",
+    noun = "reaction",
+    base = "/api/v1/instances/{instanceId}/reactions/{id}",
+    start = start_reaction,
+    stop = stop_reaction,
+    events = get_reaction_events,
+    stream_events = stream_reaction_events,
+    logs = get_reaction_logs,
+    stream_logs = stream_reaction_logs,
+);
 
-/// Get a source's logs
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/sources/{id}/logs",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Source name or UUID"), ObservabilityQuery),
-    responses((status = 200, description = "Logs", body = ApiResponse)),
-    tag = "Sources"
-)]
-pub async fn get_source_logs(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-    Query(query): Query<ObservabilityQuery>,
-) -> Result<Json<ApiResponse<Vec<LogMessageDto>>>, ErrorResponse> {
-    logs(registry, path, query, Role::Source).await
-}
+lifecycle_routes!(
+    role = Role::BootstrapProvider,
+    tag = "Bootstrap providers",
+    noun = "bootstrap provider",
+    base = "/api/v1/instances/{instanceId}/bootstrap-providers/{id}",
+    start = start_bootstrap_provider,
+    stop = stop_bootstrap_provider,
+    events = get_bootstrap_provider_events,
+    stream_events = stream_bootstrap_provider_events,
+    logs = get_bootstrap_provider_logs,
+    stream_logs = stream_bootstrap_provider_logs,
+);
 
-/// Stream a source's logs (SSE)
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/sources/{id}/logs/stream",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Source name or UUID")),
-    responses((status = 200, description = "Log stream")),
-    tag = "Sources"
-)]
-pub async fn stream_source_logs(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ErrorResponse> {
-    stream_logs(registry, path, Role::Source).await
-}
-
-/// Start a query
-#[utoipa::path(
-    post,
-    path = "/api/v1/instances/{instanceId}/queries/{id}/start",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Query name or UUID")),
-    responses((status = 200, description = "Started", body = ApiResponse)),
-    tag = "Queries"
-)]
-pub async fn start_query(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-) -> Result<Json<ApiResponse<StatusResponse>>, ErrorResponse> {
-    start(registry, path, Role::Query).await
-}
-
-/// Stop a query
-#[utoipa::path(
-    post,
-    path = "/api/v1/instances/{instanceId}/queries/{id}/stop",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Query name or UUID")),
-    responses((status = 200, description = "Stopped", body = ApiResponse)),
-    tag = "Queries"
-)]
-pub async fn stop_query(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-) -> Result<Json<ApiResponse<StatusResponse>>, ErrorResponse> {
-    stop(registry, path, Role::Query).await
-}
-
-/// Get a query's lifecycle events
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/queries/{id}/events",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Query name or UUID"), ObservabilityQuery),
-    responses((status = 200, description = "Events", body = ApiResponse)),
-    tag = "Queries"
-)]
-pub async fn get_query_events(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-    Query(query): Query<ObservabilityQuery>,
-) -> Result<Json<ApiResponse<Vec<ComponentEventDto>>>, ErrorResponse> {
-    events(registry, path, query, Role::Query).await
-}
-
-/// Stream a query's lifecycle events (SSE)
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/queries/{id}/events/stream",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Query name or UUID")),
-    responses((status = 200, description = "Event stream")),
-    tag = "Queries"
-)]
-pub async fn stream_query_events(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ErrorResponse> {
-    stream_events(registry, path, Role::Query).await
-}
-
-/// Get a query's logs
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/queries/{id}/logs",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Query name or UUID"), ObservabilityQuery),
-    responses((status = 200, description = "Logs", body = ApiResponse)),
-    tag = "Queries"
-)]
-pub async fn get_query_logs(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-    Query(query): Query<ObservabilityQuery>,
-) -> Result<Json<ApiResponse<Vec<LogMessageDto>>>, ErrorResponse> {
-    logs(registry, path, query, Role::Query).await
-}
-
-/// Stream a query's logs (SSE)
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/queries/{id}/logs/stream",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Query name or UUID")),
-    responses((status = 200, description = "Log stream")),
-    tag = "Queries"
-)]
-pub async fn stream_query_logs(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ErrorResponse> {
-    stream_logs(registry, path, Role::Query).await
-}
-
-/// Start a reaction
-#[utoipa::path(
-    post,
-    path = "/api/v1/instances/{instanceId}/reactions/{id}/start",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Reaction name or UUID")),
-    responses((status = 200, description = "Started", body = ApiResponse)),
-    tag = "Reactions"
-)]
-pub async fn start_reaction(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-) -> Result<Json<ApiResponse<StatusResponse>>, ErrorResponse> {
-    start(registry, path, Role::Reaction).await
-}
-
-/// Stop a reaction
-#[utoipa::path(
-    post,
-    path = "/api/v1/instances/{instanceId}/reactions/{id}/stop",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Reaction name or UUID")),
-    responses((status = 200, description = "Stopped", body = ApiResponse)),
-    tag = "Reactions"
-)]
-pub async fn stop_reaction(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-) -> Result<Json<ApiResponse<StatusResponse>>, ErrorResponse> {
-    stop(registry, path, Role::Reaction).await
-}
-
-/// Get a reaction's lifecycle events
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/reactions/{id}/events",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Reaction name or UUID"), ObservabilityQuery),
-    responses((status = 200, description = "Events", body = ApiResponse)),
-    tag = "Reactions"
-)]
-pub async fn get_reaction_events(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-    Query(query): Query<ObservabilityQuery>,
-) -> Result<Json<ApiResponse<Vec<ComponentEventDto>>>, ErrorResponse> {
-    events(registry, path, query, Role::Reaction).await
-}
-
-/// Stream a reaction's lifecycle events (SSE)
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/reactions/{id}/events/stream",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Reaction name or UUID")),
-    responses((status = 200, description = "Event stream")),
-    tag = "Reactions"
-)]
-pub async fn stream_reaction_events(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ErrorResponse> {
-    stream_events(registry, path, Role::Reaction).await
-}
-
-/// Get a reaction's logs
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/reactions/{id}/logs",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Reaction name or UUID"), ObservabilityQuery),
-    responses((status = 200, description = "Logs", body = ApiResponse)),
-    tag = "Reactions"
-)]
-pub async fn get_reaction_logs(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-    Query(query): Query<ObservabilityQuery>,
-) -> Result<Json<ApiResponse<Vec<LogMessageDto>>>, ErrorResponse> {
-    logs(registry, path, query, Role::Reaction).await
-}
-
-/// Stream a reaction's logs (SSE)
-#[utoipa::path(
-    get,
-    path = "/api/v1/instances/{instanceId}/reactions/{id}/logs/stream",
-    params(("instanceId" = String, Path, description = "DrasiLib instance ID"), ("id" = String, Path, description = "Reaction name or UUID")),
-    responses((status = 200, description = "Log stream")),
-    tag = "Reactions"
-)]
-pub async fn stream_reaction_logs(
-    Extension(registry): Extension<InstanceRegistry>,
-    Path(path): Path<ResourcePath>,
-) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ErrorResponse> {
-    stream_logs(registry, path, Role::Reaction).await
-}
+lifecycle_routes!(
+    role = Role::Service,
+    tag = "Services",
+    noun = "service",
+    base = "/api/v1/instances/{instanceId}/services/{id}",
+    start = start_service,
+    stop = stop_service,
+    events = get_service_events,
+    stream_events = stream_service_events,
+    logs = get_service_logs,
+    stream_logs = stream_service_logs,
+);
 
 /// Stream every component's lifecycle events (SSE)
 #[utoipa::path(
@@ -536,5 +589,9 @@ pub async fn stream_all_component_events(
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ErrorResponse> {
     let core = get_instance_or_error(&registry, &instance_id).await?;
     let receiver = core.subscribe_all_component_events();
-    Ok(Sse::new(live::<_, ComponentEventDto>(Vec::new(), receiver)))
+    Ok(Sse::new(live::<_, ComponentEventDto>(
+        Vec::new(),
+        receiver,
+        |_| true,
+    )))
 }

@@ -68,7 +68,7 @@ async function webServer(t, dist, options = {}) {
   return { ...web, close };
 }
 
-const queryPath = query => `/api/v1/instances/cold-chain/queries/${query}`;
+const queryPath = query => `/api/v1/instances/cold-chain/continuous-models/${query}`;
 const statusView = status => ({ success: true, data: { status } });
 const resultView = rows => rows.map((after, id) => ({ operation: 'ADD', identity: { namespace: 'q', id: String(id) }, after }));
 
@@ -218,7 +218,7 @@ test('asset handler rejects traversal, malformed paths and unknown assets withou
   const web = await webServer(t, dist);
   for (const path of [
     '/%2e%2e%2foutside.js', '/%2e%2e%5coutside.js', '/%00.js',
-    '/assets/missing.js', '/server.yaml', '/missing.html', '/api/v1/instances/another/queries/north-room',
+    '/assets/missing.js', '/server.yaml', '/missing.html', '/api/v1/instances/another/continuous-models/north-room',
   ]) {
     const response = await get(web.url + path);
     assert.equal(response.status, 404, path);
@@ -237,7 +237,7 @@ test('browser proxy refuses every write method before forwarding to its owned up
   });
   const web = await webServer(t, dist, { rest: upstream.url, events: upstream.url });
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']) {
-    for (const path of ['/', '/events', '/api/v1/instances/cold-chain/queries']) {
+    for (const path of ['/', '/events', '/api/v1/instances/cold-chain/continuous-models']) {
       const response = await get(web.url + path, { method });
       assert.equal(response.status, 405, `${method} ${path}`);
       assert.equal(response.headers.get('allow'), 'GET');
@@ -257,7 +257,7 @@ test('read proxy preserves actual upstream bytes, status, query strings and Acce
     response.writeHead(404, { 'Content-Type': 'application/json' }).end(body);
   });
   const web = await webServer(t, dist, { rest: upstream.url });
-  const path = '/api/v1/instances/cold-chain/queries/north-room?exact=true';
+  const path = '/api/v1/instances/cold-chain/continuous-models/north-room?exact=true';
   const response = await get(web.url + path, { headers: { Accept: 'application/json' } });
   assert.equal(response.status, 404);
   assert.equal(await response.text(), body);
@@ -265,7 +265,7 @@ test('read proxy preserves actual upstream bytes, status, query strings and Acce
   assert.equal(response.headers.get('content-type'), 'application/json');
   assert.deepEqual(forwarded, [{ method: 'GET', url: path, accept: 'application/json' }]);
   assert.deepEqual(web.requests, [{ method: 'GET', path }]);
-  assert.equal((await get(`${web.url}/api/v1/instances/other/queries/north-room`)).status, 404);
+  assert.equal((await get(`${web.url}/api/v1/instances/other/continuous-models/north-room`)).status, 404);
   assert.equal((await get(`${web.url}/api/v1/plugins`)).status, 404);
   assert.equal(forwarded.length, 1);
 });
@@ -273,7 +273,7 @@ test('read proxy preserves actual upstream bytes, status, query strings and Acce
 test('static-only mode fails visibly and proxy target validation rejects non-owned URL shapes', bounded, async t => {
   const { dist } = await assets(t);
   const web = await webServer(t, dist);
-  for (const path of ['/events', '/snapshot/north-room', '/api/v1/instances/cold-chain/queries/north-room/status']) {
+  for (const path of ['/events', '/snapshot/north-room', '/api/v1/instances/cold-chain/continuous-models/north-room/status']) {
     const response = await get(web.url + path);
     assert.equal(response.status, 503);
     assert.match(await response.text(), /Static showcase only/);
@@ -312,7 +312,7 @@ test('owned stream outage closes upstream, leaves REST alive, reopens cleanly an
   await ended;
   assert.equal(active.size, 0);
   assert.equal((await get(`${web.url}/events`)).status, 503);
-  const rest = await get(`${web.url}/api/v1/instances/cold-chain/queries/north-room/status`);
+  const rest = await get(`${web.url}/api/v1/instances/cold-chain/continuous-models/north-room/status`);
   assert.equal(rest.status, 200);
   assert.deepEqual(await rest.json(), { alive: true });
   web.setStreamsAvailable(true);

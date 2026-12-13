@@ -26,7 +26,7 @@ instances:
             host: 127.0.0.1
             port: ${env:DRASI_DEMO_SOURCE_PORT:-18090}
             timeoutMs: 10000
-      transformers:
+      continuousModels:
         observed-values:
           kind: drasi.query/indexed
           inputs: [observations]

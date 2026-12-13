@@ -59,7 +59,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand('drasi.yaml.createSource', () => yamlGenerator.createSourceYaml()),
-    vscode.commands.registerCommand('drasi.yaml.createTransformer', () => yamlGenerator.createTransformerYaml()),
+    vscode.commands.registerCommand('drasi.yaml.createContinuousModel', () => yamlGenerator.createContinuousModelYaml()),
     vscode.commands.registerCommand('drasi.yaml.createReaction', () => yamlGenerator.createReactionYaml())
   );
 

@@ -1,12 +1,12 @@
 {
  "provenance": {
-  "capturedAt": "2026-12-09T00:29:10.227153Z",
-  "serverRevision": "46a82c960fa1bcb0a77603f25c7252913574bf8b",
-  "coreRevision": "e0edf0978ddc2c7119064c737bc54cf9dd520038",
-  "note": "Responses of a local Server whose instance `demo` has a mock source `sensors`, the query `readings` and the SSE reaction `sse-stream` reading it, with plugins built from the same drasi-core revision. `snapshot` is the SSE reaction's `/snapshot/readings` response (the Server serves no query results)."
+  "capturedAt": "2026-12-13T09:12:35.196580Z",
+  "serverRevision": "a64c15643ef2ee3b75cca7c73955172adc599c15",
+  "coreRevision": "543dce7cd0509a5b1423e7c5f30eec3471acca4c",
+  "note": "Responses of a local Server whose instance `demo` has a mock source `sensors`, the query `readings` and the SSE reaction `sse-stream` reading it, with plugins built from the same drasi-core revision. `snapshot` is the SSE reaction's `/snapshot/readings` response (the Server serves no query results); the Server revision with its uncommitted continuous-model rename (stage R3)."
  },
  "query": {
-  "path": "/api/v1/instances/demo/queries/readings",
+  "path": "/api/v1/instances/demo/continuous-models/readings",
   "body": {
    "success": true,
    "data": {
@@ -24,13 +24,13 @@
   }
  },
  "queryStatus": {
-  "path": "/api/v1/instances/demo/queries/readings/status",
+  "path": "/api/v1/instances/demo/continuous-models/readings/status",
   "body": {
    "success": true,
    "data": {
     "name": "readings",
-    "id": "235d35cd-8c00-4da9-bff0-f6b3e182fa1f",
-    "role": "query",
+    "id": "9d604657-5c55-42f9-944a-8e4fe729739e",
+    "role": "continuousQuery",
     "status": "Running"
    },
    "error": null
@@ -63,7 +63,7 @@
    "success": true,
    "data": {
     "name": "sse-stream",
-    "id": "ad6884ea-36bb-4505-bf7b-24be9eed3695",
+    "id": "ec940da5-4fb2-4460-ad87-47fce0784d61",
     "role": "reaction",
     "status": "Running"
    },
@@ -75,28 +75,10 @@
   "body": [
    {
     "after": {
-     "id": "sensor_2",
-     "temperature": 24.821183497820893
-    },
-    "effectiveFrom": 1796776150209,
-    "element": {
-     "kind": "node",
-     "labels": [
-      "Result"
-     ]
-    },
-    "identity": {
-     "id": "108f778a339a22cf",
-     "namespace": "drasi.output/831c0a10e25129a83a0522624c7c10d21f39383ce88572f16342fd8e3174f48e"
-    },
-    "operation": "ADD"
-   },
-   {
-    "after": {
      "id": "sensor_0",
-     "temperature": 28.193811641876202
+     "temperature": 22.861919798080873
     },
-    "effectiveFrom": 1796776149693,
+    "effectiveFrom": 1797153152022,
     "element": {
      "kind": "node",
      "labels": [
@@ -104,17 +86,17 @@
      ]
     },
     "identity": {
-     "id": "7ed56f0c3374ea89",
-     "namespace": "drasi.output/831c0a10e25129a83a0522624c7c10d21f39383ce88572f16342fd8e3174f48e"
+     "id": "2cc3ae2fb36b0a62",
+     "namespace": "drasi.output/5980a1e01df4bb1a3cb2ba81102fb204380f5e1810c77df0ddf00861819608f8"
     },
     "operation": "ADD"
    },
    {
     "after": {
      "id": "sensor_1",
-     "temperature": 21.899039000248237
+     "temperature": 27.890415086102614
     },
-    "effectiveFrom": 1796776143177,
+    "effectiveFrom": 1797153154523,
     "element": {
      "kind": "node",
      "labels": [
@@ -122,8 +104,26 @@
      ]
     },
     "identity": {
-     "id": "a1b79e91664a43f4",
-     "namespace": "drasi.output/831c0a10e25129a83a0522624c7c10d21f39383ce88572f16342fd8e3174f48e"
+     "id": "96df6f37ff33494b",
+     "namespace": "drasi.output/5980a1e01df4bb1a3cb2ba81102fb204380f5e1810c77df0ddf00861819608f8"
+    },
+    "operation": "ADD"
+   },
+   {
+    "after": {
+     "id": "sensor_2",
+     "temperature": 25.067006624139932
+    },
+    "effectiveFrom": 1797153155021,
+    "element": {
+     "kind": "node",
+     "labels": [
+      "Result"
+     ]
+    },
+    "identity": {
+     "id": "e556954283d4e01b",
+     "namespace": "drasi.output/5980a1e01df4bb1a3cb2ba81102fb204380f5e1810c77df0ddf00861819608f8"
     },
     "operation": "ADD"
    }

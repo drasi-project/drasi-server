@@ -10,7 +10,7 @@ const definition = {
   bootstrapProviders: {
     seed: { kind: "drasi.standard/mock-bootstrap" },
   },
-  transformers: {
+  continuousModels: {
     late: { kind: "drasi.query/indexed", inputs: ["orders"], bootstrap: { provider: "seed" }, config: { query: "MATCH (o) RETURN o" } },
     merged: { kind: "drasi.lib/source-time-merge", inputs: ["late.out", { from: "orders", as: "raw" }] },
   },
@@ -23,16 +23,16 @@ const runtime = {
   instanceId: "shop", running: true, revision: 3, converged: true,
   components: [
     { name: "orders", id: "u1", role: "source", status: "Running" },
-    { name: "late", id: "u2", role: "query", status: "Error", errorMessage: "boom" },
+    { name: "late", id: "u2", role: "continuousQuery", status: "Error", errorMessage: "boom" },
     { name: "notify", id: "u3", role: "reaction", status: "Stopped" },
   ],
 };
 
 test("every component of every section is joined with its running state", () => {
-  const components = graphComponents(definition, runtime, new Set());
+  const components = graphComponents(definition, runtime);
   assert.deepEqual(components.map((c) => [c.section, c.name]), [
-    ["sources", "orders"], ["bootstrapProviders", "seed"], ["transformers", "late"],
-    ["transformers", "merged"], ["reactions", "notify"],
+    ["sources", "orders"], ["bootstrapProviders", "seed"], ["continuousModels", "late"],
+    ["continuousModels", "merged"], ["reactions", "notify"],
   ]);
   const late = components.find((c) => c.name === "late");
   assert.equal(late.query, true);
@@ -40,11 +40,12 @@ test("every component of every section is joined with its running state", () => 
   assert.equal(late.errorMessage, "boom");
   assert.equal(components.find((c) => c.name === "merged").query, false);
   assert.equal(components.find((c) => c.name === "seed").status, undefined);
-  assert.equal(graphComponents(definition, null, new Set(["merged"])).find((c) => c.name === "merged").query, true);
+  // The running graph says which continuous models are Continuous Queries.
+  assert.equal(graphComponents(definition, null).find((c) => c.name === "late").query, false);
 });
 
 test("the canvas has a node per component and an edge per input, bootstrap and control input", () => {
-  const components = graphComponents(definition, runtime, new Set());
+  const components = graphComponents(definition, runtime);
   const { nodes, edges } = buildFlowGraph({ components, instanceId: "shop" });
   assert.deepEqual(nodes.map((n) => [n.id, n.type]), [
     ["component-orders", "sourceNode"], ["component-seed", "componentNode"], ["component-late", "queryNode"],
@@ -66,13 +67,13 @@ test("the canvas has a node per component and an edge per input, bootstrap and c
 });
 
 test("an input of a component the definition does not declare has no edge", () => {
-  const components = graphComponents({ version: 1, reactions: { r: { kind: "k", inputs: ["missing"] } } }, null, new Set());
+  const components = graphComponents({ version: 1, reactions: { r: { kind: "k", inputs: ["missing"] } } }, null);
   assert.deepEqual(buildFlowGraph({ components }).edges, []);
 });
 
-test("only query transformers are query nodes", () => {
-  assert.equal(canvasComponentType({ section: "transformers", query: false }), "component");
-  assert.equal(canvasComponentType({ section: "transformers", query: true }), "query");
+test("only Continuous Queries are query nodes", () => {
+  assert.equal(canvasComponentType({ section: "continuousModels", query: false }), "component");
+  assert.equal(canvasComponentType({ section: "continuousModels", query: true }), "query");
   assert.equal(canvasComponentType({ section: "services", query: false }), "component");
 });
 

@@ -75,7 +75,7 @@ export default function InstanceSelector({
                     {inst.id}
                   </span>
                   <span className="text-[10px] text-drasi-text-secondary ml-2 flex-shrink-0">
-                    {inst.source_count}S {inst.query_count}Q{" "}
+                    {inst.source_count}S {inst.continuous_model_count}M{" "}
                     {inst.reaction_count}R
                   </span>
                 </button>

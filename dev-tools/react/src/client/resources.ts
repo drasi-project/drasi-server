@@ -108,7 +108,7 @@ export function readEntry(value: unknown, details: DrasiErrorDetails): Component
   return value as ComponentEntry;
 }
 
-/** A query's entry: a transformer whose `config.query` is its query text. */
+/** A Continuous Query's entry: a continuous model whose `config.query` is its query text. */
 export function readQueryEntry(value: unknown, details: DrasiErrorDetails): QueryEntry {
   const entry = readEntry(value, details);
   if (!isRecord(entry.config) || typeof entry.config.query !== 'string') {
@@ -181,8 +181,10 @@ export async function readResponse(response: Response, details: DrasiErrorDetail
           ...errorDetails, resourceKind: 'instance', resourceId: details.instanceId,
         });
       }
-      if ((code === 'QUERY_NOT_FOUND' && details.resourceKind === 'query') ||
-          (code === 'REACTION_NOT_FOUND' && details.resourceKind === 'reaction')) {
+      if ((code === 'CONTINUOUS_MODEL_NOT_FOUND' && details.resourceKind === 'query') ||
+          (code === 'REACTION_NOT_FOUND' && details.resourceKind === 'reaction') ||
+          (code === 'COMPONENT_NOT_FOUND' &&
+            (details.resourceKind === 'query' || details.resourceKind === 'reaction'))) {
         throw new DrasiError(code, errorDetails);
       }
       throw new DrasiError('INVALID_PAYLOAD', errorDetails);

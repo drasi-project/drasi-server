@@ -6,9 +6,9 @@ import { ArchitectureOverlay } from './Architecture';
 
 const inspectionStages: Record<QueryId,{label:string;description:string}> = {
   'scene-inputs': {label:'Source',description:'Current typed scene nodes before filtering, one row per entity.'},
-  'journey-footprints': {label:'Journey footprints',description:'Active journeys joined to their active cart: path, radius and clearance passed to the geometry transformer.'},
-  'obstacle-footprints': {label:'Obstacle footprints',description:'Active obstacle polygons passed to the geometry transformer.'},
-  obstructions: {label:'Geometry transformer',description:'Obstruction records emitted by drasi.standard/geometry.'},
+  'journey-footprints': {label:'Journey footprints',description:'Active journeys joined to their active cart: path, radius and clearance passed to the Continuous Geometry.'},
+  'obstacle-footprints': {label:'Obstacle footprints',description:'Active obstacle polygons passed to the Continuous Geometry.'},
+  obstructions: {label:'Continuous Geometry',description:'Obstruction records emitted by drasi.standard/geometry.'},
   'affected-journeys': {label:'Impact query',description:'Affected journeys enriched with cart, destination and obstacle names.'},
   'scene-status': {label:'SSE / UI',description:'The source revision and last command delivered to the UI. This is a query result, not an SSE event log.'},
 };

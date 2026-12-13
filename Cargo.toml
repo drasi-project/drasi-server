@@ -126,7 +126,7 @@ tokio = { version = "1.53.3", features = ["test-util"] }
 # Test-only: tests read query results through DrasiLib's test-support helpers.
 drasi-lib = { path = "../drasi-core/lib", features = ["otel-context", "test-support"] }
 # Test-only: plugins linked statically into test hosts.
-drasi-transformer-query = { path = "../drasi-core/components/transformers/query" }
+drasi-continuous-query = { path = "../drasi-core/components/continuous-models/query" }
 drasi-source-mock = { path = "../drasi-core/components/sources/mock" }
 drasi-source-http = { path = "../drasi-core/components/sources/http" }
 drasi-reaction-log = { path = "../drasi-core/components/reactions/log" }
@@ -155,12 +155,12 @@ drasi-source-mysql = { path = "../drasi-core/components/sources/mysql" }
 drasi-source-otel = { path = "../drasi-core/components/sources/otel" }
 drasi-source-postgres = { path = "../drasi-core/components/sources/postgres" }
 drasi-source-sqlite = { path = "../drasi-core/components/sources/sqlite" }
-drasi-transformer-arithmetic = { path = "../drasi-core/components/transformers/arithmetic" }
-drasi-transformer-geometry = { path = "../drasi-core/components/transformers/geometry" }
-drasi-transformer-middleware = { path = "../drasi-core/components/transformers/middleware" }
-drasi-transformer-optimization = { path = "../drasi-core/components/transformers/optimization" }
-drasi-transformer-policy = { path = "../drasi-core/components/transformers/policy" }
-drasi-transformer-view = { path = "../drasi-core/components/transformers/view" }
+drasi-continuous-arithmetic = { path = "../drasi-core/components/continuous-models/arithmetic" }
+drasi-continuous-geometry = { path = "../drasi-core/components/continuous-models/geometry" }
+drasi-continuous-middleware = { path = "../drasi-core/components/continuous-models/middleware" }
+drasi-continuous-optimizer = { path = "../drasi-core/components/continuous-models/optimizer" }
+drasi-continuous-policy = { path = "../drasi-core/components/continuous-models/policy" }
+drasi-continuous-view = { path = "../drasi-core/components/continuous-models/view" }
 libloading = "=0.8.9"
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "testing"] }
 # Testing utilities

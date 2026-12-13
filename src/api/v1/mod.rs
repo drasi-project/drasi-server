@@ -20,25 +20,17 @@
 //! ## Endpoint Structure
 //!
 //! - `GET /api/v1/instances` - List all DrasiLib instances
-//! - `GET /api/v1/instances/{instanceId}/sources` - List sources for an instance
-//! - `POST /api/v1/instances/{instanceId}/sources` - Create a source
-//! - `GET /api/v1/instances/{instanceId}/sources/{id}` - Get source status
-//! - `DELETE /api/v1/instances/{instanceId}/sources/{id}` - Delete a source
-//! - `POST /api/v1/instances/{instanceId}/sources/{id}/start` - Start a source
-//! - `POST /api/v1/instances/{instanceId}/sources/{id}/stop` - Stop a source
-//! - `GET /api/v1/instances/{instanceId}/queries` - List queries
-//! - `POST /api/v1/instances/{instanceId}/queries` - Create a query
-//! - `PUT /api/v1/instances/{instanceId}/queries/{id}` - Create or update a query
-//! - `GET /api/v1/instances/{instanceId}/queries/{id}` - Get query config
-//! - `DELETE /api/v1/instances/{instanceId}/queries/{id}` - Delete a query
-//! - `POST /api/v1/instances/{instanceId}/queries/{id}/start` - Start a query
-//! - `POST /api/v1/instances/{instanceId}/queries/{id}/stop` - Stop a query
-//! - `GET /api/v1/instances/{instanceId}/reactions` - List reactions
-//! - `POST /api/v1/instances/{instanceId}/reactions` - Create a reaction
-//! - `GET /api/v1/instances/{instanceId}/reactions/{id}` - Get reaction status
-//! - `DELETE /api/v1/instances/{instanceId}/reactions/{id}` - Delete a reaction
-//! - `POST /api/v1/instances/{instanceId}/reactions/{id}/start` - Start a reaction
-//! - `POST /api/v1/instances/{instanceId}/reactions/{id}/stop` - Stop a reaction
+//! - `GET /api/v1/instances/{instanceId}/{collection}` - List the components
+//!   of a collection: `sources`, `continuous-models`, `reactions`,
+//!   `bootstrap-providers` or `services`
+//! - `POST /api/v1/instances/{instanceId}/{collection}` - Create a component
+//! - `GET`, `PUT`, `PATCH`, `DELETE /api/v1/instances/{instanceId}/{collection}/{id}` -
+//!   Read, replace, update or remove a component
+//! - `GET /api/v1/instances/{instanceId}/{collection}/{id}/status` - Its running state
+//! - `POST /api/v1/instances/{instanceId}/{collection}/{id}/start` and `/stop` -
+//!   Start or stop it
+//! - `GET /api/v1/instances/{instanceId}/{collection}/{id}/events` and `/logs`
+//!   (each also as `/stream`) - Its lifecycle events and logs
 //!
 //! Instance IDs are required for component operations. An empty Server remains
 //! available through its health, instance-management, and plugin routes.

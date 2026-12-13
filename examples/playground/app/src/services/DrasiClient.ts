@@ -115,12 +115,12 @@ export class DrasiClient {
 
   // ========== Definition entries ==========
 
-  private async entries(collection: 'sources' | 'queries' | 'reactions'): Promise<Entry[]> {
+  private async entries(collection: 'sources' | 'continuous-models' | 'reactions'): Promise<Entry[]> {
     const response = await this.apiClient.get(`${this.instanceApi}/${collection}`);
     return response.data?.data ?? [];
   }
 
-  private async entry(collection: 'sources' | 'queries' | 'reactions', name: string): Promise<Entry> {
+  private async entry(collection: 'sources' | 'continuous-models' | 'reactions', name: string): Promise<Entry> {
     const response = await this.apiClient.get(`${this.instanceApi}/${collection}/${encodeURIComponent(name)}`);
     return response.data.data;
   }
@@ -132,16 +132,16 @@ export class DrasiClient {
     return new Map(components.map(component => [component.name, component]));
   }
 
-  private async status(collection: 'sources' | 'queries' | 'reactions', name: string): Promise<RuntimeStatus> {
+  private async status(collection: 'sources' | 'continuous-models' | 'reactions', name: string): Promise<RuntimeStatus> {
     const response = await this.apiClient.get(`${this.instanceApi}/${collection}/${encodeURIComponent(name)}/status`);
     return response.data.data;
   }
 
-  private async create(collection: 'sources' | 'queries' | 'reactions', entry: Entry): Promise<void> {
+  private async create(collection: 'sources' | 'continuous-models' | 'reactions', entry: Entry): Promise<void> {
     await this.apiClient.post(`${this.instanceApi}/${collection}`, entry);
   }
 
-  private async remove(collection: 'sources' | 'queries' | 'reactions', name: string): Promise<void> {
+  private async remove(collection: 'sources' | 'continuous-models' | 'reactions', name: string): Promise<void> {
     await this.apiClient.delete(`${this.instanceApi}/${collection}/${encodeURIComponent(name)}`);
   }
 
@@ -220,7 +220,7 @@ export class DrasiClient {
    * List all queries
    */
   async listQueries(): Promise<Query[]> {
-    const [entries, statuses] = await Promise.all([this.entries('queries'), this.statuses()]);
+    const [entries, statuses] = await Promise.all([this.entries('continuous-models'), this.statuses()]);
     return entries.map(entry => this.toQuery(entry, statuses.get(entry.name)));
   }
 
@@ -228,7 +228,7 @@ export class DrasiClient {
    * Get a specific query
    */
   async getQuery(id: string): Promise<Query> {
-    const [entry, status] = await Promise.all([this.entry('queries', id), this.status('queries', id)]);
+    const [entry, status] = await Promise.all([this.entry('continuous-models', id), this.status('continuous-models', id)]);
     return this.toQuery(entry, status);
   }
 
@@ -236,7 +236,7 @@ export class DrasiClient {
    * Add a query and the SSE reaction that streams it
    */
   async createQuery(query: Partial<Query>): Promise<Query> {
-    await this.create('queries', {
+    await this.create('continuous-models', {
       name: query.id!,
       kind: QUERY_KIND,
       inputs: query.inputs ?? [],
@@ -260,21 +260,21 @@ export class DrasiClient {
     } catch (error) {
       if (!(error instanceof DrasiRequestError && error.status === 404)) throw error;
     }
-    await this.remove('queries', id);
+    await this.remove('continuous-models', id);
   }
 
   /**
    * Start a query
    */
   async startQuery(id: string): Promise<void> {
-    await this.apiClient.post(`${this.instanceApi}/queries/${encodeURIComponent(id)}/start`);
+    await this.apiClient.post(`${this.instanceApi}/continuous-models/${encodeURIComponent(id)}/start`);
   }
 
   /**
    * Stop a query
    */
   async stopQuery(id: string): Promise<void> {
-    await this.apiClient.post(`${this.instanceApi}/queries/${encodeURIComponent(id)}/stop`);
+    await this.apiClient.post(`${this.instanceApi}/continuous-models/${encodeURIComponent(id)}/stop`);
   }
 
   /**

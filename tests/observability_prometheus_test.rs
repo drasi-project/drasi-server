@@ -30,7 +30,7 @@ sources:
     config:
       dataType: {type: counter}
       intervalMs: 20
-transformers:
+continuousModels:
   all-ticks:
     kind: drasi.query/indexed
     bootstrap: none
@@ -81,7 +81,7 @@ fn plugins() -> Result<PluginRegistry> {
     let mut plugins = PluginRegistry::new();
     register_core_plugins(&mut plugins)?;
     for definition in [
-        drasi_transformer_query::plugin(),
+        drasi_continuous_query::plugin(),
         drasi_source_mock::plugin(),
         drasi_reaction_log::plugin(),
     ] {

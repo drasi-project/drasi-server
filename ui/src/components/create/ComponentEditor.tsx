@@ -46,7 +46,7 @@ interface ComponentEditorProps {
 }
 
 /** The sections whose components read inputs. */
-const HAS_INPUTS = new Set<Section>(["transformers", "reactions"]);
+const HAS_INPUTS = new Set<Section>(["continuousModels", "reactions"]);
 
 /** The entry fields the form edits; every other field is kept as written. */
 const FORM_FIELDS = new Set(["kind", "description", "config", "inputs", "autoStart", "id", "version"]);
@@ -116,7 +116,7 @@ export default function ComponentEditor({ instanceId, target, components, schema
   }, [configSchema]);
   const located = useMemo(() => locateIssues(issues, section, name), [issues, section, name]);
   const producers = components.filter((component) =>
-    component.name !== name && (component.section === "sources" || component.section === "transformers"));
+    component.name !== name && (component.section === "sources" || component.section === "continuousModels"));
 
   const entry = (): ComponentEntry => {
     const value: ComponentEntry = { ...kept, kind };

@@ -42,7 +42,7 @@ it('exports provider-free presentation independently of the live table', () => {
 it('performs only required resource validation reads, never an eager inspector read', async () => {
   const { server } = await liveTable();
   const reads = server.fetch.mock.calls.filter(([input]) =>
-    new URL(String(input)).pathname.endsWith('/queries/stocks'),
+    new URL(String(input)).pathname.endsWith('/continuous-models/stocks'),
   );
   // StrictMode cancels one initialization read; the live initialization and
   // subscription each validate the resource. Neither is a tutorial request.

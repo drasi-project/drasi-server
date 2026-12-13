@@ -33,8 +33,8 @@ See the [embedded guide](embedded/README.md) for requirements, scenarios,
 configuration, diagnostics and shutdown commands.
 
 Click the **i** beside the **GPU Cluster Lab** title for a scenario
-overview of AI workload allocation, Drasi's sources/queries/transformers/reactions,
-and the role and implementation of the four key transformers, followed by a
+overview of AI workload allocation, Drasi's sources, Continuous Queries, other continuous models and
+reactions, and the role and implementation of the four key continuous models, followed by a
 high-level diagram of the current embedded implementation.
 Click a component or connection (or Tab, then Enter/Space) for its purpose,
 contracts, examples and limits. Escape dismisses the selected detail first,

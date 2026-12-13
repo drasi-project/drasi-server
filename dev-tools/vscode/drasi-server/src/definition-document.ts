@@ -9,7 +9,7 @@ export interface TextRange {
 
 /** One component of a graph definition in a YAML file. */
 export interface DefinitionEntry {
-  /** The definition section, for example `transformers`. */
+  /** The definition section, for example `continuousModels`. */
   section: string;
   /** The Server collection of that section, for example `bootstrap-providers`. */
   collection: string;
@@ -111,7 +111,7 @@ export function findDefinitions(text: string): DefinitionBlock[] {
 
 /**
  * The path of a location the Server reports in a definition, such as
- * `transformers.orders.inputs[0]`.
+ * `continuousModels.orders.inputs[0]`.
  */
 export function locationPath(location: string): (string | number)[] {
   const path: (string | number)[] = [];

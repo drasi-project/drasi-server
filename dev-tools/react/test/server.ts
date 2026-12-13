@@ -83,8 +83,8 @@ export class ReadServer {
     if (!url.pathname.startsWith(prefix)) throw new Error(`Unscoped request: ${url}`);
     if (this.missing === 'instance') return failure(404, 'INSTANCE_NOT_FOUND');
     const [collection, name, suffix] = url.pathname.slice(prefix.length).split('/').map(decodeURIComponent);
-    if (collection === 'queries') {
-      if (this.missing === 'query') return failure(404, 'QUERY_NOT_FOUND');
+    if (collection === 'continuous-models') {
+      if (this.missing === 'query') return failure(404, 'CONTINUOUS_MODEL_NOT_FOUND');
       return json(suffix === 'status' ? componentStatus(name, this.queryStatus) : queryEntry(name));
     }
     if (collection === 'reactions' && name === 'stream') {

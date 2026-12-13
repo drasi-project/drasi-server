@@ -73,7 +73,7 @@ class ObservabilityBundleTests(unittest.TestCase):
         self.assertTrue(any("drasi_source_postgres" in name for name in postgres))
         self.assertFalse(any("bootstrap" in name for name in postgres))
         for names in (http, postgres):
-            self.assertTrue(any("transformer_query" in name for name in names))
+            self.assertTrue(any("continuous_query" in name for name in names))
             self.assertTrue(any("reaction_log" in name for name in names))
         self.assertNotEqual(bundle.bundle_dir("http"), bundle.bundle_dir("postgres"))
         for scenario in ("http", "postgres"):

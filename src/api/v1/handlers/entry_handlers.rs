@@ -4,15 +4,14 @@
 //! The components of an instance's definition, one component type at a time.
 //!
 //! Each component type of a definition has a collection: `sources`,
-//! `transformers` (with `queries`, the query transformers, beside it),
-//! `reactions`, `bootstrap-providers` and `services`. A component's body is
+//! `continuous-models` (every continuous model, Continuous Queries
+//! included), `reactions`, `bootstrap-providers` and `services`. A component's body is
 //! its definition entry with its `name`: the same keys, in the same format,
 //! as under its section of a definition. Creating or replacing a component
 //! merges that one entry into the instance's definition, and removing one
 //! applies the definition without it, so every edit is a configuration
 //! change DrasiLib records in the instance's journal.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::{
@@ -25,7 +24,6 @@ use drasi_lib::definition::{
     ComponentEntry, DefinitionError, ExportOptions, GraphDefinition, GraphDefinitionExt,
     RoleSection,
 };
-use drasi_lib::graph::ComponentSemanticKind;
 use drasi_lib::management::{ApplyMode, ApplyOptions};
 use drasi_lib::{ComponentStatus, DrasiLib};
 use serde::{Deserialize, Serialize};
@@ -35,7 +33,6 @@ use super::{get_instance_or_error, require_writable, write_back, InstancePath, R
 use crate::api::shared::error::{error_codes, ErrorResponse};
 use crate::api::shared::extractor::ConfigBody;
 use crate::api::shared::ApiResponse;
-use crate::instance_host::InstanceHost;
 use crate::instance_registry::InstanceRegistry;
 use crate::persistence::ConfigPersistence;
 
@@ -43,9 +40,7 @@ use crate::persistence::ConfigPersistence;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Collection {
     Sources,
-    /// The transformers whose kind is a query.
-    Queries,
-    Transformers,
+    ContinuousModels,
     Reactions,
     BootstrapProviders,
     Services,
@@ -55,7 +50,7 @@ impl Collection {
     fn section(self) -> RoleSection {
         match self {
             Self::Sources => RoleSection::Sources,
-            Self::Queries | Self::Transformers => RoleSection::Transformers,
+            Self::ContinuousModels => RoleSection::ContinuousModels,
             Self::Reactions => RoleSection::Reactions,
             Self::BootstrapProviders => RoleSection::BootstrapProviders,
             Self::Services => RoleSection::Services,
@@ -65,8 +60,7 @@ impl Collection {
     fn segment(self) -> &'static str {
         match self {
             Self::Sources => "sources",
-            Self::Queries => "queries",
-            Self::Transformers => "transformers",
+            Self::ContinuousModels => "continuous-models",
             Self::Reactions => "reactions",
             Self::BootstrapProviders => "bootstrap-providers",
             Self::Services => "services",
@@ -76,8 +70,7 @@ impl Collection {
     fn noun(self) -> &'static str {
         match self {
             Self::Sources => "source",
-            Self::Queries => "query",
-            Self::Transformers => "transformer",
+            Self::ContinuousModels => "continuous model",
             Self::Reactions => "reaction",
             Self::BootstrapProviders => "bootstrap provider",
             Self::Services => "service",
@@ -87,7 +80,7 @@ impl Collection {
     fn not_found(self, key: &str) -> ErrorResponse {
         let code = match self {
             Self::Sources => error_codes::SOURCE_NOT_FOUND,
-            Self::Queries => error_codes::QUERY_NOT_FOUND,
+            Self::ContinuousModels => error_codes::CONTINUOUS_MODEL_NOT_FOUND,
             Self::Reactions => error_codes::REACTION_NOT_FOUND,
             _ => error_codes::COMPONENT_NOT_FOUND,
         };
@@ -99,7 +92,7 @@ fn section_noun(section: RoleSection) -> &'static str {
     match section {
         RoleSection::Sources => "source",
         RoleSection::BootstrapProviders => "bootstrap provider",
-        RoleSection::Transformers => "transformer",
+        RoleSection::ContinuousModels => "continuous model",
         RoleSection::Reactions => "reaction",
         RoleSection::Services => "service",
     }
@@ -187,8 +180,9 @@ pub struct ComponentRuntimeStatus {
     /// The component's UUID.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
-    /// What the component is: source, query, transformer, reaction, service
-    /// or bootstrapProvider.
+    /// What the component is, as the graph reports it: `source`,
+    /// `continuousQuery`, `continuousModel` (or the kind a continuous model
+    /// declares), `reaction`, `service` or `bootstrapProvider`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
     /// Its lifecycle status; absent while the graph has not built it yet.
@@ -227,72 +221,10 @@ async fn exported(core: &DrasiLib) -> Result<GraphDefinition, ErrorResponse> {
     Ok(core.export_definition(ExportOptions::exact()).await?)
 }
 
-/// The kinds the registered plugins declare as queries.
-async fn query_kinds(host: &InstanceHost) -> BTreeSet<String> {
-    let plugins = host.plugins().read().await;
-    plugins
-        .plugins()
-        .flat_map(|plugin| plugin.factories().iter())
-        .filter(|factory| {
-            factory.metadata().capabilities.semantic_kind == Some(ComponentSemanticKind::Query)
-        })
-        .map(|factory| factory.metadata().implementation.name.to_string())
-        .collect()
-}
-
-/// The kinds the registered plugins provide.
-async fn known_kinds(host: &InstanceHost) -> BTreeSet<String> {
-    let plugins = host.plugins().read().await;
-    plugins
-        .plugins()
-        .flat_map(|plugin| plugin.factories().iter())
-        .map(|factory| factory.metadata().implementation.name.to_string())
-        .collect()
-}
-
-/// Which transformers are queries: those of a query kind, and those the
-/// running graph reports as queries.
-struct Membership {
-    query_kinds: BTreeSet<String>,
-    running_queries: BTreeSet<String>,
-}
-
-impl Membership {
-    async fn of(collection: Collection, core: &DrasiLib, host: &InstanceHost) -> Self {
-        if collection != Collection::Queries {
-            return Self {
-                query_kinds: BTreeSet::new(),
-                running_queries: BTreeSet::new(),
-            };
-        }
-        let running_queries = core
-            .list_queries()
-            .await
-            .map(|queries| {
-                queries
-                    .into_iter()
-                    .map(|query| query.name.to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
-        Self {
-            query_kinds: query_kinds(host).await,
-            running_queries,
-        }
-    }
-
-    fn includes(&self, collection: Collection, name: &str, entry: &ComponentEntry) -> bool {
-        collection != Collection::Queries
-            || self.query_kinds.contains(&entry.kind)
-            || self.running_queries.contains(name)
-    }
-}
-
 /// The component `key` (a name or a UUID) of `collection`.
 fn find(
     definition: &GraphDefinition,
     collection: Collection,
-    membership: &Membership,
     key: &str,
 ) -> Option<(String, ComponentEntry)> {
     let entries = definition.section(collection.section());
@@ -305,7 +237,6 @@ fn find(
                 .find(|(_, entry)| entry.id.as_ref().is_some_and(|id| id.to_string() == key))
                 .map(|(name, entry)| (name.clone(), entry.clone()))
         })
-        .filter(|(name, entry)| membership.includes(collection, name, entry))
 }
 
 /// The section that has a component named `name`.
@@ -355,29 +286,6 @@ fn one_entry(
     GraphDefinition::from_yaml(&text).map_err(|error| {
         ErrorResponse::from_definition_error(crate::config::validation::describe(&error), &error)
     })
-}
-
-/// Refuses an entry under `queries` whose kind a plugin provides and does
-/// not declare as a query.
-async fn check_query_kind(
-    collection: Collection,
-    host: &InstanceHost,
-    name: &str,
-    fields: &Map<String, Value>,
-) -> Result<(), ErrorResponse> {
-    if collection != Collection::Queries {
-        return Ok(());
-    }
-    let Some(kind) = fields.get("kind").and_then(Value::as_str) else {
-        return Ok(());
-    };
-    if known_kinds(host).await.contains(kind) && !query_kinds(host).await.contains(kind) {
-        return Err(refused(
-            format!("transformers.{name}.kind"),
-            format!("`{kind}` is not a query kind; add this transformer under /transformers"),
-        ));
-    }
-    Ok(())
 }
 
 /// The change a request ID already made, for a replayed request.
@@ -444,7 +352,6 @@ async fn merge_entry(
 /// The services a handler uses.
 pub struct Context {
     registry: InstanceRegistry,
-    host: InstanceHost,
     read_only: bool,
     config_persistence: Option<Arc<ConfigPersistence>>,
 }
@@ -452,13 +359,11 @@ pub struct Context {
 impl Context {
     pub fn new(
         registry: InstanceRegistry,
-        host: InstanceHost,
         read_only: bool,
         config_persistence: Option<Arc<ConfigPersistence>>,
     ) -> Self {
         Self {
             registry,
-            host,
             read_only,
             config_persistence,
         }
@@ -467,19 +372,16 @@ impl Context {
 
 pub(crate) async fn list(
     registry: &InstanceRegistry,
-    host: &InstanceHost,
     instance_id: &str,
     collection: Collection,
     read: ComponentReadQuery,
 ) -> Result<Json<ApiResponse<Vec<Value>>>, ErrorResponse> {
     let core = get_instance_or_error(registry, instance_id).await?;
     let definition = exported(&core).await?;
-    let membership = Membership::of(collection, &core, host).await;
     let exact = read.exact.unwrap_or(false);
     let items = definition
         .section(collection.section())
         .iter()
-        .filter(|(name, entry)| membership.includes(collection, name, entry))
         .map(|(name, entry)| resource(name, entry, exact))
         .collect();
     Ok(Json(ApiResponse::success(items)))
@@ -487,16 +389,14 @@ pub(crate) async fn list(
 
 pub(crate) async fn get(
     registry: &InstanceRegistry,
-    host: &InstanceHost,
     path: ResourcePath,
     collection: Collection,
     read: ComponentReadQuery,
 ) -> Result<Json<ApiResponse<Value>>, ErrorResponse> {
     let core = get_instance_or_error(registry, &path.instance_id).await?;
     let definition = exported(&core).await?;
-    let membership = Membership::of(collection, &core, host).await;
-    let (name, entry) = find(&definition, collection, &membership, &path.id)
-        .ok_or_else(|| collection.not_found(&path.id))?;
+    let (name, entry) =
+        find(&definition, collection, &path.id).ok_or_else(|| collection.not_found(&path.id))?;
     Ok(Json(ApiResponse::success(resource(
         &name,
         &entry,
@@ -553,7 +453,6 @@ pub(crate) async fn create(
         }
         None => {}
     }
-    check_query_kind(collection, &context.host, &name, &fields).await?;
     let change = merge_entry(&core, collection, &name, fields, &query).await?;
     let outcome = outcome(
         &core,
@@ -584,8 +483,7 @@ pub(crate) async fn replace(
     let core = get_instance_or_error(&context.registry, &path.instance_id).await?;
     let (body_name, fields) = split_body(body)?;
     let current = exported(&core).await?;
-    let membership = Membership::of(collection, &core, &context.host).await;
-    let existing = find(&current, collection, &membership, &path.id);
+    let existing = find(&current, collection, &path.id);
     let name = existing
         .as_ref()
         .map(|(name, _)| name.clone())
@@ -610,15 +508,13 @@ pub(crate) async fn replace(
     }
     if existing.is_none() {
         if let Some(section) = owner(&current, &name) {
-            let message = if section == collection.section() {
-                format!("transformer '{name}' is not a query; change it under /transformers/{name}")
-            } else {
+            return Err(ErrorResponse::new(
+                error_codes::DUPLICATE_RESOURCE,
                 format!(
                     "the name '{name}' is used by {} '{name}'; component names are unique across all component types",
                     section_noun(section)
-                )
-            };
-            return Err(ErrorResponse::new(error_codes::DUPLICATE_RESOURCE, message));
+                ),
+            ));
         }
     }
     let fields = if patch {
@@ -637,7 +533,6 @@ pub(crate) async fn replace(
     } else {
         fields
     };
-    check_query_kind(collection, &context.host, &name, &fields).await?;
     let change = merge_entry(&core, collection, &name, fields, &query).await?;
     let status = if existing.is_some() {
         StatusCode::OK
@@ -696,9 +591,8 @@ pub(crate) async fn remove(
         None => core.management_status().await?.revision,
     };
     let current = exported(&core).await?;
-    let membership = Membership::of(collection, &core, &context.host).await;
-    let (name, _) = find(&current, collection, &membership, &path.id)
-        .ok_or_else(|| collection.not_found(&path.id))?;
+    let (name, _) =
+        find(&current, collection, &path.id).ok_or_else(|| collection.not_found(&path.id))?;
     // The applied definition writes only the IDs its author wrote; every
     // other component keeps its ID by its name. An exact one would make
     // every allocated ID an authored one.
@@ -745,15 +639,13 @@ pub(crate) async fn remove(
 
 pub(crate) async fn status(
     registry: &InstanceRegistry,
-    host: &InstanceHost,
     path: ResourcePath,
     collection: Collection,
 ) -> Result<Json<ApiResponse<ComponentRuntimeStatus>>, ErrorResponse> {
     let core = get_instance_or_error(registry, &path.instance_id).await?;
     let definition = exported(&core).await?;
-    let membership = Membership::of(collection, &core, host).await;
-    let (name, entry) = find(&definition, collection, &membership, &path.id)
-        .ok_or_else(|| collection.not_found(&path.id))?;
+    let (name, entry) =
+        find(&definition, collection, &path.id).ok_or_else(|| collection.not_found(&path.id))?;
     let mut status = runtime_status(&core)
         .await?
         .into_iter()
@@ -774,8 +666,8 @@ pub(crate) async fn status(
                     .await
                     .ok()
                     .and_then(|info| info.error_message),
-                Collection::Queries => core
-                    .get_query_info_by_name(&component)
+                Collection::ContinuousModels => core
+                    .get_continuous_model_info_by_name(&component)
                     .await
                     .ok()
                     .and_then(|info| info.error_message),
@@ -867,11 +759,10 @@ macro_rules! component_collection {
         )]
         pub async fn $list(
             Extension(registry): Extension<InstanceRegistry>,
-            Extension(host): Extension<InstanceHost>,
             Path(InstancePath { instance_id }): Path<InstancePath>,
             Query(read): Query<ComponentReadQuery>,
         ) -> Result<Json<ApiResponse<Vec<Value>>>, ErrorResponse> {
-            list(&registry, &host, &instance_id, $collection, read).await
+            list(&registry, &instance_id, $collection, read).await
         }
 
         #[doc = concat!("Create a ", $noun, "\n\nThe body (JSON or YAML) is the new ", $noun, ": its `name` and its definition entry. It is merged into the instance's definition, so the instance records it as a configuration change; the response carries the revision, the change and the ", $noun, " as stored.")]
@@ -891,12 +782,11 @@ macro_rules! component_collection {
             Extension(registry): Extension<InstanceRegistry>,
             Extension(read_only): Extension<Arc<bool>>,
             Extension(config_persistence): Extension<Option<Arc<ConfigPersistence>>>,
-            Extension(host): Extension<InstanceHost>,
             Path(InstancePath { instance_id }): Path<InstancePath>,
             Query(query): Query<ComponentWriteQuery>,
             ConfigBody(body): ConfigBody<Value>,
         ) -> Result<(StatusCode, Json<ApiResponse<ComponentChange>>), ErrorResponse> {
-            let context = Context::new(registry, host, *read_only, config_persistence);
+            let context = Context::new(registry, *read_only, config_persistence);
             create(context, &instance_id, $collection, query, body).await
         }
 
@@ -910,11 +800,10 @@ macro_rules! component_collection {
         )]
         pub async fn $get(
             Extension(registry): Extension<InstanceRegistry>,
-            Extension(host): Extension<InstanceHost>,
             Path(path): Path<ResourcePath>,
             Query(read): Query<ComponentReadQuery>,
         ) -> Result<Json<ApiResponse<Value>>, ErrorResponse> {
-            get(&registry, &host, path, $collection, read).await
+            get(&registry, path, $collection, read).await
         }
 
         #[doc = concat!("Replace a ", $noun, "\n\nThe body is the ", $noun, "'s whole definition entry (its `name` is optional and must match the path): a field it omits takes its default. A ", $noun, " that does not exist is created. Changing `kind` replaces the component, erasing everything the old one held.")]
@@ -935,12 +824,11 @@ macro_rules! component_collection {
             Extension(registry): Extension<InstanceRegistry>,
             Extension(read_only): Extension<Arc<bool>>,
             Extension(config_persistence): Extension<Option<Arc<ConfigPersistence>>>,
-            Extension(host): Extension<InstanceHost>,
             Path(path): Path<ResourcePath>,
             Query(query): Query<ComponentWriteQuery>,
             ConfigBody(body): ConfigBody<Value>,
         ) -> Result<(StatusCode, Json<ApiResponse<ComponentChange>>), ErrorResponse> {
-            let context = Context::new(registry, host, *read_only, config_persistence);
+            let context = Context::new(registry, *read_only, config_persistence);
             replace(context, path, $collection, query, body, false).await
         }
 
@@ -962,12 +850,11 @@ macro_rules! component_collection {
             Extension(registry): Extension<InstanceRegistry>,
             Extension(read_only): Extension<Arc<bool>>,
             Extension(config_persistence): Extension<Option<Arc<ConfigPersistence>>>,
-            Extension(host): Extension<InstanceHost>,
             Path(path): Path<ResourcePath>,
             Query(query): Query<ComponentWriteQuery>,
             ConfigBody(body): ConfigBody<Value>,
         ) -> Result<(StatusCode, Json<ApiResponse<ComponentChange>>), ErrorResponse> {
-            let context = Context::new(registry, host, *read_only, config_persistence);
+            let context = Context::new(registry, *read_only, config_persistence);
             replace(context, path, $collection, query, body, true).await
         }
 
@@ -988,11 +875,10 @@ macro_rules! component_collection {
             Extension(registry): Extension<InstanceRegistry>,
             Extension(read_only): Extension<Arc<bool>>,
             Extension(config_persistence): Extension<Option<Arc<ConfigPersistence>>>,
-            Extension(host): Extension<InstanceHost>,
             Path(path): Path<ResourcePath>,
             Query(query): Query<ComponentWriteQuery>,
         ) -> Result<Json<ApiResponse<ComponentChange>>, ErrorResponse> {
-            let context = Context::new(registry, host, *read_only, config_persistence);
+            let context = Context::new(registry, *read_only, config_persistence);
             remove(context, path, $collection, query).await
         }
 
@@ -1006,10 +892,9 @@ macro_rules! component_collection {
         )]
         pub async fn $status(
             Extension(registry): Extension<InstanceRegistry>,
-            Extension(host): Extension<InstanceHost>,
             Path(path): Path<ResourcePath>,
         ) -> Result<Json<ApiResponse<ComponentRuntimeStatus>>, ErrorResponse> {
-            status(&registry, &host, path, $collection).await
+            status(&registry, path, $collection).await
         }
     };
 }
@@ -1031,35 +916,19 @@ component_collection!(
 );
 
 component_collection!(
-    collection = Collection::Queries,
-    tag = "Queries",
-    noun = "query",
-    list_path = "/api/v1/instances/{instanceId}/queries",
-    item_path = "/api/v1/instances/{instanceId}/queries/{id}",
-    status_path = "/api/v1/instances/{instanceId}/queries/{id}/status",
-    list = list_queries,
-    create = create_query,
-    get = get_query,
-    replace = replace_query,
-    update = update_query,
-    delete = delete_query,
-    status = get_query_status,
-);
-
-component_collection!(
-    collection = Collection::Transformers,
-    tag = "Transformers",
-    noun = "transformer",
-    list_path = "/api/v1/instances/{instanceId}/transformers",
-    item_path = "/api/v1/instances/{instanceId}/transformers/{id}",
-    status_path = "/api/v1/instances/{instanceId}/transformers/{id}/status",
-    list = list_transformers,
-    create = create_transformer,
-    get = get_transformer,
-    replace = replace_transformer,
-    update = update_transformer,
-    delete = delete_transformer,
-    status = get_transformer_status,
+    collection = Collection::ContinuousModels,
+    tag = "Continuous models",
+    noun = "continuous model",
+    list_path = "/api/v1/instances/{instanceId}/continuous-models",
+    item_path = "/api/v1/instances/{instanceId}/continuous-models/{id}",
+    status_path = "/api/v1/instances/{instanceId}/continuous-models/{id}/status",
+    list = list_continuous_models,
+    create = create_continuous_model,
+    get = get_continuous_model,
+    replace = replace_continuous_model,
+    update = update_continuous_model,
+    delete = delete_continuous_model,
+    status = get_continuous_model_status,
 );
 
 component_collection!(
@@ -1121,8 +990,7 @@ mod tests {
         let document = serde_json::to_value(crate::api::ApiDocV1::openapi()).unwrap();
         for collection in [
             "sources",
-            "queries",
-            "transformers",
+            "continuous-models",
             "reactions",
             "bootstrap-providers",
             "services",
@@ -1138,6 +1006,25 @@ mod tests {
                 assert!(item[method].is_object(), "{method} {base}/{{id}}");
             }
             assert!(document["paths"][format!("{base}/{{id}}/status")]["get"].is_object());
+            for action in ["start", "stop"] {
+                assert!(
+                    document["paths"][format!("{base}/{{id}}/{action}")]["post"].is_object(),
+                    "{base}/{{id}}/{action}"
+                );
+            }
+            for read in ["events", "events/stream", "logs", "logs/stream"] {
+                assert!(
+                    document["paths"][format!("{base}/{{id}}/{read}")]["get"].is_object(),
+                    "{base}/{{id}}/{read}"
+                );
+            }
+        }
+        for removed in ["queries", "transformers"] {
+            assert!(document["paths"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .all(|path| !path.contains(&format!("/{removed}"))));
         }
         assert!(
             document["paths"]["/api/v1/instances/{instanceId}/sources/{id}/push"]["post"]

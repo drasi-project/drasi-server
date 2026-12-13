@@ -5,7 +5,10 @@ use drasi_plugin_sdk::types::models::{
 };
 use drasi_plugin_sdk::wire::Scope;
 use serde_json::Value;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, OnceLock},
+};
 
 /// One published node: its labels and complete plain properties.
 #[derive(Clone, Debug, PartialEq)]
@@ -56,28 +59,55 @@ pub fn diff(stream: &str, before: &Records, after: &Records, revision: u64) -> V
 
 pub struct Emitter {
     stream: StreamId,
-    identity: GraphProducerIdentity,
+    component: ComponentId,
+    scope: (String, String),
+    /// The incarnation the host's graph assigns the output at its first start.
+    incarnation: Arc<OnceLock<u64>>,
+    identity: Option<GraphProducerIdentity>,
     sequence: u64,
     records: Records,
 }
 impl Emitter {
-    pub fn new(stream: StreamId, component: ComponentId, scope: Option<&Scope>) -> Result<Self> {
-        let identity = GraphProducerIdentity::volatile(
-            scope
-                .map_or("volatile", |scope| scope.instance_id.as_str())
-                .into(),
-            scope
-                .map_or("volatile", |scope| scope.graph_id.as_str())
-                .into(),
-            component,
-            stream.clone(),
-        )?;
-        Ok(Self {
+    pub fn new(
+        stream: StreamId,
+        component: ComponentId,
+        scope: Option<&Scope>,
+        incarnation: Arc<OnceLock<u64>>,
+    ) -> Self {
+        Self {
             stream,
-            identity,
+            component,
+            scope: (
+                scope
+                    .map_or("volatile", |scope| scope.instance_id.as_str())
+                    .into(),
+                scope
+                    .map_or("volatile", |scope| scope.graph_id.as_str())
+                    .into(),
+            ),
+            incarnation,
+            identity: None,
             sequence: 0,
             records: Records::new(),
-        })
+        }
+    }
+
+    /// The output's identity, numbered from the incarnation of its first start.
+    fn identity(&mut self) -> Result<&GraphProducerIdentity> {
+        if self.identity.is_none() {
+            let incarnation = *self
+                .incarnation
+                .get()
+                .context("the scene source has not started: its output has no incarnation")?;
+            self.identity = Some(GraphProducerIdentity::volatile(
+                self.scope.0.clone(),
+                self.scope.1.clone(),
+                self.component.clone(),
+                self.stream.clone(),
+                incarnation,
+            )?);
+        }
+        self.identity.as_ref().context("output identity")
     }
     pub fn replace(&mut self, records: Records) -> Result<Vec<OutputEnvelope>> {
         let next = self
@@ -97,7 +127,7 @@ impl Emitter {
         }
         let mut envelope =
             GraphChangeCodec::encode_changes(&changes, self.stream.clone(), next, Some(now))?;
-        GraphProducerProgress::annotate(&mut envelope, &self.identity, next)?;
+        GraphProducerProgress::annotate(&mut envelope, self.identity()?, next)?;
         self.records = records;
         self.sequence = next;
         Ok(vec![OutputEnvelope {

@@ -63,7 +63,7 @@ instances:
             dataType:
               type: generic
             intervalMs: 3000
-      transformers:
+      continuousModels:
         new-orders:
           kind: drasi.query/indexed
           inputs: [orders]

@@ -64,18 +64,18 @@ export function ArchitectureOverlay({ onClose, returnFocus }: { onClose: () => v
         <p>GPU Cluster Lab demonstrates managing the allocation of AI workloads across a simulated cluster of GPUs.
           Assistant, chat, embedding and reranking services share GPU memory and compute capacity.
           Change workloads, background load, machine availability or shared data-policy rules to see how allocations adapt.</p>
-        <p>Built with Drasi, the demo integrates multiple sources, continuous queries, transformers and reactions
+        <p>Built with Drasi, the demo integrates multiple sources, Continuous Queries, other continuous models and reactions
           in a custom embedded host. Database and runtime-status sources supply changes, queries assemble context
           and dashboard views, and reactions save placement plans and stream results to the UI.
-          Four native Rust transformers provide the policy, optimization and simulation logic:</p>
-        <div className="gpu-transformer-cards">
+          Four native Rust continuous models provide the policy, optimization and simulation logic:</p>
+        <div className="gpu-continuous-model-cards">
           <div><h2>Policy evaluator</h2><p>The drasi-core policy plugin uses Regorus to evaluate Rego policies in Rust.
             It determines which regional clusters may host each workload based on customer, data and processing-purpose rules.</p></div>
           <div><h2>Placement solver</h2><p>The drasi-core optimization plugin uses good_lp with the microlp mixed-integer solver to assign workload replicas to GPUs.
             Its configured model respects memory, compute, policy and VM-spread constraints, minimizing moves and balancing demand when replanning.</p></div>
           <div><h2>Resilience assessor</h2><p>Scenarios of the same optimization model re-solve after the loss of each VM or region.
             They show whether the remaining GPUs could accommodate the workloads under the same capacity and policy constraints.</p></div>
-          <div><h2>Telemetry simulator</h2><p>A timer-driven Rust transformer models GPU execution and generates telemetry.
+          <div><h2>Telemetry simulator</h2><p>A timer-driven Rust continuous model simulates GPU execution and generates telemetry.
             It applies saved allocations and models background load, power state and reporting interruptions, feeding new measurements back into Drasi.</p></div>
         </div>
       </section>
@@ -85,7 +85,7 @@ export function ArchitectureOverlay({ onClose, returnFocus }: { onClose: () => v
             <p id="gpu-architecture-hint">Click a component or arrow for details. Tab then Enter/Space also selects.
               Escape closes details first, then this overview.</p></div>
           <div className="gpu-architecture-legend" aria-label="Connection types">
-            <span className="graph">Source / transformer output</span><span className="rows">Query output</span>
+            <span className="graph">Source / continuous model output</span><span className="rows">Query output</span>
             <span className="transport">HTTP / SQL / CDC</span><span className="lifecycle">Host / hub reporting</span>
           </div>
         </div>

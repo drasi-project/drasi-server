@@ -153,7 +153,7 @@ export interface ComponentEntry {
   readonly [field: string]: unknown;
 }
 
-/** The definition entry of a query: a transformer whose `config.query` is its query text. */
+/** The definition entry of a Continuous Query: a continuous model whose `config.query` is its query text. */
 export interface QueryEntry extends ComponentEntry {
   readonly config: { readonly query: string; readonly [setting: string]: JsonValue };
 }

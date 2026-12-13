@@ -69,7 +69,7 @@
         "title": "Apply"
       },
       {
-        "command": "drasi.query.watch",
+        "command": "drasi.continuousModel.watch",
         "title": "Watch (through an SSE reaction)",
         "icon": "$(debug-start)"
       },
@@ -86,12 +86,12 @@
         "title": "Stop Source"
       },
       {
-        "command": "drasi.query.start",
-        "title": "Start Query"
+        "command": "drasi.continuousModel.start",
+        "title": "Start Continuous Model"
       },
       {
-        "command": "drasi.query.stop",
-        "title": "Stop Query"
+        "command": "drasi.continuousModel.stop",
+        "title": "Stop Continuous Model"
       },
       {
         "command": "drasi.reaction.start",
@@ -179,9 +179,9 @@
           "title": "Create Source YAML"
         },
         {
-          "command": "drasi.yaml.createTransformer",
+          "command": "drasi.yaml.createContinuousModel",
           "category": "Drasi Server",
-          "title": "Create Transformer YAML"
+          "title": "Create Continuous Model YAML"
         },
         {
           "command": "drasi.yaml.createReaction",
@@ -230,18 +230,18 @@
           "group": "inline"
         },
         {
-          "command": "drasi.query.watch",
-          "when": "view == drasi && viewItem == drasi.queryNode",
+          "command": "drasi.continuousModel.watch",
+          "when": "view == drasi && viewItem == drasi.continuousModelNode",
           "group": "inline"
         },
         {
           "command": "drasi.events.stream",
-          "when": "view == drasi && (viewItem == drasi.queryNode || viewItem == drasi.sourceNode || viewItem == drasi.reactionNode)",
+          "when": "view == drasi && (viewItem == drasi.continuousModelNode || viewItem == drasi.sourceNode || viewItem == drasi.reactionNode)",
           "group": "inline"
         },
         {
           "command": "drasi.logs.stream",
-          "when": "view == drasi && (viewItem == drasi.queryNode || viewItem == drasi.sourceNode || viewItem == drasi.reactionNode)",
+          "when": "view == drasi && (viewItem == drasi.continuousModelNode || viewItem == drasi.sourceNode || viewItem == drasi.reactionNode)",
           "group": "inline"
         },
         {
@@ -255,13 +255,13 @@
           "group": "1_lifecycle"
         },
         {
-          "command": "drasi.query.start",
-          "when": "view == drasi && viewItem == drasi.queryNode",
+          "command": "drasi.continuousModel.start",
+          "when": "view == drasi && viewItem == drasi.continuousModelNode",
           "group": "1_lifecycle"
         },
         {
-          "command": "drasi.query.stop",
-          "when": "view == drasi && viewItem == drasi.queryNode",
+          "command": "drasi.continuousModel.stop",
+          "when": "view == drasi && viewItem == drasi.continuousModelNode",
           "group": "1_lifecycle"
         },
         {
@@ -276,22 +276,22 @@
         },
         {
           "command": "drasi.events.view",
-          "when": "view == drasi && (viewItem == drasi.queryNode || viewItem == drasi.sourceNode || viewItem == drasi.reactionNode)",
+          "when": "view == drasi && (viewItem == drasi.continuousModelNode || viewItem == drasi.sourceNode || viewItem == drasi.reactionNode)",
           "group": "2_observability"
         },
         {
           "command": "drasi.logs.view",
-          "when": "view == drasi && (viewItem == drasi.queryNode || viewItem == drasi.sourceNode || viewItem == drasi.reactionNode)",
+          "when": "view == drasi && (viewItem == drasi.continuousModelNode || viewItem == drasi.sourceNode || viewItem == drasi.reactionNode)",
           "group": "2_observability"
         },
         {
           "command": "drasi.resource.viewConfig",
-          "when": "view == drasi && (viewItem == drasi.queryNode || viewItem == drasi.sourceNode || viewItem == drasi.reactionNode)",
+          "when": "view == drasi && (viewItem == drasi.continuousModelNode || viewItem == drasi.sourceNode || viewItem == drasi.reactionNode)",
           "group": "2_observability"
         },
         {
           "command": "drasi.resource.delete",
-          "when": "view == drasi && (viewItem == drasi.queryNode || viewItem == drasi.sourceNode || viewItem == drasi.reactionNode)",
+          "when": "view == drasi && (viewItem == drasi.continuousModelNode || viewItem == drasi.sourceNode || viewItem == drasi.reactionNode)",
           "group": "3_danger"
         },
         {
@@ -337,7 +337,7 @@
           "group": "navigation@2"
         },
         {
-          "command": "drasi.yaml.createTransformer",
+          "command": "drasi.yaml.createContinuousModel",
           "when": "resourceLangId == yaml",
           "group": "navigation@2"
         },
@@ -354,7 +354,7 @@
           "group": "navigation"
         },
         {
-          "command": "drasi.yaml.createTransformer",
+          "command": "drasi.yaml.createContinuousModel",
           "when": "resourceLangId == yaml",
           "group": "navigation"
         },
@@ -382,7 +382,7 @@
           "when": "resourceLangId == yaml"
         },
         {
-          "command": "drasi.yaml.createTransformer",
+          "command": "drasi.yaml.createContinuousModel",
           "when": "resourceLangId == yaml"
         },
         {

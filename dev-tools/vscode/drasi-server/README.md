@@ -5,15 +5,15 @@ The **Drasi Server** extension provides tools for managing and debugging Drasi S
 ## Features
 
 - **Workspace Explorer**: Browse the components declared in the graph definitions of your YAML files
-- **Drasi Explorer**: View and interact with the sources, queries and reactions running in drasi-server
+- **Drasi Explorer**: View and interact with the sources, continuous models (Continuous Queries included) and reactions running in drasi-server
 - **Saved Servers**: Maintain a list of Drasi Server connections and switch between them
 - **CodeLens Support**: Preview and apply a whole graph definition, apply one component, or launch the server, from inline actions
 - **Launch Server**: Start a drasi-server instance from a config file with a single click
-- **Query Watch**: A query's live rows in a webview, read through the Server's live view (`/api/v1/instances/{id}/live/{query}/events` and `/snapshot`): the Server's own SSE reaction reads the query while the view is open and the Server relays it. Nothing is added to the instance's definition.
-- **Event & Log Streaming**: Stream events and logs from sources, queries, and reactions in real time
+- **Watch**: A continuous model's live rows (a Continuous Query's results) in a webview, read through the Server's live view (`/api/v1/instances/{id}/live/{query}/events` and `/snapshot`): the Server's own SSE reaction reads the query while the view is open and the Server relays it. Nothing is added to the instance's definition.
+- **Event & Log Streaming**: Stream events and logs from sources, continuous models and reactions in real time
 - **Definitions and changes**: Export an instance's definition as YAML and read its journal of configuration changes
 - **YAML Intellisense**: The schema of Server configuration files and graph definitions, with the `config` schema of every kind the connected Server registered, for autocompletion and validation
-- **YAML Generators**: Scaffold a source, transformer (a query is a transformer) or reaction entry from its kind's schema via guided prompts
+- **YAML Generators**: Scaffold a source, continuous model (a Continuous Query is one) or reaction entry from its kind's schema via guided prompts
 - **Auto-Detection**: Server configuration files (`apiVersion: drasi.io/v1`) and graph definition files (`version: 1` with definition sections) are recognized automatically
 
 ## Requirements
@@ -81,8 +81,8 @@ Right-click an instance in the Drasi view (or use the command palette) to
 ### Create Components
 
 Right-click in a YAML editor and choose **Create Source YAML**, **Create
-Transformer YAML**, or **Create Reaction YAML**. Pick a kind the connected
-Server registered, give the component a name (and, for a transformer or
+Continuous Model YAML**, or **Create Reaction YAML**. Pick a kind the connected
+Server registered, give the component a name (and, for a continuous model or
 reaction, its inputs), and answer the prompts for its `config`. The entry is
 written into the active definition (or an instance's inline definition) under
 the right section.

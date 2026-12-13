@@ -12,7 +12,7 @@ Validation checks lifecycle status, the SSE reaction's kind and that it reads
 each query. It does not compare desired query text or overwrite deployment
 settings.
 
-A component is read with two requests: `GET .../queries/{name}` (or
+A component is read with two requests: `GET .../continuous-models/{name}` (or
 `.../reactions/{name}`) returns `{ success: true, data: entry, error: null }`,
 the component's `name` and its graph-definition entry, and
 `GET .../{name}/status` returns its running state. The exported read types are:

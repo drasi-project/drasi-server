@@ -17,7 +17,7 @@ function instance() {
         instanceId: 'move-a-wall', running: true,
         components: [
           { name: 'wall-ui', role: 'reaction', status: 'Running' },
-          ...queryIds.map(id => ({ name: id, role: 'query', status: 'Running' })),
+          ...queryIds.map(id => ({ name: id, role: 'continuousQuery', status: 'Running' })),
         ] as Array<{ name: string; role: string; status?: string }>,
       },
     },
@@ -63,11 +63,11 @@ describe('native SSE graph validation', () => {
       expect(() => validateNativeSseGraph(value)).toThrow();
     }
   });
-  it('accepts a source or transformer output and rejects a producer that is not an output role', () => {
+  it('accepts a source or continuous model output and rejects a producer that is not an output role', () => {
     const value = instance();
     value.runtime.data.components[1].role = 'source';
     expect(() => validateNativeSseGraph(value)).not.toThrow();
-    value.runtime.data.components[1].role = 'transformer';
+    value.runtime.data.components[1].role = 'continuousModel';
     expect(() => validateNativeSseGraph(value)).not.toThrow();
     value.runtime.data.components[1].role = 'reaction';
     expect(() => validateNativeSseGraph(value)).toThrow();

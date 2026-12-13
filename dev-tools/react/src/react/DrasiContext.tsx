@@ -197,8 +197,8 @@ export function useDrasiClient(): DrasiContextValue {
 }
 
 /**
- * Accumulate the raw rows of one graph output (a source, transformer or query
- * output) by required identity, then derive a typed view.
+ * Accumulate the raw rows of one graph output (a source or continuous model
+ * output, a Continuous Query among them) by required identity, then derive a typed view.
  * Projection/key changes recompute retained rows without another socket or
  * subscription. Live batches use only the latest committed key callback;
  * suspended/abandoned renders cannot publish it. Sparse deletes never transform.

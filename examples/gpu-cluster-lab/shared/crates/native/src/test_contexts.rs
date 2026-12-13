@@ -17,7 +17,13 @@ pub mod sdk {
         InitializeContext::new(super::scope())
     }
     pub fn start() -> StartContext {
-        StartContext::new(super::scope(), None)
+        StartContext::new(super::scope(), None).with_output_incarnations(
+            [(
+                drasi_plugin_sdk::contracts::PortId::output(),
+                super::incarnation(),
+            )]
+            .into(),
+        )
     }
     pub fn stop() -> StopContext {
         StopContext::new(super::scope(), super::StopMode::Drain)
@@ -31,6 +37,25 @@ pub mod sdk {
         )
         .expect("shutdown preserves state")
     }
+}
+
+/// An output incarnation as a graph assigns one, for components driven
+/// outside a graph.
+pub fn incarnation() -> u64 {
+    use drasi_plugin_sdk::contracts::{incarnation_clock, next_incarnation};
+    next_incarnation(incarnation_clock(), 0)
+}
+
+/// An emitter numbering its output as a started component's, for tests and
+/// tools that drive one outside a graph.
+pub fn emitter(
+    stream: drasi_plugin_sdk::contracts::StreamId,
+    component: drasi_plugin_sdk::contracts::ComponentId,
+    scope: Option<&drasi_plugin_sdk::wire::Scope>,
+) -> anyhow::Result<crate::wire::Emitter> {
+    let mut emitter = crate::wire::Emitter::new(stream, component, scope)?;
+    emitter.assign_incarnation(incarnation())?;
+    Ok(emitter)
 }
 
 /// The deterministic component ID the lab assigns to a readable name.

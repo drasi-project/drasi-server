@@ -87,7 +87,7 @@ fn points(body: &Value) -> Vec<&Value> {
         .flatten()
         .flat_map(|resource| resource["scopeMetrics"].as_array().into_iter().flatten())
         .flat_map(|scope| scope["metrics"].as_array().into_iter().flatten())
-        .filter(|metric| metric["name"] == "drasi.query.progress.sequence")
+        .filter(|metric| metric["name"] == "drasi.continuous_model.progress.sequence")
         .flat_map(|metric| {
             metric["gauge"]["dataPoints"]
                 .as_array()
@@ -207,8 +207,8 @@ async fn exported_progress_and_owned_shutdown() -> Result<()> {
         for key in [
             "drasi.component.generation",
             "drasi.component.operation",
-            "drasi.query.output.generation",
-            "drasi.query.config_hash",
+            "drasi.output.generation",
+            "drasi.component.config_hash",
         ] {
             assert!(attribute(attributes, key).unwrap()["stringValue"]
                 .as_str()
@@ -274,7 +274,7 @@ async fn exported_progress_and_owned_shutdown() -> Result<()> {
         .expect_err("stalled actual export must retain its join");
     assert!(expired.downcast_ref::<MetricsCleanupError>().is_some());
     assert!(metrics.worker.read().await.is_some());
-    assert_eq!(second.query_progress_metrics()?.len(), 1);
+    assert_eq!(second.continuous_model_progress_metrics()?.len(), 1);
     collector.stalled.store(false, Ordering::Release);
     collector.release.notify_waiters();
     tokio::time::timeout(Duration::from_secs(5), metrics.shutdown()).await??;

@@ -25,7 +25,7 @@ impact on Server deployments.
 Each hosted instance is one graph definition (specification 9.2 item 4). The
 Server's own readable-graph compiler, its legacy component DTOs and the
 solution templates are gone. Components are added and changed one at a time
-through their collections (`/sources`, `/queries`, `/transformers`,
+through their collections (`/sources`, `/continuous-models`,
 `/reactions`, `/bootstrap-providers`, `/services`), whose bodies are
 definition entries, or all at once through
 `PUT /api/v1/instances/{instanceId}/definition`.
@@ -49,7 +49,7 @@ and Playground apps, the Getting Started and GitHub webhooks viewers and the
 example READMEs.
 
 Query results come only through reactions: the Server has no
-`/queries/{name}/results` or `/attach` route. A client that shows results
+`/continuous-models/{name}/results` or `/attach` route. A client that shows results
 reads an SSE reaction (its `/snapshot/{alias}` and event stream). The Web
 UI's query node and the VS Code extension's Watch show a live view through
 the Server's own SSE reaction (`drasi-server.live-view`, a host-owned
@@ -453,7 +453,7 @@ Two example sets do not yet run on the current native stack:
 - **GPU Cluster Lab on stock Server.** `examples/gpu-cluster-lab/server/server.yaml`
   names the lab's definition and all seven plugins load, but the Server does
   not register the lab's `gpu-postgres-json` query middleware, and it sends
-  neither the configuration transformer's bootstrap boundary nor the
+  neither the configuration continuous model's bootstrap boundary nor the
   `runtime-status` observations the embedded runtime sends
   (`examples/gpu-cluster-lab/server/README.md`). **Decision:** a Server
   feature for these, or a lab plugin that takes its input's starting state
@@ -478,8 +478,9 @@ loaded plugin, and records made inside a component's telemetry scope become
 log messages for that component
 (`drasi-core/lib/src/observability/plugin_telemetry.rs:225-250`). Server wires
 the component log runtime through `with_component_logging`. The per-component
-endpoints are `/sources/:id/logs`, `/queries/:id/logs`, `/reactions/:id/logs`
-and their streams (`src/api/v1/routes.rs:162-200`).
+endpoints are `/{collection}/:id/logs` for every collection (sources,
+continuous models, reactions, bootstrap providers and services) and their
+streams (`src/api/v1/routes.rs`).
 
 **What remains:**
 

@@ -15,7 +15,7 @@ use std::sync::Arc;
 pub const SCENE: &str = "move-a-wall/scene";
 
 /// The demo's only plugin component: the volatile scene source. Geometry is
-/// computed by the standard `drasi.standard/geometry` transformer.
+/// computed by the Continuous Geometry (`drasi.standard/geometry`).
 struct SceneFactory;
 impl Factory for SceneFactory {
     /// Declares nothing: the scene numbers its changes again in every

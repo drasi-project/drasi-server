@@ -41,12 +41,12 @@ function Probe({ observe = () => {} }: { observe?: (errors: (DrasiError | null |
 
 describe('typed failures through all React bindings', () => {
   it.each([
-    'QUERY_NOT_FOUND', 'REACTION_NOT_FOUND', 'INSTANCE_NOT_FOUND', 'RESOURCE_STOPPED',
+    'CONTINUOUS_MODEL_NOT_FOUND', 'REACTION_NOT_FOUND', 'INSTANCE_NOT_FOUND', 'RESOURCE_STOPPED',
     'RESOURCE_STARTING', 'SERVER_UNAVAILABLE', 'UNAUTHENTICATED', 'FORBIDDEN', 'INVALID_PAYLOAD',
     'INVALID_CONFIGURATION', 'INCOMPATIBLE_RESOURCE', 'RESOURCE_UNAVAILABLE',
   ] as const)('preserves the exact %s object through context/status/query/definition hooks', async code => {
     const server = new ReadServer();
-    if (code === 'QUERY_NOT_FOUND') server.missing = 'query';
+    if (code === 'CONTINUOUS_MODEL_NOT_FOUND') server.missing = 'query';
     if (code === 'REACTION_NOT_FOUND') server.missing = 'reaction';
     if (code === 'INSTANCE_NOT_FOUND') server.missing = 'instance';
     if (code === 'RESOURCE_STOPPED') server.queryStatus = 'Stopped';

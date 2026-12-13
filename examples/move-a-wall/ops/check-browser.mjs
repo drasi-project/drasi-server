@@ -61,7 +61,7 @@ try {
   assert.equal(admin.url(),'http://127.0.0.1:8421/ui/');
   assert.equal(await admin.title(),'Drasi Server');
   await admin.getByText('move-a-wall',{exact:true}).first().waitFor({timeout:30000});
-  await admin.locator('.react-flow__node').filter({hasText:/^geometry\s*Transformer · drasi.standard\/geometry/i}).first().waitFor({timeout:30000});
+  await admin.locator('.react-flow__node').filter({hasText:/^geometry\s*continuous model · drasi.standard\/geometry/i}).first().waitFor({timeout:30000});
   await admin.close();
   await page.bringToFront();
   await page.evaluate(() => window.scrollTo(0,0));
@@ -117,7 +117,7 @@ try {
   assert.equal(stableInspector.y,inspectorPosition.y,'An expanding impact panel must not push the inspector down');
   for (const [label,id] of [
     ['Source','scene-inputs'],['Journey footprints','journey-footprints'],['Obstacle footprints','obstacle-footprints'],
-    ['Geometry transformer','obstructions'],['Impact query','affected-journeys'],['SSE / UI','scene-status'],
+    ['Continuous Geometry','obstructions'],['Impact query','affected-journeys'],['SSE / UI','scene-status'],
   ]) {
     const stage = flow.getByRole('button',{name:`${label} ${id}`,exact:true});
     await stage.click();

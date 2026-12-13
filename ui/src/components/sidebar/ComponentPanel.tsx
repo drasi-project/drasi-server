@@ -45,7 +45,7 @@ export default function ComponentPanel({ instanceId, component, components, onNa
   }
 
   const status = (component.status ?? "Pending") as ComponentStatus;
-  const collection = lifecycleCollection(component.section, component.query);
+  const collection = lifecycleCollection(component.section);
   const color = componentColor(component);
   const inputs = componentInputs(component, names);
   const readers = components.filter((item) =>

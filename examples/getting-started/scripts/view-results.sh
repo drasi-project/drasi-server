@@ -44,7 +44,7 @@ get_results() {
 get_status() {
     local query_id=$1
     echo "=== Status: $query_id ==="
-    curl -s "http://${API_HOST}:${API_PORT}/api/v1/instances/getting-started-server/queries/${query_id}/status" | $FORMAT_CMD
+    curl -s "http://${API_HOST}:${API_PORT}/api/v1/instances/getting-started-server/continuous-models/${query_id}/status" | $FORMAT_CMD
     echo
 }
 

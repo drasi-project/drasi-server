@@ -1,7 +1,7 @@
 use crate::wire::Emitter;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use drasi_plugin_sdk::contracts::{ComponentDescriptor, OutputEnvelope, StreamId};
+use drasi_plugin_sdk::contracts::{ComponentDescriptor, OutputEnvelope, PortId, StreamId};
 use drasi_plugin_sdk::lifecycle::{
     nothing_to_do, DisposeContext, InitializeContext, LifecycleResult, PauseContext, ResumeContext,
     StartContext, StopContext,
@@ -460,13 +460,15 @@ impl PluginComponent for Producer {
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
         nothing_to_do()
     }
-    async fn start(&mut self, _ctx: &mut StartContext) -> LifecycleResult {
+    async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         async {
             anyhow::ensure!(!self.running, "status producer already running");
             anyhow::ensure!(
                 !self.stopped,
                 "stopped status producer requires fresh factory construction"
             );
+            self.emitter
+                .assign_incarnation(ctx.output_incarnation(&PortId::output())?)?;
             self.hub.begin_runtime()?;
             self.running = true;
             self.observed = None;

@@ -10,22 +10,22 @@ pub(super) fn register_progress(provider: &SdkMeterProvider, registry: &Instance
     let instances = registry.metrics_reader();
     provider
         .meter("drasi.progress")
-        .u64_observable_gauge("drasi.query.progress.sequence")
-        .with_description("Committed logical input or produced output sequence of a ready query")
+        .u64_observable_gauge("drasi.continuous_model.progress.sequence")
+        .with_description("Committed logical input or produced output sequence of a ready continuous model")
         .with_callback(move |observer| {
             let instances = match instances() {
                 Ok(instances) => instances,
                 Err(error) => {
-                    log::warn!("Cannot collect query progress metrics: {error:#}");
+                    log::warn!("Cannot collect continuous model progress metrics: {error:#}");
                     return;
                 }
             };
             for (instance_id, instance) in instances {
-                let snapshots = match instance.query_progress_metrics() {
+                let snapshots = match instance.continuous_model_progress_metrics() {
                     Ok(snapshots) => snapshots,
                     Err(error) => {
                         log::warn!(
-                            "Cannot collect query progress for instance '{instance_id}': {error}"
+                            "Cannot collect continuous model progress for instance '{instance_id}': {error}"
                         );
                         continue;
                     }
@@ -33,7 +33,7 @@ pub(super) fn register_progress(provider: &SdkMeterProvider, registry: &Instance
                 for snapshot in snapshots {
                     let attributes = [
                         KeyValue::new("drasi.instance.id", instance_id.clone()),
-                        KeyValue::new("drasi.query.id", snapshot.query_id.to_string()),
+                        KeyValue::new("drasi.component.id", snapshot.component_id.to_string()),
                         KeyValue::new(
                             "drasi.component.generation",
                             snapshot.component_generation.to_string(),
@@ -43,10 +43,13 @@ pub(super) fn register_progress(provider: &SdkMeterProvider, registry: &Instance
                             snapshot.component_operation.to_string(),
                         ),
                         KeyValue::new(
-                            "drasi.query.output.generation",
+                            "drasi.output.generation",
                             snapshot.output_generation.to_string(),
                         ),
-                        KeyValue::new("drasi.query.config_hash", snapshot.config_hash.to_string()),
+                        KeyValue::new(
+                            "drasi.component.config_hash",
+                            snapshot.config_hash.to_string(),
+                        ),
                         KeyValue::new("drasi.progress.persistent", snapshot.persistent),
                     ];
                     let mut output_attributes = attributes.to_vec();

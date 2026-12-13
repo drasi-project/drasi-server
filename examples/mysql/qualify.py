@@ -23,7 +23,7 @@ EXAMPLE = Path(__file__).resolve().parent
 LIBRARIES = (
     "drasi_source_mysql",
     "drasi_bootstrap_mysql",
-    "drasi_transformer_query",
+    "drasi_continuous_query",
     "drasi_reaction_storedproc_mysql",
     "drasi_reaction_sse",
 )

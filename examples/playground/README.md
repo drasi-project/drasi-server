@@ -171,10 +171,10 @@ The playground interacts with Drasi Server through these endpoints:
 - `DELETE /api/v1/instances/playground-server/sources/{name}` - Remove a source
 - `POST /api/v1/instances/playground-server/sources/{name}/push` - Inject data
   (Server forwards it to the HTTP source)
-- `GET /api/v1/instances/playground-server/queries` - List the query entries
-- `POST /api/v1/instances/playground-server/queries` - Add a query
+- `GET /api/v1/instances/playground-server/continuous-models` - List the continuous models (here, the queries)
+- `POST /api/v1/instances/playground-server/continuous-models` - Add a query
   (`{name, kind: "drasi.query/indexed", inputs: [...], config: {query}}`)
-- `DELETE /api/v1/instances/playground-server/queries/{name}` - Remove a query
+- `DELETE /api/v1/instances/playground-server/continuous-models/{name}` - Remove a query
 - `POST /api/v1/instances/playground-server/reactions` - Add a query's SSE reaction
   (`{name: "sse-<query>", kind: "drasi.network/sse-reaction", inputs: [query],
   config: {host: "127.0.0.1", port, ssePath: "/events", heartbeatIntervalMs, corsAllowedOrigins}}`)

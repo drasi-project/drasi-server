@@ -18,13 +18,13 @@ import { SyntheticTrading, type FixtureEntry } from '../fixtures/synthetic/tradi
 const base = '/api/v1/instances/trading-server';
 const reconnect = { maxReconnectAttempts: 0 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-const missing = () => new DrasiError('QUERY_NOT_FOUND', {
+const missing = () => new DrasiError('CONTINUOUS_MODEL_NOT_FOUND', {
   instanceId: 'trading-server', resourceKind: 'query', resourceId: TRADING_QUERY_IDS[0],
 });
 const isWrite = (init?: RequestInit) => init?.method === 'PUT' || init?.method === 'POST';
 
 function install(backend: SyntheticTrading) {
-  for (const [id, entry] of Object.entries(TRADING_DEFINITION.transformers)) {
+  for (const [id, entry] of Object.entries(TRADING_DEFINITION.continuousModels)) {
     backend.queries.set(id, structuredClone(entry) as FixtureEntry);
   }
   backend.reaction = structuredClone(TRADING_REACTION.entry) as FixtureEntry;
@@ -80,7 +80,7 @@ describe('app-owned setup using the built package', () => {
     await run();
     expect(writes()).toHaveLength(1);
     expect(backend.queries.size).toBe(11);
-    expect(backend.queries.get('portfolio-query')).toEqual(TRADING_DEFINITION.transformers['portfolio-query']);
+    expect(backend.queries.get('portfolio-query')).toEqual(TRADING_DEFINITION.continuousModels['portfolio-query']);
   });
 
   it('starts existing stopped queries and the output without rewriting the definition', async () => {
@@ -89,7 +89,7 @@ describe('app-owned setup using the built package', () => {
     backend.reactionStatus = 'Stopped';
     await run();
     expect(writes().map(request => request.path)).toEqual([
-      `${base}/queries/watchlist-query/start`, `${base}/reactions/sse-stream/start`,
+      `${base}/continuous-models/watchlist-query/start`, `${base}/reactions/sse-stream/start`,
     ]);
   });
 
@@ -101,7 +101,7 @@ describe('app-owned setup using the built package', () => {
     let queryReads = 0, reactionReads = 0;
     fetcher.mockImplementation((input, init) => {
       const url = String(input);
-      if (url.endsWith('/queries/watchlist-query/status') && ++queryReads === 3) backend.queryStatuses.set('watchlist-query', 'Running');
+      if (url.endsWith('/continuous-models/watchlist-query/status') && ++queryReads === 3) backend.queryStatuses.set('watchlist-query', 'Running');
       if (url.endsWith('/reactions/sse-stream/status') && ++reactionReads === 3) backend.reactionStatus = 'Running';
       return original(input, init);
     });
@@ -117,8 +117,8 @@ describe('app-owned setup using the built package', () => {
     const original = fetcher.getMockImplementation()!;
     let reads = 0;
     fetcher.mockImplementation((input, init) => {
-      if (String(input).endsWith('/queries/watchlist-query/status') && ++reads < 3) {
-        return Promise.resolve(json({ success: true, data: { name: 'watchlist-query', role: 'query' } }));
+      if (String(input).endsWith('/continuous-models/watchlist-query/status') && ++reads < 3) {
+        return Promise.resolve(json({ success: true, data: { name: 'watchlist-query', role: 'continuousQuery' } }));
       }
       return original(input, init);
     });
@@ -254,10 +254,10 @@ describe('app-owned setup using the built package', () => {
   it('rejects unrelated/unauthorized/unknown-instance errors without even a setup read', async () => {
     const { run, fetcher } = setup();
     for (const error of [
-      new Error('QUERY_NOT_FOUND'), new DrasiError('STREAM_UNAVAILABLE'),
+      new Error('CONTINUOUS_MODEL_NOT_FOUND'), new DrasiError('STREAM_UNAVAILABLE'),
       new DrasiError('INSTANCE_NOT_FOUND', { instanceId: 'trading-server', resourceKind: 'instance' }),
-      new DrasiError('QUERY_NOT_FOUND', { instanceId: 'other', resourceKind: 'query', resourceId: 'watchlist-query' }),
-      new DrasiError('QUERY_NOT_FOUND', { instanceId: 'trading-server', resourceKind: 'query', resourceId: 'not-owned' }),
+      new DrasiError('CONTINUOUS_MODEL_NOT_FOUND', { instanceId: 'other', resourceKind: 'query', resourceId: 'watchlist-query' }),
+      new DrasiError('CONTINUOUS_MODEL_NOT_FOUND', { instanceId: 'trading-server', resourceKind: 'query', resourceId: 'not-owned' }),
     ]) expect(canPrepareTrading(error, 'trading-server')).toBe(false);
     const error = new DrasiError('FORBIDDEN');
     await expect(run(new AbortController().signal, error)).rejects.toBe(error);
@@ -361,7 +361,7 @@ describe('app-owned setup using the built package', () => {
     fetcher.mockImplementation((input, init) => {
       if (String(input).endsWith('/start')) {
         backend.queryStatuses.set('watchlist-query', 'Running');
-        return Promise.resolve(json({ code: 'QUERY_START_FAILED' }, 500));
+        return Promise.resolve(json({ code: 'CONTINUOUS_MODEL_START_FAILED' }, 500));
       }
       return original(input, init);
     });
@@ -424,7 +424,7 @@ describe('app-owned setup using the built package', () => {
       expect(writes).toHaveLength(1);
       expect(new URL(String(writes[0][0])).pathname).toBe(
         operation === 'merge' ? `${base}/definition` :
-          `${base}/${kind === 'query' ? 'queries' : 'reactions'}/${id}/start`,
+          `${base}/${kind === 'query' ? 'continuous-models' : 'reactions'}/${id}/start`,
       );
       expect(vi.getTimerCount()).toBe(0);
     });

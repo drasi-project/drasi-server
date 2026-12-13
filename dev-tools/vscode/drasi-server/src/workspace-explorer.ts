@@ -6,7 +6,7 @@ import { DefinitionEntry, findDefinitions } from './definition-document';
 const ICONS: Record<string, string> = {
   sources: 'database',
   bootstrapProviders: 'cloud-download',
-  transformers: 'code',
+  continuousModels: 'code',
   reactions: 'zap',
   services: 'gear',
 };

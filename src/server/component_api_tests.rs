@@ -38,7 +38,7 @@ sources:
     config:
       host: 127.0.0.1
       port: {http_port}
-transformers:
+continuousModels:
   all-ticks:
     kind: drasi.query/indexed
     bootstrap: none
@@ -177,8 +177,8 @@ async fn each_component_type_round_trips_in_its_definition_format() -> Result<()
     };
     round_trip(
         &server,
-        "queries",
-        "transformers",
+        "continuous-models",
+        "continuousModels",
         &format!("name: big-ticks\n{}", query("c.value > 10")),
         &query("c.value > 20"),
         "description: over twenty",
@@ -192,23 +192,6 @@ async fn each_component_type_round_trips_in_its_definition_format() -> Result<()
                     assert_eq!(query["description"], "over twenty");
                 }
             }
-        },
-    )
-    .await?;
-
-    round_trip(
-        &server,
-        "transformers",
-        "transformers",
-        &format!("name: small-ticks\n{}", query("c.value < 10")),
-        &query("c.value < 5"),
-        "description: under five",
-        |query, step| {
-            let text = query["config"]["query"].as_str().unwrap_or_default();
-            assert!(
-                text.contains(if step == "created" { "< 10" } else { "< 5" }),
-                "{query}"
-            );
         },
     )
     .await?;
@@ -266,12 +249,18 @@ async fn each_component_type_round_trips_in_its_definition_format() -> Result<()
         "{body}"
     );
 
-    // The collections partition the transformers: every query is a
-    // transformer; the definition's own components are untouched.
-    let queries = server.get(&format!("{BASE}/queries")).await?;
-    let transformers = server.get(&format!("{BASE}/transformers")).await?;
-    assert_eq!(queries, transformers);
-    assert_eq!(queries.as_array().map(Vec::len), Some(2));
+    // Every continuous model, a Continuous Query included, is in one
+    // collection; the definition's own components are untouched.
+    let models = server.get(&format!("{BASE}/continuous-models")).await?;
+    assert_eq!(models.as_array().map(Vec::len), Some(2));
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    for removed in ["queries", "transformers"] {
+        let response = client
+            .get(format!("{}{BASE}/{removed}", server.base))
+            .send()
+            .await?;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "/{removed}");
+    }
     let sources = server.get(&format!("{BASE}/sources")).await?;
     assert_eq!(sources.as_array().map(Vec::len), Some(2));
     server.stop().await
@@ -335,7 +324,7 @@ async fn edits_are_merges_with_idempotency_revisions_and_located_errors() -> Res
     let exported = server.get(&format!("{BASE}/definition")).await?;
     assert!(exported["reactions"]["printer"].is_object(), "{exported}");
     assert_eq!(
-        exported["transformers"].as_object().map(|t| t.len()),
+        exported["continuousModels"].as_object().map(|t| t.len()),
         Some(2)
     );
 
@@ -355,7 +344,7 @@ async fn edits_are_merges_with_idempotency_revisions_and_located_errors() -> Res
     let (status, invalid) = server
         .request(
             Method::PUT,
-            &format!("{BASE}/queries/all-ticks"),
+            &format!("{BASE}/continuous-models/all-ticks"),
             Some("kind: drasi.query/indexed\nbootstrap: none\ninputs: [nowhere]\nconfig: {query: 'MATCH (c:Counter) RETURN c'}"),
         )
         .await?;
@@ -367,20 +356,20 @@ async fn edits_are_merges_with_idempotency_revisions_and_located_errors() -> Res
             .iter()
             .any(|issue| issue["location"]
                 .as_str()
-                .is_some_and(|location| location.starts_with("transformers.all-ticks.inputs"))),
+                .is_some_and(|location| location.starts_with("continuousModels.all-ticks.inputs"))),
         "{invalid}"
     );
     let (status, invalid) = server
         .request(
             Method::POST,
-            &format!("{BASE}/queries"),
-            Some("name: not-a-query\nkind: drasi.standard/log\ninputs: [ticks]"),
+            &format!("{BASE}/continuous-models"),
+            Some("name: not-a-model\nkind: drasi.standard/log\ninputs: [ticks]"),
         )
         .await?;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{invalid}");
     assert_eq!(
         invalid["issues"][0]["location"],
-        "transformers.not-a-query.kind"
+        "continuousModels.not-a-model.kind"
     );
 
     // A removal that would leave a reader without its input lists it.
@@ -404,7 +393,7 @@ async fn an_incompatible_component_is_refused_at_its_fields_with_its_rules() -> 
     let (status, refused) = server
         .request(
             Method::POST,
-            &format!("{BASE}/queries"),
+            &format!("{BASE}/continuous-models"),
             Some("name: kept\nkind: drasi.query/indexed\nbootstrap: none\nstorage: main\ninputs: [ticks]\nconfig: {query: 'MATCH (c:Counter) RETURN c.value AS value'}"),
         )
         .await?;
@@ -425,10 +414,10 @@ async fn an_incompatible_component_is_refused_at_its_fields_with_its_rules() -> 
         issues,
         [
             // The mock source numbers its changes again in each process.
-            ("transformers.kept.inputs[0].from", "M1.a"),
+            ("continuousModels.kept.inputs[0].from", "M1.a"),
             // Its data in `main` would not be found again: the instance's
             // configuration is in memory and the query has no `id`.
-            ("transformers.kept.storage", "M1.i"),
+            ("continuousModels.kept.storage", "M1.i"),
         ],
         "{refused}"
     );
@@ -442,14 +431,18 @@ async fn removing_a_component_with_durable_data_asks_for_no_data_decision() -> R
     server
         .send(
             Method::POST,
-            &format!("{BASE}/queries"),
+            &format!("{BASE}/continuous-models"),
             // Its data in `main` is found again after a restart: it has an
             // `id` of its own and reads `ticks` through a persistent channel.
             "name: kept\nid: 3f0c6d52-8a51-4c4e-9a43-6c1d2b7e9f10\nkind: drasi.query/indexed\nbootstrap: none\nstorage: main\ninputs: [{from: ticks, pipe: {kind: qos, storage: main, capacity: 1024}}]\nconfig: {query: 'MATCH (c:Counter) RETURN c.value AS value'}",
         )
         .await?;
     tokio::time::timeout(Duration::from_secs(30), async {
-        while server.get(&format!("{BASE}/queries/kept/status")).await?["status"] != "Running" {
+        while server
+            .get(&format!("{BASE}/continuous-models/kept/status"))
+            .await?["status"]
+            != "Running"
+        {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         anyhow::Ok(())
@@ -462,7 +455,11 @@ async fn removing_a_component_with_durable_data_asks_for_no_data_decision() -> R
     // about its data is asked for. The removal reaches the recovery domain
     // of the store, which DrasiLib does not retire in part while running.
     let (status, refused) = server
-        .request(Method::DELETE, &format!("{BASE}/queries/kept"), None)
+        .request(
+            Method::DELETE,
+            &format!("{BASE}/continuous-models/kept"),
+            None,
+        )
         .await?;
     assert_eq!(status, StatusCode::CONFLICT, "{refused}");
     assert_eq!(refused["code"], "CONFIGURATION_TRANSITION_REQUIRED");
@@ -518,16 +515,95 @@ async fn data_pushed_through_the_server_reaches_an_http_source() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_server_serves_no_query_results() -> Result<()> {
+async fn the_server_serves_no_continuous_model_results() -> Result<()> {
     let (_directory, server) = start().await?;
     for path in ["results", "attach"] {
         let response = reqwest::Client::builder()
             .no_proxy()
             .build()?
-            .get(format!("{}{BASE}/queries/all-ticks/{path}", server.base))
+            .get(format!(
+                "{}{BASE}/continuous-models/all-ticks/{path}",
+                server.base
+            ))
             .send()
             .await?;
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+    server.stop().await
+}
+
+/// Every collection has start, stop, events and logs. DrasiLib starts and
+/// stops sources, continuous models and reactions; it has no such operation
+/// for a bootstrap provider or a service. A missing component of any type
+/// is a 404.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_collection_has_lifecycle_events_and_logs() -> Result<()> {
+    let (_directory, server) = start().await?;
+    server
+        .send(
+            Method::POST,
+            &format!("{BASE}/bootstrap-providers"),
+            "name: seed\nkind: drasi.standard/mock-bootstrap",
+        )
+        .await?;
+    let model = format!("{BASE}/continuous-models/all-ticks");
+    server
+        .send(Method::POST, &format!("{model}/stop"), "")
+        .await?;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while server.get(&format!("{model}/status")).await?["status"] != "Stopped" {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        anyhow::Ok(())
+    })
+    .await
+    .context("the continuous model did not stop")??;
+    server
+        .send(Method::POST, &format!("{model}/start"), "")
+        .await?;
+    let events = server.get(&format!("{model}/events")).await?;
+    assert!(
+        events.as_array().context("events")?.iter().any(
+            |event| event["status"] == "Stopped" && event["componentType"] == "continuousQuery"
+        ),
+        "{events}"
+    );
+    assert!(server.get(&format!("{model}/logs")).await?.is_array());
+
+    let seed = format!("{BASE}/bootstrap-providers/seed");
+    assert!(server.get(&format!("{seed}/events")).await?.is_array());
+    assert!(server.get(&format!("{seed}/logs")).await?.is_array());
+    for action in ["start", "stop"] {
+        let (status, body) = server
+            .request(Method::POST, &format!("{seed}/{action}"), None)
+            .await?;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED, "{action}: {body}");
+        assert_eq!(body["code"], "OPERATION_NOT_SUPPORTED");
+    }
+
+    for (path, code) in [
+        (
+            "continuous-models/missing/events",
+            "CONTINUOUS_MODEL_NOT_FOUND",
+        ),
+        (
+            "continuous-models/missing/start",
+            "CONTINUOUS_MODEL_NOT_FOUND",
+        ),
+        ("reactions/missing/logs", "REACTION_NOT_FOUND"),
+        ("bootstrap-providers/missing/logs", "COMPONENT_NOT_FOUND"),
+        ("services/missing/events", "COMPONENT_NOT_FOUND"),
+    ] {
+        let method = if path.ends_with("start") {
+            Method::POST
+        } else {
+            Method::GET
+        };
+        let (status, body) = server
+            .request(method, &format!("{BASE}/{path}"), None)
+            .await?;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
+        assert_eq!(body["code"], code, "{path}");
     }
     server.stop().await
 }

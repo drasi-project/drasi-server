@@ -44,7 +44,7 @@ wildcard bind hosts, empty/dot identifiers and duplicate query IDs are rejected.
 | --- | --- |
 | `serverUrl: string` | Required absolute HTTP(S) server base, no query/fragment/default. |
 | `instanceId: string` | Required explicit instance, never discovered. |
-| `outputIds: readonly string[]` | Required output references; no definitions. The default Server validation requires each to be an existing running Continuous Query; an application-owned client overrides `validateResources` to accept source, transformer or query outputs of a native graph. |
+| `outputIds: readonly string[]` | Required output references; no definitions. The default Server validation requires each to be an existing running Continuous Query; an application-owned client overrides `validateResources` to accept source or continuous model outputs of a native graph. |
 | `reaction: ReactionReference` | Required existing SSE reaction and browser URL. |
 | `resultAdapter?: ResultAdapter` | Defaults to `nativeGraphResultAdapter`, the `drasi.network/sse-reaction` reaction's own frames. Select `sse034ResultAdapter`, `createLegacyResultAdapter(...)` or a validating custom adapter for templated or legacy payloads; their rows are keyed by your `getKey`, not by identity. |
 | `graphSnapshots?: { url(outputId): string }` | Where each snapshot is read. Defaults to the reaction's `/snapshot/:outputId` route at the origin of `reaction.endpoint`; set it when a proxy serves the snapshot elsewhere. The Server serves no query results: snapshots come from the reaction. |
@@ -1547,7 +1547,7 @@ as a racing success.
 | Code | Meaning / appropriate owner action |
 | --- | --- |
 | `INSTANCE_NOT_FOUND` | Explicit instance is absent. Correct configuration; not query provisioning. |
-| `QUERY_NOT_FOUND`, `OUTPUT_NOT_FOUND`, `REACTION_NOT_FOUND` | Structured absence of a query, a graph output (`OUTPUT_NOT_FOUND`, from an app-owned native client) or a reaction. Only the owning app may provision allowlisted resources. |
+| `CONTINUOUS_MODEL_NOT_FOUND`, `OUTPUT_NOT_FOUND`, `REACTION_NOT_FOUND` | Structured absence, with the Server's own code, of a query (`CONTINUOUS_MODEL_NOT_FOUND`, or `COMPONENT_NOT_FOUND`), a graph output (`OUTPUT_NOT_FOUND`, from an app-owned native client) or a reaction. Only the owning app may provision allowlisted resources. |
 | `RESOURCE_STOPPED` | Stopped/Added resource. Only its owner may start it. |
 | `RESOURCE_STARTING` | Starting/Reconfiguring/bootstrap. Retryable, not absent; no duplicate start. |
 | `RESOURCE_UNAVAILABLE` | Error/Stopping/Removed; operator attention. |
@@ -1575,7 +1575,7 @@ expose no HTTP status, even when the underlying cause is an auth failure.
 | Package import cannot resolve, or a source checkout works but the tarball does not | Build before local consumption, install the actual packed file, and use only the [exported paths](getting-started.md#installation-and-entrypoints). A browser React app supplies the measured React/React DOM peers; a React-free process must import `/client`, not root. |
 | REST inspection works but the stream never opens | Check the **browser** reaction endpoint, proxy route, CSP `connect-src`, CORS and cookies. Header auth or `credentials: 'omit'` needs a real custom SSE transport; native EventSource cannot implement it. Check typed status before retrying. |
 | `INVALID_CONFIGURATION` before connection | Check explicit instance/query/reaction IDs, duplicate IDs, URL constraints and positive timeout/backoff values. There are no implicit resource or endpoint defaults. |
-| `QUERY_NOT_FOUND`, `REACTION_NOT_FOUND` or stopped resources | Verify the instance and deployment with the resource owner. The client will not create/start anything. Follow the [#119 migration](migration.md#119-bootstrap-to-connect-only-migration); opaque SSE/network errors do not establish absence. |
+| `CONTINUOUS_MODEL_NOT_FOUND`, `REACTION_NOT_FOUND` or stopped resources | Verify the instance and deployment with the resource owner. The client will not create/start anything. Follow the [#119 migration](migration.md#119-bootstrap-to-connect-only-migration); opaque SSE/network errors do not establish absence. |
 | `connected` is true but rows are loading, stale or wrong | Stream health and query state differ. Inspect `status`, `errorScope` and `stale`. Overlap triggers a bounded refresh; an undetectably delayed event can still temporarily replace newer state. A query-local refresh reads another best-effort baseline, not a guaranteed cursor. |
 | `INVALID_ROW_KEY`, unexpectedly retained deletes or missing projected rows | Derive a stable key from the **raw** projection, including sparse deletes and both update sides. Do not use rendered `rowKey` as the accumulator key. A `null` transform intentionally hides a retained raw identity; a throwing/invalid transform is an error. |
 | Repeated connection replacement after rendering | Stabilize callable connection options (`fetch`, factory, adapter, headers provider). Equivalent inline data props do not cause replacement. Hook projection callbacks reproject rather than reopen the stream. |
@@ -1588,8 +1588,8 @@ expose no HTTP status, even when the underlying cause is an auth failure.
 ## Native graph outputs
 
 The generic stream boundary is `OutputSnapshot` / `OutputDelta` (`outputId`), and
-`useDrasiOutput(outputId, options)` accumulates one output's rows for a source,
-a transformer or a query. `useDrasiQuery` is the continuous-query facade over the
+`useDrasiOutput(outputId, options)` accumulates one output's rows for a source
+or a continuous model, a Continuous Query among them. `useDrasiQuery` is the continuous-query facade over the
 same machinery with query-scoped error details; it must not be used to present a
 source as a query.
 

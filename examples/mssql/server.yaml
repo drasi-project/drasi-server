@@ -49,7 +49,7 @@ instances:
       bootstrapProviders:
         items-bootstrap:
           kind: drasi.mssql/coordinated-bootstrap
-      transformers:
+      continuousModels:
         all:
           kind: drasi.query/indexed
           inputs: [items]

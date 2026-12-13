@@ -208,10 +208,12 @@ export default function App() {
   }
 
   const isEmpty = graph.components.length === 0;
-  const counts = ["sources", "transformers", "reactions"].map((section) => ({
-    section,
-    count: graph.components.filter((component) => component.section === section).length,
-  }));
+  const counts = ([["sources", "sources"], ["continuousModels", "continuous models"], ["reactions", "reactions"]] as const)
+    .map(([section, label]) => ({
+      section,
+      label,
+      count: graph.components.filter((component) => component.section === section).length,
+    }));
 
   return (
     <AppLayout
@@ -312,7 +314,7 @@ export default function App() {
           <div className="px-4 py-2 border-b border-drasi-border bg-drasi-surface flex flex-wrap items-center gap-4 text-xs text-drasi-text-secondary">
             <span className="font-semibold text-drasi-text-primary">Graph</span>
             {graph.runtime && <>
-              {counts.map(({ section, count }) => <span key={section}>{count} {section}</span>)}
+              {counts.map(({ section, label, count }) => <span key={section}>{count} {label}</span>)}
               <span>revision {graph.runtime.revision}</span>
               <span>{graph.runtime.converged ? "running graph matches the definition" : "converging…"}</span>
             </>}
@@ -340,7 +342,7 @@ export default function App() {
               <p className="text-sm max-w-md text-center">
                 {graph.error
                   ? "Use Refresh to retry."
-                  : "Add a source, a transformer (a query is a transformer) and a reaction from the Components tab, or write or import the whole graph as a definition."}
+                  : "Add a source, a continuous model (a Continuous Query is one) and a reaction from the Components tab, or write or import the whole graph as a definition."}
               </p>
             </div>
           ) : (

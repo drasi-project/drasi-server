@@ -61,7 +61,7 @@ instances:
               table: message
             tables: [message]
             user: ${env:DRASI_PG_POSTGRES_MESSAGES_USER}
-      transformers:
+      continuousModels:
         hello-world-from:
           kind: drasi.query/indexed
           inputs: [postgres-messages]

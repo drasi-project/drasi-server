@@ -244,7 +244,7 @@ async fn single_configuration_query_projects_every_table_and_live_settings() -> 
         .unwrap();
     let text = graph::defined_query(DATABASE_QUERY)?["query"].clone();
     let mut query = TestQuery::new(DATABASE_QUERY, json!({"query": text})).await?;
-    let mut source = Emitter::new(
+    let mut source = crate::test_contexts::emitter(
         StreamId::try_new("database-input-test")?,
         crate::test_contexts::component_id("database-input-fixture")?,
         None,

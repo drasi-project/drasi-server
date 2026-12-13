@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
     ChangeOperation, ComponentDescriptor, InputEnvelope, PortId, QueryChangeCodec,
-    ReactionCompletion, SnapshotConsumer,
+    ReactionCompletion, SnapshotReader,
 };
 use drasi_plugin_sdk::lifecycle::{
     nothing_to_do, DisposeContext, InitializeContext, LifecycleResult, PauseContext, ResumeContext,
@@ -191,7 +191,7 @@ impl PluginReaction for Reaction {
     fn completion(&self) -> ReactionCompletion {
         ReactionCompletion::Accepted
     }
-    fn snapshot_consumer(&mut self, port: &PortId) -> Option<&mut dyn SnapshotConsumer> {
+    fn snapshot_reader(&mut self, port: &PortId) -> Option<&mut dyn SnapshotReader> {
         (port.as_str() == "in").then_some(self)
     }
 
@@ -214,7 +214,7 @@ impl PluginReaction for Reaction {
 }
 
 #[async_trait]
-impl SnapshotConsumer for Reaction {
+impl SnapshotReader for Reaction {
     async fn replace_snapshot(&mut self, input: InputEnvelope) -> Result<()> {
         self.handle(input).await
     }

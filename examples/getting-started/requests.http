@@ -68,14 +68,14 @@ POST {{baseUrl}}/api/v1/instances/getting-started-server/sources/postgres-messag
 ### ==========================================================================
 
 ### List the query entries
-GET {{baseUrl}}/api/v1/instances/getting-started-server/queries
+GET {{baseUrl}}/api/v1/instances/getting-started-server/continuous-models
 
 ### Get the hello-world-from query's current rows. Results come only through
 ### reactions: this reads the snapshot route of the SSE reaction sse-stream.
 GET {{sseUrl}}/snapshot/hello-world-from
 
 ### Add the hello-world-senders query
-POST {{baseUrl}}/api/v1/instances/getting-started-server/queries
+POST {{baseUrl}}/api/v1/instances/getting-started-server/continuous-models
 Content-Type: application/json
 
 {
@@ -103,7 +103,7 @@ GET {{sseUrl}}/snapshot/hello-world-senders
 GET {{sseUrl}}/snapshot/message-count
 
 ### Get the inactive-people query status
-GET {{baseUrl}}/api/v1/instances/getting-started-server/queries/inactive-people/status
+GET {{baseUrl}}/api/v1/instances/getting-started-server/continuous-models/inactive-people/status
 
 ### Get the inactive-people query's current rows, through the SSE reaction
 GET {{sseUrl}}/snapshot/inactive-people

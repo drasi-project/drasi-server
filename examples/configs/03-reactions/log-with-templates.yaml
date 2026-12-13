@@ -56,7 +56,7 @@ instances:
             dataType:
               type: generic
             intervalMs: 2000
-      transformers:
+      continuousModels:
         alerts:
           kind: drasi.query/indexed
           inputs: [events]

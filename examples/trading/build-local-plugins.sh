@@ -111,7 +111,7 @@ REQUIRED_PLUGIN_CRATES=(
     drasi-source-postgres
     drasi-bootstrap-http
     drasi-bootstrap-postgres
-    drasi-transformer-query
+    drasi-continuous-query
     drasi-reaction-sse
 )
 REQUIRED_PLUGIN_FILES=(
@@ -119,7 +119,7 @@ REQUIRED_PLUGIN_FILES=(
     "${PLUGIN_PREFIX}drasi_source_postgres.${PLUGIN_EXT}"
     "${PLUGIN_PREFIX}drasi_bootstrap_http.${PLUGIN_EXT}"
     "${PLUGIN_PREFIX}drasi_bootstrap_postgres.${PLUGIN_EXT}"
-    "${PLUGIN_PREFIX}drasi_transformer_query.${PLUGIN_EXT}"
+    "${PLUGIN_PREFIX}drasi_continuous_query.${PLUGIN_EXT}"
     "${PLUGIN_PREFIX}drasi_reaction_sse.${PLUGIN_EXT}"
 )
 

@@ -123,7 +123,7 @@ describe('QueryTable', () => {
       queryId: 'stocks', columns, rowKey: row => row.symbol, queryOptions: stockOptions,
     }, [], server);
 
-    expect(await screen.findByText('Error: The referenced query does not exist.')).not.toBeNull();
+    expect(await screen.findByText('Error: The referenced continuous model does not exist.')).not.toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
     expect(table.factory.instances).toHaveLength(0);
   });

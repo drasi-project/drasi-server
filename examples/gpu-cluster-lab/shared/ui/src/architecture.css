@@ -27,9 +27,9 @@
 .gpu-architecture-intro { padding-top: 16px; }
 .gpu-architecture-subtitle { color: var(--accent); font-size: 17px; margin: 4px 0 14px; }
 .gpu-architecture-intro > p:not(.eyebrow):not(.gpu-architecture-subtitle) { font-size: 13px; max-width: 1220px; color: var(--text-secondary); }
-.gpu-transformer-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; margin: 20px 0; }
-.gpu-transformer-cards h2 { font-size: 14px; letter-spacing: 0; margin: 0 0 8px; color: var(--positive); }
-.gpu-transformer-cards p { font-size: 12px; margin: 0; color: var(--text-secondary); }
+.gpu-continuous-model-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; margin: 20px 0; }
+.gpu-continuous-model-cards h2 { font-size: 14px; letter-spacing: 0; margin: 0 0 8px; color: var(--positive); }
+.gpu-continuous-model-cards p { font-size: 12px; margin: 0; color: var(--text-secondary); }
 .gpu-architecture-board { border: 1px solid var(--border-panel); border-radius: 12px; background: var(--surface-panel); overflow: hidden; margin-top: 24px; }
 .gpu-architecture-guide { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 18px 22px 0; }
 .gpu-architecture-guide h2 { font-size: 18px; margin: 0 0 6px; letter-spacing: 0; }
@@ -75,7 +75,7 @@
 .gpu-architecture-node.client { --node-accent: var(--caution); }
 .gpu-architecture-node.service { --node-accent: #d4b5f3; }
 .gpu-architecture-node.query { --node-accent: #91c8ff; }
-.gpu-architecture-node.transformer { --node-accent: var(--positive); }
+.gpu-architecture-node.continuous-model { --node-accent: var(--positive); }
 .gpu-architecture-node[aria-pressed="true"] { border-color: var(--node-accent); background: var(--surface-hover); }
 .gpu-architecture-node > span { font-size: clamp(8px, .65cqw, 11px); color: var(--node-accent); letter-spacing: .3px; }
 .gpu-architecture-node strong { font-size: clamp(13px, 1.22cqw, 19px); line-height: 1.2; font-weight: 650; }
@@ -114,11 +114,11 @@
 .lab-app .lab-title .architecture-toggle:hover:not(:disabled) { border-color: var(--accent); background: var(--surface-hover); }
 @media (max-width: 1200px) {
   .gpu-architecture-scroll-hint { display: block; }
-  .gpu-transformer-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .gpu-continuous-model-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 }
 @media (max-width: 700px) {
   .gpu-architecture-subtitle { font-size: 15px; }
-  .gpu-transformer-cards { grid-template-columns: 1fr; }
+  .gpu-continuous-model-cards { grid-template-columns: 1fr; }
   .gpu-architecture-guide { padding: 16px; }
   .gpu-architecture-details { bottom: 12px; right: 12px; width: calc(100vw - 24px); max-height: 65dvh; padding: 18px; }
 }

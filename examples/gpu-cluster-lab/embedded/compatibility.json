@@ -29,7 +29,7 @@
   ],
   "notes": [
     "The qualified release images include the tested local changes based on the recorded commits; the source manifest identifies the exact source files.",
-    "The demo uses one ComputationGraph with direct in-memory query indexes and real PostgreSQL, native transformers, Server APIs and SSE.",
+    "The demo uses one ComputationGraph with direct in-memory query indexes and real PostgreSQL, native continuous models, Server APIs and SSE.",
     "PostgreSQL retains published committed row-by-row delivery. Strict acceptance still fails only its final complete-transaction capability assertion; that assertion is not bypassed.",
     "React is consumed as a built tarball, never a source alias.",
     "Rust and UI transitive versions are recorded in their example-owned lockfiles."

@@ -148,7 +148,7 @@ test_sources_endpoint() {
 }
 
 test_queries_endpoint() {
-  local response=$(curl -s http://localhost:$SERVER_PORT/api/v1/instances/integration-test-server/queries)
+  local response=$(curl -s http://localhost:$SERVER_PORT/api/v1/instances/integration-test-server/continuous-models)
   echo "Queries response: $response"
   echo "$response" | grep -q "hello-world-from"
 }
@@ -162,7 +162,7 @@ test_query_results() {
   # Bootstrap loads data into internal state, but doesn't trigger result emission
   # We verify queries exist and are configured correctly
 
-  local response=$(curl -s http://localhost:$SERVER_PORT/api/v1/instances/integration-test-server/queries/hello-world-from)
+  local response=$(curl -s http://localhost:$SERVER_PORT/api/v1/instances/integration-test-server/continuous-models/hello-world-from)
   echo "hello-world-from query config: $response"
 
   # Verify query exists (successful response with data)
@@ -182,7 +182,7 @@ test_query_results() {
 
 test_aggregation_results() {
   # Verify aggregation query exists and is configured
-  local response=$(curl -s http://localhost:$SERVER_PORT/api/v1/instances/integration-test-server/queries/message-count)
+  local response=$(curl -s http://localhost:$SERVER_PORT/api/v1/instances/integration-test-server/continuous-models/message-count)
   echo "message-count query config: $response"
 
   if ! echo "$response" | grep -q '"success":true'; then

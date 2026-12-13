@@ -22,7 +22,7 @@ RETURN g.gpu_id AS gpu_id, g.host_id AS host_id, c.cluster_id AS cluster_id, c.r
 
 export type ArchitectureNode = {
   id: string;
-  kind: 'client' | 'service' | 'source' | 'query' | 'transformer';
+  kind: 'client' | 'service' | 'source' | 'query' | 'continuous-model';
   label: string;
   title: string;
   summary: string;
@@ -92,7 +92,7 @@ const samples = `GpuSample (selected properties) {
   busy_percent: integer
 }`;
 
-const graphNote = 'Native drasi.graph-change v1 envelopes carry ElementImage inserts/replacements, ElementPatch updates and deletes (identity-only for source and transformer deletes). These are selected decoded properties, not a JSON wire envelope.';
+const graphNote = 'Native drasi.graph-change v1 envelopes carry ElementImage inserts/replacements, ElementPatch updates and deletes (identity-only for source and continuous model deletes). These are selected decoded properties, not a JSON wire envelope.';
 const rowNote = 'Query output uses the same drasi.graph-change v1 schema: each output is a Result node whose properties are the RETURN aliases, with an identity scoped to that query output. Query ID, row kind, sequence and snapshot/progress information are scoped envelope metadata. The schema shows the RETURN-alias properties, not the envelope. Independent feeds are not an atomic multi-query snapshot.';
 
 export const architectureNodes: ArchitectureNode[] = [
@@ -150,7 +150,7 @@ export const architectureNodes: ArchitectureNode[] = [
     schema: 'Result node properties (RETURN aliases) { records: { table: string, value: table-specific record }[] }\n\nMATCH (n)\nRETURN collect({table:n.`__gpu_table`, value:<selected typed columns>}) AS records',
   },
   {
-    id: 'configuration', kind: 'transformer', label: 'NATIVE TRANSFORMER', title: 'Configuration projector',
+    id: 'configuration', kind: 'continuous-model', label: 'NATIVE CONTINUOUS MODEL', title: 'Configuration projector',
     summary: 'Typed intent for every query.', x: 1215, y: 335,
     implementation: 'configuration · gpu.lab/configuration',
     detail: 'Decodes the atomic configuration aggregate once and republishes typed input records, a FleetConfiguration context (epoch, fingerprint, complete configuration and saved plan) and per-replica PlanAssignment nodes. It makes no policy or placement decisions.',
@@ -160,17 +160,17 @@ export const architectureNodes: ArchitectureNode[] = [
     note: 'Bootstrap is fenced by the query watermark so older replayed output cannot overwrite a newer epoch.',
   },
   {
-    id: 'policy', kind: 'transformer', label: 'DRASI-CORE PLUGIN', title: 'Policy evaluator',
+    id: 'policy', kind: 'continuous-model', label: 'DRASI-CORE PLUGIN', title: 'Policy evaluator',
     summary: 'One decision per workload/cluster.', x: 945, y: 535,
     implementation: 'policy · drasi.standard/policy · Regorus',
-    detail: 'The standard policy transformer evaluates the lab\'s eligibility.rego once per placement-pairs row. Data-profile scope identifies the configured conditions; customer match, classification, purpose and region must all pass. Authority is recorded provenance, not an extra Rego permission check.',
+    detail: 'The Continuous Policy evaluates the lab\'s eligibility.rego once per placement-pairs row. Data-profile scope identifies the configured conditions; customer match, classification, purpose and region must all pass. Authority is recorded provenance, not an extra Rego permission check.',
     input: 'placement-pairs Result nodes: workload, data profile, policy and cluster facts per pair.',
     output: 'PlacementEligibility graph changes carrying the pair facts, authorization, reasons, status and policy_hash.',
     example: 'Healthy eastus capacity cannot host a workload whose customer policy allows only the configured EU regions.',
     note: 'A fictional customer agreement, not a general GDPR rule. Unknown permission is not allow. Evaluation errors stay explicit per pair.',
   },
   {
-    id: 'simulator', kind: 'transformer', label: 'QUERY + NATIVE TRANSFORMER', title: 'Telemetry simulator',
+    id: 'simulator', kind: 'continuous-model', label: 'QUERY + NATIVE CONTINUOUS MODEL', title: 'Telemetry simulator',
     summary: 'Simulated execution + telemetry.', x: 945, y: 335,
     implementation: 'simulation-inputs → simulator · gpu.lab/telemetry-simulator',
     detail: 'A context query selects the configuration snapshot; planner-policy supplies the per-pair policy decisions. The timed simulator applies the saved plan and emits simulated measurements plus application and per-replica enforcement evidence. Drasi-owned wakeups generate reports even when no input changes.',
@@ -192,7 +192,7 @@ export const architectureNodes: ArchitectureNode[] = [
     queryIds: ['placement-pairs', 'placement-gpus', 'placement-candidates'], schema: capacityQuery,
   },
   {
-    id: 'placement', kind: 'transformer', label: 'QUERIES + NATIVE TRANSFORMER', title: 'Placement planner',
+    id: 'placement', kind: 'continuous-model', label: 'QUERIES + NATIVE CONTINUOUS MODEL', title: 'Placement planner',
     summary: 'Turn the solution into a plan.', x: 405, y: 335,
     implementation: 'planner-policy · planner-solution · planner-status → placement · gpu.lab/placement-planner',
     detail: 'Reads per-pair policy decisions, the optimization solution and its status. When the solver result matches the current configuration fingerprint, plan version and epoch, it validates the complete assignment and emits a candidate plan with a move explanation; otherwise it waits.',
@@ -215,10 +215,10 @@ export const architectureNodes: ArchitectureNode[] = [
     schema: `MATCH (p:CandidatePlan) RETURN p.payload AS payload\n\nResult node properties { payload: JSON-encoded Candidate string }\n\n${candidate}`,
   },
   {
-    id: 'optimization', kind: 'transformer', label: 'DRASI-CORE PLUGIN', title: 'Optimization solver',
+    id: 'optimization', kind: 'continuous-model', label: 'DRASI-CORE PLUGIN', title: 'Optimization solver',
     summary: 'MILP placement + what-if losses.', x: 675, y: 535,
     implementation: 'solver + capacity-check · drasi.standard/optimization · good_lp 1.15.0 + microlp',
-    detail: 'Two configured instances of the standard optimization transformer. solver builds a binary assignment model (memory, demand, spread, policy) that first minimizes moves from the saved plan, then peak demand; its scenario set removes each VM and each region and re-solves. capacity-check solves the same model without the policy constraint.',
+    detail: 'Two configured instances of the Continuous Optimizer. solver builds a binary assignment model (memory, demand, spread, policy) that first minimizes moves from the saved plan, then peak demand; its scenario set removes each VM and each region and re-solves. capacity-check solves the same model without the policy constraint.',
     input: 'FleetConfiguration, PlacementGpu, PlacementCandidate and (solver only) PlacementEligibility.',
     output: 'PlacementAssignment, PlacementStatus and PlacementScenario (solver); CapacityStatus (capacity-check).',
     example: 'The fleet may be running now but unable to recover from another VM loss; healthy capacity in a denied region does not count as recovery capacity.',
@@ -256,7 +256,7 @@ export const architectureNodes: ArchitectureNode[] = [
     input: 'Query catalog/readers for snapshots; nine direct query-output edges into gpu-demo-ui.in.',
     output: 'GET /snapshot/:id and GET /events/gpu-demo on port 5400, both from the SSE reaction.',
     example: 'A ui-gpus result update reaches the existing React subscription; the card refreshes without asking the solver to recalculate.',
-    note: 'Grouped delivery infrastructure, not one transformer or a graph output from the catalog. The browser uses the pinned SDK result adapter. The separate admin UI on 8080 is not this dashboard.',
+    note: 'Grouped delivery infrastructure, not one continuous model or a graph output from the catalog. The browser uses the pinned SDK result adapter. The separate admin UI on 8080 is not this dashboard.',
   },
 ];
 

@@ -21,7 +21,7 @@ pub(crate) fn plugins() -> PluginRegistry {
     let mut plugins = PluginRegistry::new();
     crate::plugin_registry::register_core_plugins(&mut plugins).expect("core plugins");
     for definition in [
-        drasi_transformer_query::plugin(),
+        drasi_continuous_query::plugin(),
         drasi_source_mock::plugin(),
         drasi_source_http::plugin(),
         drasi_reaction_log::plugin(),
@@ -83,7 +83,7 @@ pub(crate) fn with_input_query(
     query: &str,
 ) -> (DrasiLibBuilder, InputSlot) {
     let definition = format!(
-        "version: 1\nsources:\n  input: {{kind: application}}\ntransformers:\n  items:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [input]\n    config:\n      query: {}\n",
+        "version: 1\nsources:\n  input: {{kind: application}}\ncontinuousModels:\n  items:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [input]\n    config:\n      query: {}\n",
         serde_json::to_string(query).expect("query text")
     );
     let slot = InputSlot::default();

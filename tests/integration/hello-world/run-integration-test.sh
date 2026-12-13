@@ -123,7 +123,7 @@ test_sources() {
 
 test_queries() {
   local resp
-  resp=$(curl -sf http://localhost:$SERVER_PORT/api/v1/instances/hello-world-server/queries)
+  resp=$(curl -sf http://localhost:$SERVER_PORT/api/v1/instances/hello-world-server/continuous-models)
   echo "  Queries: $resp"
   echo "$resp" | grep -q "all-sensors"
 }

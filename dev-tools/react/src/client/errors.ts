@@ -5,7 +5,8 @@
 
 const messages = {
   INSTANCE_NOT_FOUND: 'The selected Drasi instance does not exist.',
-  QUERY_NOT_FOUND: 'The referenced query does not exist.',
+  CONTINUOUS_MODEL_NOT_FOUND: 'The referenced continuous model does not exist.',
+  COMPONENT_NOT_FOUND: 'The referenced component does not exist.',
   OUTPUT_NOT_FOUND: 'The referenced graph output does not exist.',
   REACTION_NOT_FOUND: 'The referenced reaction does not exist.',
   RESOURCE_STOPPED: 'The referenced resource is stopped.',

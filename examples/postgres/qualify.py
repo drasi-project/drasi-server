@@ -58,7 +58,7 @@ class Qualification:
         suffix = ".dylib" if os.uname().sysname == "Darwin" else ".so"
         for library in libraries or [
             "drasi_source_postgres", "drasi_bootstrap_postgres",
-            "drasi_transformer_query",
+            "drasi_continuous_query",
             "drasi_reaction_log", "drasi_reaction_sse", "drasi_reaction_http",
         ]:
             source = args.plugins.resolve() / f"lib{library}{suffix}"
@@ -256,7 +256,7 @@ class Qualification:
         self.instance = definition["instance"]["id"]
         [(source_name, source)] = definition["sources"].items()
         assert source["kind"] == "drasi.postgres/changes", source["kind"]
-        queries = [query for query, entry in definition["transformers"].items()
+        queries = [query for query, entry in definition["continuousModels"].items()
                    if entry["kind"] == "drasi.query/indexed"]
         assert queries
         env = {**os.environ}

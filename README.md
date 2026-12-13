@@ -3,8 +3,8 @@
 Drasi Server is a standalone server for real-time data change processing. It
 hosts one or more DrasiLib instances. Each instance is described by one
 **graph definition**: a YAML document that names its sources, bootstrap
-providers, transformers (continuous queries included), reactions, stores and
-settings. The server loads plugins, seeds each instance from its definition,
+providers, continuous models (Continuous Queries included), reactions, stores
+and settings. The server loads plugins, seeds each instance from its definition,
 and exposes a REST API to export, apply, merge and preview definitions and to
 observe and operate the running components.
 
@@ -12,7 +12,7 @@ observe and operate the running components.
 - **One definition per instance**, the same format DrasiLib uses everywhere
 - **REST API** for applying definitions and reading the journal of configuration changes
 - **Plugins** loaded at runtime from a plugins directory or an OCI registry
-- **Continuous queries** using Cypher or GQL, through the query plugin
+- **Continuous Queries** using Cypher or GQL, through the query plugin
 - **Telemetry**: Prometheus or OTLP metrics, OTLP traces and component logs
 
 ## Table of Contents
@@ -66,7 +66,7 @@ instances:
               type: sensorReading
               sensorCount: 5
             intervalMs: 3000
-      transformers:
+      continuousModels:
         high-temp:
           kind: drasi.query/indexed
           inputs: [sensor-feed]
@@ -92,7 +92,7 @@ trusted local builds.
 ```bash
 # The instance's components
 curl http://localhost:8080/api/v1/instances/main/sources
-curl http://localhost:8080/api/v1/instances/main/queries
+curl http://localhost:8080/api/v1/instances/main/continuous-models
 
 # The instance's running state
 curl http://localhost:8080/api/v1/instances/main/runtime
@@ -352,7 +352,7 @@ instances:
         orders:
           kind: drasi.standard/mock
           config: {dataType: {type: generic}, intervalMs: 1000}
-      transformers:
+      continuousModels:
         large-orders:
           kind: drasi.query/indexed
           inputs: [orders]
@@ -392,7 +392,7 @@ Server-wide settings support environment variables as `${VAR}` or
 | `trustedIdentities` | array | `[]` | Custom trusted signer identities for plugin verification (e.g., email, URI) |
 | `plugins` | array | `[]` | Plugin references to install on startup (see [Plugins](#plugins-configuration)) |
 | `instances` | array | `[]` | The DrasiLib instances the Server hosts, each described by a graph definition (see [Instances](#instances)) |
-| `metrics` | object | none | Optional OpenTelemetry query-progress export; see below. |
+| `metrics` | object | none | Optional OpenTelemetry continuous-model progress export; see below. |
 | `telemetry` | object | none | Startup-only telemetry policy and init support; every configured capability is available, and an invalid policy fails validation and startup. See [telemetry configuration](docs/telemetry-configuration.md). |
 
 
@@ -430,7 +430,7 @@ the management listener.
 Counters, physical-queue gauges and actual evaluator/commit duration histograms
 preserve Core identities and native seconds/count units. Persistence includes
 supported commit/storage details; Debug is not a synonym for Persistence.
-New OTLP includes the existing `drasi.query.progress.sequence` gauge once on
+New OTLP includes the existing `drasi.continuous_model.progress.sequence` gauge once on
 the **same provider**, not via an additional root `metrics` exporter. Prometheus
 does not export that progress instrument.
 
@@ -472,18 +472,20 @@ can supply collector authentication. The default interval is 10,000 ms
 Programmatic callers can use `DrasiServer::with_metrics`.
 
 The `drasi.progress` instrumentation scope exports the observable gauge
-`drasi.query.progress.sequence`. Its `drasi.progress.stage` attribute distinguishes
+`drasi.continuous_model.progress.sequence`. Its `drasi.progress.stage` attribute distinguishes
 `input.committed` from `output.produced`. Input points also identify
 `drasi.input.kind` (`source` or `stream`) and `drasi.input.id`. An input that
 produces no changed result still advances committed input, not output.
 
-Every point identifies the Drasi instance, query, component generation and
-operation, query output generation, configuration hash, and whether both input
-and output progress use persistent storage. Resource attributes identify the
+Every point identifies the Drasi instance, the continuous model
+(`drasi.component.id`), its component generation and operation, its output
+generation (`drasi.output.generation`), its configuration hash
+(`drasi.component.config_hash`), and whether both input and output progress
+use persistent storage. Resource attributes identify the
 Server version, PID, and a new `service.instance.id` for each metrics runtime.
 No query text, result rows, credentials, or opaque source-position bytes are
-exported. Stopped, failed, unready, or unsupported queries are omitted, not
-reported as zero. Sequences above OTLP's signed 64-bit range are rejected with
+exported. Stopped, failed, unready, or unsupported continuous models are
+omitted, not reported as zero. Sequences above OTLP's signed 64-bit range are rejected with
 an error rather than wrapped.
 
 These are processing observations, **not a completion or exactly-once guarantee**.
@@ -699,8 +701,7 @@ created, read, changed and removed on its own:
 | Collection | Definition section |
 |---|---|
 | `sources` | `sources` |
-| `queries` | the `transformers` whose kind is a query (`drasi.query/indexed`) |
-| `transformers` | `transformers`, queries included |
+| `continuous-models` | `continuousModels`, Continuous Queries (`drasi.query/indexed`) included |
 | `reactions` | `reactions` |
 | `bootstrap-providers` | `bootstrapProviders` |
 | `services` | `services` |
@@ -746,8 +747,8 @@ resume, is refused the same way before anything is stored; such a problem also
 names the compatibility rule that refuses it (`rule`, for example `M1.a`).
 
 ```bash
-# Add a query to the instance `main`
-curl -X POST http://localhost:8080/api/v1/instances/main/queries \
+# Add a Continuous Query to the instance `main`
+curl -X POST http://localhost:8080/api/v1/instances/main/continuous-models \
   -H 'Content-Type: application/yaml' \
   --data-binary @- <<'YAML'
 name: all-sensors
@@ -758,19 +759,24 @@ config:
 YAML
 
 # Change one setting
-curl -X PATCH http://localhost:8080/api/v1/instances/main/queries/all-sensors \
+curl -X PATCH http://localhost:8080/api/v1/instances/main/continuous-models/all-sensors \
   -H 'Content-Type: application/json' \
   -d '{"description": "every sensor"}'
 
 # Remove it
-curl -X DELETE http://localhost:8080/api/v1/instances/main/queries/all-sensors
+curl -X DELETE http://localhost:8080/api/v1/instances/main/continuous-models/all-sensors
 ```
 
-Sources, queries and reactions also have their running routes:
+Every collection also has its running routes. DrasiLib starts and stops
+sources, continuous models and reactions; a bootstrap provider or a service
+runs while its instance runs, and its `start` and `stop` answer `501`
+(`OPERATION_NOT_SUPPORTED`). A missing component of any type is a `404`
+(`SOURCE_NOT_FOUND`, `CONTINUOUS_MODEL_NOT_FOUND`, `REACTION_NOT_FOUND`, or
+`COMPONENT_NOT_FOUND` for the other types).
 
 | Endpoint | Description |
 |----------|-------------|
-| `POST /api/v1/instances/{id}/{collection}/{name}/start` | Start (`sources`, `queries`, `reactions`) |
+| `POST /api/v1/instances/{id}/{collection}/{name}/start` | Start (`sources`, `continuous-models`, `reactions`) |
 | `POST /api/v1/instances/{id}/{collection}/{name}/stop` | Stop |
 | `GET /api/v1/instances/{id}/{collection}/{name}/events` | Lifecycle events (`?limit=`) |
 | `GET /api/v1/instances/{id}/{collection}/{name}/events/stream` | Lifecycle events (SSE) |
@@ -797,7 +803,7 @@ Sources, queries and reactions also have their running routes:
 |----------|-------------|
 | `GET /api/v1/plugins` | Loaded plugins |
 | `GET /api/v1/plugins/{pluginId}` | One plugin |
-| `GET /api/v1/plugins/kinds` | Every registered kind, grouped by the definition section its entries are written in (`sources`, `transformers`, `reactions`, `bootstrapProviders`, `services`, `storage`, `secretStores`, `identityProviders`), each with its four `capabilities` lists: what every instance `provides` and `requires`, and what one `mayProvide` or `mayRequire` depending on its configuration (for example `persistence`, `stableComponentIds`) |
+| `GET /api/v1/plugins/kinds` | Every registered kind, grouped by the definition section its entries are written in (`sources`, `continuousModels`, `reactions`, `bootstrapProviders`, `services`, `storage`, `secretStores`, `identityProviders`), each with its four `capabilities` lists: what every instance `provides` and `requires`, and what one `mayProvide` or `mayRequire` depending on its configuration (for example `persistence`, `stableComponentIds`) |
 | `GET /api/v1/plugins/kinds/{kind}/schema` | The `config` schema of a component kind, per version |
 | `POST /api/v1/plugins/load` | Load a library from the plugins directory |
 | `POST /api/v1/plugins/install` | Install a plugin from a registry and load it |
@@ -822,7 +828,7 @@ component, each problem at its location:
   "issues": [
     { "location": "sources.orders.confg", "message": "unknown field `confg` ..." },
     {
-      "location": "transformers.totals.storage",
+      "location": "continuousModels.totals.storage",
       "message": "`totals` keeps data in `main`, which provides `persistence`, and requires `stableComponentIds` [M1.i]; ...",
       "rule": "M1.i"
     }
@@ -848,8 +854,8 @@ component, each problem at its location:
 
 The Web UI (`/ui`) shows each instance's graph and works on its definition:
 
-- **Canvas and components**: every source, query, reaction, transformer,
-  bootstrap provider and service entry with its status (from `/runtime` and
+- **Canvas and components**: every source, Continuous Query, other
+  continuous model, reaction, bootstrap provider and service entry with its status (from `/runtime` and
   the component event stream), and the inputs between them.
 - **Add and edit**: forms built from each kind's settings in
   `GET /api/v1/instances/{instanceId}/definition/schema`, or the entry as
@@ -859,7 +865,7 @@ The Web UI (`/ui`) shows each instance's graph and works on its definition:
   replacing the definition, guarded by the revision it was read at.
 - **History**: the definition's changes (`GET .../changes`).
 - **Push**: push data to an HTTP source through Server.
-- **Live views**: a query's node shows its rows while it is expanded. The
+- **Live views**: a Continuous Query's node shows its rows while it is expanded. The
   Server serves results only through reactions: each instance has one SSE
   reaction of the Server's own, `drasi-server.live-view`, which reads the
   components that have an open view. It listens on the loopback address and

@@ -39,7 +39,7 @@ const definitionSchema = {
   properties: {
     version: { type: 'integer' },
     sources: { type: 'object', additionalProperties: { $ref: '#/definitions/ComponentEntry' } },
-    transformers: { type: 'object', additionalProperties: { $ref: '#/definitions/ComponentEntry' } },
+    continuousModels: { type: 'object', additionalProperties: { $ref: '#/definitions/ComponentEntry' } },
   },
   definitions: {
     ComponentEntry: {
@@ -64,7 +64,7 @@ instances:
         sensors:
           kind: drasi.standard/mock
           config: {intervalMs: 1000}
-      transformers:
+      continuousModels:
         hot:
           kind: drasi.query/indexed
           inputs: [sensors]
@@ -94,7 +94,7 @@ suite('Graph definitions', () => {
   test('finds the components of inline and file definitions with their instance', () => {
     const [definition] = findDefinitions(serverConfig);
     assert.strictEqual(definition.instanceId, 'demo');
-    assert.deepStrictEqual(definition.entries.map((entry) => [entry.collection, entry.name]), [['sources', 'sensors'], ['transformers', 'hot']]);
+    assert.deepStrictEqual(definition.entries.map((entry) => [entry.collection, entry.name]), [['sources', 'sensors'], ['continuous-models', 'hot']]);
     assert.deepStrictEqual(definition.entries[1].entry, { kind: 'drasi.query/indexed', inputs: ['sensors'], config: { query: 'MATCH (s) RETURN s' } });
     assert.ok(serverConfig.slice(definition.entries[0].range.start).startsWith('sensors:'));
     const [file] = findDefinitions('version: 1\nbootstrapProviders:\n  seed: {kind: drasi.standard/mock-bootstrap}\n');
@@ -103,11 +103,11 @@ suite('Graph definitions', () => {
   });
 
   test('locates a problem the Server reports at its field', () => {
-    assert.deepStrictEqual(locationPath('transformers.hot.inputs[0]'), ['transformers', 'hot', 'inputs', 0]);
+    assert.deepStrictEqual(locationPath('continuousModels.hot.inputs[0]'), ['continuousModels', 'hot', 'inputs', 0]);
     const [definition] = findDefinitions(serverConfig);
-    const input = locate(definition, 'transformers.hot.inputs[0]');
+    const input = locate(definition, 'continuousModels.hot.inputs[0]');
     assert.strictEqual(serverConfig.slice(input.start, input.end), 'sensors');
-    const missing = locate(definition, 'transformers.hot.config.nodes');
+    const missing = locate(definition, 'continuousModels.hot.config.nodes');
     assert.ok(serverConfig.slice(missing.start, missing.end).startsWith('{query:'));
   });
 
@@ -115,13 +115,13 @@ suite('Graph definitions', () => {
     const lines = summarizeChange({
       revision: 2, fromRevision: 1, requestId: 'r',
       operations: [
-        { op: 'added', record: { record: 'component', id: 'c1', name: 'hot', role: 'Transformer', kind: 'drasi.query/indexed' } },
-        { op: 'added', record: { record: 'connection', producer: 's1', outputPort: 'out', consumer: 'c1', inputPort: 'in' } },
+        { op: 'added', record: { record: 'component', id: 'c1', name: 'hot', role: 'continuousModel', kind: 'drasi.query/indexed' } },
+        { op: 'added', record: { record: 'connection', producer: 's1', outputPort: 'out', subscriber: 'c1', inputPort: 'in' } },
         { op: 'added', record: { record: 'resource', id: 'processing/c1' } },
       ],
     }, new Map([['s1', 'sensors']]));
     assert.deepStrictEqual(lines, [
-      'Added transformer hot (drasi.query/indexed)',
+      'Added continuous model hot (drasi.query/indexed)',
       'Connected sensors.out → hot.in',
       'Added 1 derived resource',
     ]);

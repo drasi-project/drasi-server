@@ -1224,6 +1224,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-continuous-optimizer"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-plugin-sdk",
+ "good_lp",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-continuous-policy"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-plugin-sdk",
+ "regorus",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "drasi-continuous-query"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "drasi-core",
+ "drasi-middleware",
+ "drasi-plugin-sdk",
+ "drasi-query-common",
+ "log",
+ "ordered-float",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "drasi-contracts"
 version = "0.11.3"
 dependencies = [
@@ -1759,52 +1805,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-transformer-optimization"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-plugin-sdk",
- "good_lp",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-transformer-policy"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-plugin-sdk",
- "regorus",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "drasi-transformer-query"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-stream",
- "async-trait",
- "bytes",
- "chrono",
- "drasi-core",
- "drasi-middleware",
- "drasi-plugin-sdk",
- "drasi-query-common",
- "log",
- "ordered-float",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2319,6 +2319,9 @@ dependencies = [
  "axum 0.7.9",
  "chrono",
  "drasi-bootstrap-postgres",
+ "drasi-continuous-optimizer",
+ "drasi-continuous-policy",
+ "drasi-continuous-query",
  "drasi-core",
  "drasi-host-sdk",
  "drasi-index-rocksdb",
@@ -2328,9 +2331,6 @@ dependencies = [
  "drasi-reaction-sse",
  "drasi-server",
  "drasi-source-postgres",
- "drasi-transformer-optimization",
- "drasi-transformer-policy",
- "drasi-transformer-query",
  "futures-util",
  "gpu-contracts",
  "gpu-control",

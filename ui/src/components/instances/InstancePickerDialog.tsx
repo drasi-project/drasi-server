@@ -43,7 +43,7 @@ export default function InstancePickerDialog({
                 {inst.id}
               </span>
               <span className="text-[10px] text-drasi-text-secondary text-center leading-tight">
-                {inst.source_count}S · {inst.query_count}Q · {inst.reaction_count}R
+                {inst.source_count}S · {inst.continuous_model_count}M · {inst.reaction_count}R
               </span>
             </button>
           ))}

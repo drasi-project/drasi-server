@@ -465,7 +465,7 @@ async fn normal_source_log_sse_shutdown(owned_logging: bool) -> Result<()> {
                     .context("missing SSE log payload")?;
                 let payload: serde_json::Value = serde_json::from_str(data)?;
                 assert_eq!(payload["componentId"], component_id.as_str());
-                assert_eq!(payload["componentType"], "Source");
+                assert_eq!(payload["componentType"], "source");
                 assert_eq!(payload["level"], "Info");
                 return Ok::<_, anyhow::Error>(());
             }
@@ -738,7 +738,7 @@ fn with_gated_input(
     let mut definition = "version: 1\nsources:\n  input: {kind: application}\n".to_string();
     if let Some(query) = query {
         definition.push_str(&format!(
-            "transformers:\n  items:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [input]\n    config: {{query: {}}}\n",
+            "continuousModels:\n  items:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [input]\n    config: {{query: {}}}\n",
             serde_json::to_string(query).expect("query text")
         ));
     }

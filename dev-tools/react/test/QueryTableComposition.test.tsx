@@ -123,10 +123,10 @@ it('lets shared-error slots recover initialization using the provider retry, not
   render(<DrasiProvider {...refs} fetch={server.fetch} eventSourceFactory={stream.create}>
     <QueryTable {...props} renderError={renderError} />
   </DrasiProvider>);
-  await screen.findByRole('button', { name: 'Retry QUERY_NOT_FOUND' });
+  await screen.findByRole('button', { name: 'Retry CONTINUOUS_MODEL_NOT_FOUND' });
   expect(stream.instances).toHaveLength(0);
   server.missing = null;
-  fireEvent.click(screen.getByRole('button', { name: 'Retry QUERY_NOT_FOUND' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Retry CONTINUOUS_MODEL_NOT_FOUND' }));
   await waitFor(() => expect(stream.instances).toHaveLength(1));
   act(() => stream.instances[0].open());
   await screen.findByText('12');

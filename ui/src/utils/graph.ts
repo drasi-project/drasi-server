@@ -14,7 +14,7 @@ export interface GraphComponent {
   name: string;
   section: Section;
   entry: ComponentEntry;
-  /** Whether the component is a query transformer (it has results). */
+  /** Whether the component is a Continuous Query (it has results). */
   query: boolean;
   id?: string;
   /** Absent while the graph has not built the component. */
@@ -26,7 +26,6 @@ export interface GraphComponent {
 export function graphComponents(
   definition: GraphDefinition | null,
   runtime: InstanceRuntime | null,
-  queryNames: Set<string>,
 ): GraphComponent[] {
   if (!definition) return [];
   const running = new Map((runtime?.components ?? []).map((component) => [component.name, component]));
@@ -37,7 +36,7 @@ export function graphComponents(
         name,
         section,
         entry,
-        query: section === "transformers" && (queryNames.has(name) || state?.role === "query"),
+        query: section === "continuousModels" && state?.role === "continuousQuery",
         id: state?.id,
         status: state?.status,
         errorMessage: state?.errorMessage,
@@ -74,11 +73,11 @@ export interface PipelineData {
 export function canvasComponentType(component: Pick<GraphComponent, "section" | "query">): CanvasComponentType {
   if (component.section === "sources") return "source";
   if (component.section === "reactions") return "reaction";
-  if (component.section === "transformers" && component.query) return "query";
+  if (component.section === "continuousModels" && component.query) return "query";
   return "component";
 }
 
-/** The query text of a query transformer. */
+/** The query text of a Continuous Query. */
 export function queryText(component: GraphComponent): string | undefined {
   const query = component.entry.config?.query;
   return typeof query === "string" ? query : undefined;
@@ -98,7 +97,7 @@ export function bootstrapProvider(component: GraphComponent): string | undefined
 export const SECTION_COLORS: Record<Section | "query", string> = {
   sources: "#22c55e",
   query: "#3b82f6",
-  transformers: "#f59e0b",
+  continuousModels: "#f59e0b",
   reactions: "#8b5cf6",
   bootstrapProviders: "#14b8a6",
   services: "#06b6d4",
@@ -175,9 +174,9 @@ export function layoutFlowNodes(
   dimensions: (node: Node) => { width: number; height: number } = getNodeDimensions,
 ): Node[] {
   const visible = nodes.filter((n) => !n.hidden);
-  const isProcessing = (node: Node) => node.data.section === "transformers";
+  const isProcessing = (node: Node) => node.data.section === "continuousModels";
   const processingGroup = visible.find(isProcessing)?.id;
-  // Treat queries and transformers as one layout group, without changing real edges.
+  // Treat every continuous model as one layout group, without changing real edges.
   const groups = new Map(visible.map((node) => [
     node.id,
     isProcessing(node) ? processingGroup ?? node.id : node.id,

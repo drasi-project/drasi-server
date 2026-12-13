@@ -59,7 +59,7 @@ instances:
             host: 127.0.0.1
             port: 50051
             timeoutMs: 10000
-      transformers:
+      continuousModels:
         stream-data:
           kind: drasi.query/indexed
           inputs: [grpc-stream]

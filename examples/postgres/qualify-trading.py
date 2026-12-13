@@ -23,7 +23,7 @@ class Trading(Qualification):
     def __init__(self, args):
         super().__init__(args, [
             "drasi_source_postgres", "drasi_bootstrap_postgres",
-            "drasi_transformer_query",
+            "drasi_continuous_query",
             "drasi_source_http", "drasi_bootstrap_http", "drasi_reaction_sse",
         ])
         self.api_process = None
@@ -139,7 +139,7 @@ class Trading(Qualification):
         assert sources == {"price-feed": "drasi.network/http-source",
                            "postgres-stocks": "drasi.postgres/changes",
                            "postgres-broker": "drasi.postgres/changes"}, sources
-        queries = [name for name, entry in definition["data"]["transformers"].items()
+        queries = [name for name, entry in definition["data"]["continuousModels"].items()
                    if entry["kind"] == "drasi.query/indexed"]
         assert len(queries) == 11, queries
         assert sorted(definition["data"]["reactions"]["sse-stream"]["inputs"]) == sorted(queries)

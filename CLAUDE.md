@@ -36,8 +36,9 @@ Plugins are loaded at runtime as cdylib shared libraries (`.so`/`.dylib`/`.dll`)
 
 Trading's native `./start-demo.sh` defaults to local mode and requires the matched build from `examples/trading/build-local-plugins.sh`: the native query plugin, PostgreSQL/HTTP source and bootstrap libraries, and the existing SSE output adapter. The build generates the canonical native group from actual factory metadata and the app's query definitions; secret settings remain references. Startup checks source/binary fingerprints, starts an empty instance, and lets the app install its complete fixed-member group before live prices begin. It rejects registry fallback and never recreates configured slots. The ownership-checked Learning tutorial launcher runs this same application with isolated loopback ports and disposable data. Older registry-based devcontainer preparation alone is not the native Trading build. `scripts/install_plugins.py` still supports its separately reviewed registry groups; their historical versions do not describe the current local native ABI or factories. Python 3.11 or later is required. See `docs/main-runtime-integration.md` for provenance and upgrade boundaries.
 
-A query is a transformer of kind `drasi.query/indexed`, from the query plugin
-(`drasi-transformer-query`). Include it in local plugin bundles. The RocksDB
+A Continuous Query is a continuous model of kind `drasi.query/indexed`, from
+the query plugin (`drasi-continuous-query`). Include it in local plugin
+bundles. The RocksDB
 index provider (`drasi.rocksdb/indexes`) is linked into the Server and
 registered with every plugin registry it loads (`register_core_plugins`).
 
@@ -90,7 +91,7 @@ This repository contains only the server wrapper functionality:
 The actual data processing functionality is provided by drasi-lib:
 
 1. **Sources** - Data ingestion from various systems (PostgreSQL, HTTP, gRPC, etc.)
-2. **Queries** - Continuous Cypher queries over data with joins and bootstrap
+2. **Continuous models** - Components that keep state up to date from changes on their inputs; Continuous Queries (Cypher or GQL, with joins and bootstrap) are the common kind
 3. **Reactions** - Automated responses to changes (webhooks, SSE, logging, etc.)
 4. **ComputationGraph** - The only runtime, owning component nodes, pipes, and lifecycle
 5. **Plugin adapters** - Bridge existing Source/Reaction implementations into graph nodes
@@ -98,9 +99,9 @@ The actual data processing functionality is provided by drasi-lib:
 ### Data Flow Architecture
 
 ```
-Source adapters → Graph pipes → Query nodes → Graph pipes → Reaction adapters
-        ↓                           ↓
- Bootstrap data                Query results
+Source adapters → Graph pipes → Continuous model nodes → Graph pipes → Reaction adapters
+        ↓                                ↓
+ Bootstrap data                  Continuous model output
 ```
 
 ### Channel Communication
@@ -147,7 +148,7 @@ instances:
         sensors:
           kind: drasi.standard/mock
           config: {dataType: {type: sensorReading}, intervalMs: 1000}
-      transformers:
+      continuousModels:
         high-temp:
           kind: drasi.query/indexed
           inputs: [sensors]
@@ -263,9 +264,9 @@ The server exposes a versioned REST API on port 8080 by default. All API endpoin
 
 ### Components (Instance-Specific)
 
-Each component type has a collection: `sources`, `queries` (the query
-transformers), `transformers`, `reactions`, `bootstrap-providers` and
-`services` (`src/api/v1/handlers/entry_handlers.rs`). Each has list, `POST`
+Each component type has a collection: `sources`, `continuous-models` (every
+continuous model, Continuous Queries included), `reactions`,
+`bootstrap-providers` and `services` (`src/api/v1/handlers/entry_handlers.rs`). Each has list, `POST`
 create, get, `PUT` replace, `PATCH` (JSON merge patch), `DELETE` and
 `{name}/status`. A component's body is its definition entry with its `name`.
 Create, replace and update merge that one entry (`ApplyMode::Merge`); a
@@ -273,12 +274,17 @@ removal applies the exported definition without it (`ApplyMode::Replace`) at
 the revision it was exported from. Every edit takes `requestId` and
 `expectedRevision`, a removal `retire=true`, a create, replace or update
 `replace=true` or `restart=true` (the directive names the component), and
-returns the revision and the change. A removal deletes the component with everything it holds. `sources`, `queries` and `reactions` also have
-`start`, `stop`, `events`, `events/stream`, `logs`, `logs/stream`; sources
-have `push`, a proxy to a
+returns the revision and the change. A removal deletes the component with everything it holds. Every collection
+also has `start`, `stop`, `events`, `events/stream`, `logs`, `logs/stream`
+(`src/api/v1/handlers/component_handlers.rs`). DrasiLib starts and stops
+sources, continuous models and reactions; a bootstrap provider's or service's
+`start` and `stop` answer `OPERATION_NOT_SUPPORTED` (501), and their events and
+logs are read by the component's ID. A missing component of any type is a 404
+(`SOURCE_NOT_FOUND`, `CONTINUOUS_MODEL_NOT_FOUND`, `REACTION_NOT_FOUND`,
+otherwise `COMPONENT_NOT_FOUND`). Sources have `push`, a proxy to a
 `drasi.network/http-source` listener (`source_push.rs`). Refused bodies
 return `issues`, each at its location in the definition. The Server serves no
-query results: a client reads them from a reaction (for a browser or program,
+continuous model results: a client reads them from a reaction (for a browser or program,
 a `drasi.network/sse-reaction` and its `/events` and `/snapshot/{alias}`
 routes).
 

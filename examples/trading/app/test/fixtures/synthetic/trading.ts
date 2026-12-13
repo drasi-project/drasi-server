@@ -108,7 +108,7 @@ function requiredNumber(body: FixtureRow, key: string): number {
 
 export class SyntheticTrading {
   readonly requests: FixtureRequest[] = [];
-  /** The instance's transformers (Trading's queries), by name. */
+  /** The instance's continuous models (Trading's queries), by name. */
   readonly queries = new Map<string, FixtureEntry>();
   readonly queryStatuses = new Map<string, string>();
   instanceId = 'trading-server';
@@ -268,21 +268,21 @@ export class SyntheticTrading {
         return { status: 409, body: { code: 'CONFIGURATION_CONFLICT', message: 'revision conflict' } };
       }
       const collections = Object.keys(body);
-      if (body.version !== 1 || collections.some(key => !['version', 'transformers', 'reactions'].includes(key))) {
+      if (body.version !== 1 || collections.some(key => !['version', 'continuousModels', 'reactions'].includes(key))) {
         return { status: 400, body: { code: 'INVALID_DEFINITION', message: 'Unexpected definition' } };
       }
-      const transformers = (body.transformers ?? {}) as Record<string, FixtureEntry>;
+      const models = (body.continuousModels ?? {}) as Record<string, FixtureEntry>;
       const reactions = (body.reactions ?? {}) as Record<string, FixtureEntry>;
       const changed = (current: FixtureEntry | null | undefined, next: FixtureEntry) =>
         current !== null && current !== undefined && JSON.stringify(current) !== JSON.stringify(next);
       // The fixture admits only additions; the app never rewrites an existing entry.
-      if (Object.entries(transformers).some(([id, entry]) => changed(this.queries.get(id), entry)) ||
+      if (Object.entries(models).some(([id, entry]) => changed(this.queries.get(id), entry)) ||
           Object.keys(reactions).some(id => id !== 'sse-stream') ||
           (reactions['sse-stream'] && changed(this.reaction, reactions['sse-stream']))) {
         return { status: 400, body: { code: 'UNEXPECTED_UPDATE', message: 'Merge would update an entry' } };
       }
       let added = 0;
-      for (const [id, entry] of Object.entries(transformers)) {
+      for (const [id, entry] of Object.entries(models)) {
         if (this.queries.has(id)) continue;
         this.queries.set(id, structuredClone(entry));
         this.queryStatuses.set(id, 'Running');
@@ -297,17 +297,17 @@ export class SyntheticTrading {
       if (added) this.revision += 1;
       return ok({ receipt: { revision: this.revision }, change: { revision: this.revision, fromRevision, operations: [] } });
     }
-    const query = path.match(/^\/api\/v1\/queries\/([^/?]+)(\/start|\/status)?$/);
+    const query = path.match(/^\/api\/v1\/continuous-models\/([^/?]+)(\/start|\/status)?$/);
     if (query?.[2] === '/start' && method === 'POST') {
-      if (!this.queries.has(query[1])) return { status: 404, body: { code: 'QUERY_NOT_FOUND' } };
+      if (!this.queries.has(query[1])) return { status: 404, body: { code: 'CONTINUOUS_MODEL_NOT_FOUND' } };
       this.queryStatuses.set(query[1], 'Running');
       return ok({ message: 'Started' });
     }
     if (query && method === 'GET') {
-      if (!this.queries.has(query[1])) return { status: 404, body: { code: 'QUERY_NOT_FOUND', message: 'Not found' } };
+      if (!this.queries.has(query[1])) return { status: 404, body: { code: 'CONTINUOUS_MODEL_NOT_FOUND', message: 'Not found' } };
       if (query[2] === '/status') {
         return ok({
-          name: query[1], id: componentId(query[1]), role: 'query',
+          name: query[1], id: componentId(query[1]), role: 'continuousQuery',
           status: this.queryStatuses.get(query[1]) ?? 'Running',
         });
       }

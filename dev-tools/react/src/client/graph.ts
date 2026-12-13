@@ -11,8 +11,8 @@ import type {
 } from './types';
 
 /*
- * Standard graph changes from an SSE reaction, from any producer (a source, a
- * transformer or a query). Each change states its real operation, its canonical
+ * Standard graph changes from an SSE reaction, from any producer (a source or
+ * a continuous model, a Continuous Query among them). Each change states its real operation, its canonical
  * element identity and only the images the record carries. The row state that
  * applies them lives here, in the client; the server keeps none.
  */

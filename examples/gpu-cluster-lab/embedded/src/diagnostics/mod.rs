@@ -42,9 +42,9 @@ const MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// The names of the queries of the lab's definition.
 fn query_inventory() -> Result<BTreeSet<String>> {
     let definition: Value = serde_yaml::from_str(super::DEFINITION)?;
-    Ok(definition["transformers"]
+    Ok(definition["continuousModels"]
         .as_object()
-        .context("the lab's definition has no transformers")?
+        .context("the lab's definition has no continuous models")?
         .iter()
         .filter(|(_, entry)| entry["kind"] == "drasi.query/indexed")
         .map(|(name, _)| name.clone())
@@ -99,7 +99,7 @@ pub fn enabled() -> Result<bool> {
 /// The diagnostic predicate queries, over the lab's UI query texts.
 fn definitions(definition: &Value) -> Result<Vec<(&'static str, String)>> {
     let text = |name: &str| {
-        definition["transformers"][name]["config"]["query"]
+        definition["continuousModels"][name]["config"]["query"]
             .as_str()
             .with_context(|| format!("{name} has no query text"))
             .map(str::to_owned)
@@ -143,13 +143,13 @@ fn definitions(definition: &Value) -> Result<Vec<(&'static str, String)>> {
 /// Adds the enabled diagnostics to the lab's definition.
 pub fn extend(definition: &mut Value) -> Result<()> {
     if enabled()? {
-        let joins = definition["transformers"]["ui-workloads"]["config"]["joins"].clone();
+        let joins = definition["continuousModels"]["ui-workloads"]["config"]["joins"].clone();
         for (name, query) in definitions(definition)? {
             let mut config = json!({"query": query, "outboxCapacity": 128});
             if name != QUERIES[0] {
                 config["joins"] = joins.clone();
             }
-            definition["transformers"][name] = json!({
+            definition["continuousModels"][name] = json!({
                 "kind": "drasi.query/indexed",
                 "inputs": PRODUCERS,
                 "config": config,

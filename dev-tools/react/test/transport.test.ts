@@ -215,7 +215,7 @@ describe('shared read-only transport/auth policy', () => {
   it('does not follow a redirect into another instance or accept another component\'s entry', async () => {
     const { client, server } = setup();
     server.fetch.mockResolvedValueOnce(new Response(null, {
-      status: 302, headers: { Location: 'https://drasi.invalid/api/v1/instances/other/queries/stocks' },
+      status: 302, headers: { Location: 'https://drasi.invalid/api/v1/instances/other/continuous-models/stocks' },
     }));
     await expect(client.getQuery('stocks')).rejects.toMatchObject({ code: 'INCOMPATIBLE_RESOURCE', retryable: false });
     expect(server.fetch).toHaveBeenCalledOnce();

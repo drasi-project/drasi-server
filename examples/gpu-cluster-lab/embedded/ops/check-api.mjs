@@ -46,7 +46,7 @@ try {
   assert.match(await html.text(), /GPU Cluster Lab/);
   assert.equal((await fetch(`${origin}/api/state`)).status, 405);
   assert.equal((await fetch(`${origin}/api/v1/instances/gpu-demo/secrets?view=full`)).status, 404);
-  assert.equal((await fetch(`${origin}/api/v1/instances/gpu-demo/queries/ui-gpus`)).status, 503);
+  assert.equal((await fetch(`${origin}/api/v1/instances/gpu-demo/continuous-models/ui-gpus`)).status, 503);
   assert.equal((await fetch(`${origin}/events/gpu-demo`)).status, 503);
   const csrf = await (await fetch(`${origin}/api/csrf`)).json();
   const body = { name: 'http-check', profile_id: 'chat-v1', data_profile_id: 'customer-eu-documents',

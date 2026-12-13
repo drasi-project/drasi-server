@@ -533,7 +533,7 @@ async fn write_plan(
     {
         return Err(ApiError::conflict("Plan or configuration changed"));
     }
-    // Decisions come from the policy transformer; the writer checks that the
+    // Decisions come from the Continuous Policy; the writer checks that the
     // carried assessment is intact, complete and current for this configuration.
     let policy: Assessment = serde_json::from_value(c.decision_details["policy"].clone())
         .map_err(|e| ApiError::invalid(format!("candidate policy evidence: {e}")))?;
@@ -703,7 +703,7 @@ async fn proxy(
 ) -> ApiResult<Response> {
     let _guard = available(&app).await?;
     let parts: Vec<_> = path.split('/').collect();
-    let query = parts.first() == Some(&"queries")
+    let query = parts.first() == Some(&"continuous-models")
         && parts.get(1).is_some_and(|id| UI_QUERIES.contains(id))
         && (parts.len() == 2 || (parts.len() == 3 && parts[2] == "status"));
     // The browser binding checks the running graph and the SSE reaction's entry.

@@ -102,7 +102,7 @@ pub struct MetricsInspection {
     pub path: Option<String>,
 }
 
-/// Relative templates for the existing source, query and reaction log routes.
+/// Relative templates of the component log routes, for every collection.
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LogsInspection {

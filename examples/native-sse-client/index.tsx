@@ -17,12 +17,12 @@ function requireRunning(component: Record<string, unknown>, resourceId?: string)
 /**
  * One graph output the browser reads: its `id` (the input's label in the SSE
  * reaction, which is the producer's name unless the input sets `as`), and the
- * component and output port that produce its data. A source, a transformer or a
- * query may be an output.
+ * component and output port that produce its data. A source or a continuous
+ * model (a Continuous Query among them) may be an output.
  */
 export type NativeOutput = { readonly id: string; readonly component: string; readonly port: string };
 
-const OUTPUT_ROLES = ['source', 'transformer', 'query'];
+const OUTPUT_ROLES = ['source', 'continuousModel', 'continuousQuery'];
 const SSE_REACTION_KIND = 'drasi.network/sse-reaction';
 
 function data(value: unknown): Record<string, unknown> {
@@ -75,7 +75,7 @@ export function validateNativeSseGraph(
 }
 
 // The SDK's default validator reads queries and their status one by one; this
-// example validates any graph output (a source, a transformer or a query) from
+// example validates any graph output (a source or a continuous model) from
 // the instance's running state and the reaction's entry.
 type NativeOptions = {
   origin: string; instanceId: string; outputs: readonly NativeOutput[]; reactionId: string; endpoint: string;

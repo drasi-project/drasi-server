@@ -125,7 +125,7 @@ instances:
                       number: '{{payload.issue.number}}'
                       state: '{{payload.issue.state}}'
                       url: '{{payload.issue.html_url}}'
-      transformers:
+      continuousModels:
         recent-pushes:
           kind: drasi.query/indexed
           inputs: [github-webhooks]

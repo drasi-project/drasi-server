@@ -155,7 +155,7 @@ impl From<&drasi_contracts::KindCapabilities> for KindCapabilitiesDto {
 #[serde(rename_all = "camelCase")]
 pub struct PluginKindsResponse {
     pub sources: Vec<KindDto>,
-    pub transformers: Vec<KindDto>,
+    pub continuous_models: Vec<KindDto>,
     pub reactions: Vec<KindDto>,
     pub bootstrap_providers: Vec<KindDto>,
     pub services: Vec<KindDto>,
@@ -280,7 +280,7 @@ pub async fn list_kinds(
         let section = match entry.category {
             PluginCategory::Component => match roles.get(&entry.kind) {
                 Some(ComponentRole::Source) => &mut response.sources,
-                Some(ComponentRole::Transformer) => &mut response.transformers,
+                Some(ComponentRole::ContinuousModel) => &mut response.continuous_models,
                 Some(ComponentRole::Reaction) => &mut response.reactions,
                 Some(ComponentRole::BootstrapProvider) => &mut response.bootstrap_providers,
                 Some(ComponentRole::Service) => &mut response.services,
@@ -702,7 +702,7 @@ mod tests {
                 .map(|(section, _)| section.as_str())
         };
         assert_eq!(section("drasi.standard/mock"), Some("sources"));
-        assert_eq!(section("drasi.query/indexed"), Some("transformers"));
+        assert_eq!(section("drasi.query/indexed"), Some("continuousModels"));
         assert_eq!(section("drasi.standard/log"), Some("reactions"));
         assert_eq!(
             section("drasi.standard/mock-bootstrap"),
@@ -754,7 +754,7 @@ mod tests {
         let none: Vec<String> = Vec::new();
         let cases: [(&str, &str, [Vec<&str>; 4]); 4] = [
             (
-                "transformers",
+                "continuousModels",
                 "drasi.query/indexed",
                 [
                     vec!["connection startingState at output:out"],

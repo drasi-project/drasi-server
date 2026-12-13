@@ -56,7 +56,7 @@ export const TRADING_QUERIES: TradingQueryDefinition[] = ALL_QUERIES.map(({ id, 
 }));
 export const TRADING_QUERY_IDS = TRADING_QUERIES.map(query => query.id);
 
-/** A query's definition entry: a `drasi.query/indexed` transformer. */
+/** A query's definition entry: a Continuous Query (`drasi.query/indexed`). */
 export function tradingQueryEntry(query: TradingQueryDefinition) {
   return {
     kind: 'drasi.query/indexed',
@@ -93,7 +93,7 @@ export const TRADING_REACTION = {
 /** The components the app merges into the Trading instance's definition. */
 export const TRADING_DEFINITION = {
   version: 1,
-  transformers: Object.fromEntries(TRADING_QUERIES.map(query => [query.id, tradingQueryEntry(query)])),
+  continuousModels: Object.fromEntries(TRADING_QUERIES.map(query => [query.id, tradingQueryEntry(query)])),
   reactions: { [TRADING_REACTION.id]: TRADING_REACTION.entry },
 };
 

@@ -130,8 +130,8 @@ export class DrasiClient {
     return this.listComponents('sources');
   }
 
-  async listQueries(): Promise<ComponentListItem[]> {
-    return this.listComponents('queries');
+  async listContinuousModels(): Promise<ComponentListItem[]> {
+    return this.listComponents('continuous-models');
   }
 
   async listReactions(): Promise<ComponentListItem[]> {
@@ -146,9 +146,9 @@ export class DrasiClient {
     }
   }
 
-  async deleteQuery(id: string) {
+  async deleteContinuousModel(id: string) {
     const instanceId = await this.getCurrentInstanceId();
-    const res = await this.delete<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/queries/${id}`);
+    const res = await this.delete<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/continuous-models/${id}`);
     if (!res.data?.success) {
       throw failure(res);
     }
@@ -178,17 +178,17 @@ export class DrasiClient {
     }
   }
 
-  async startQuery(id: string) {
+  async startContinuousModel(id: string) {
     const instanceId = await this.getCurrentInstanceId();
-    const res = await this.post<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/queries/${id}/start`);
+    const res = await this.post<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/continuous-models/${id}/start`);
     if (!res.data?.success) {
       throw failure(res);
     }
   }
 
-  async stopQuery(id: string) {
+  async stopContinuousModel(id: string) {
     const instanceId = await this.getCurrentInstanceId();
-    const res = await this.post<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/queries/${id}/stop`);
+    const res = await this.post<ApiResponse<any>>(`${this.apiBase}/instances/${instanceId}/continuous-models/${id}/stop`);
     if (!res.data?.success) {
       throw failure(res);
     }
@@ -231,10 +231,10 @@ export class DrasiClient {
     return res.data.data ?? [];
   }
 
-  async getQueryEvents(id: string, limit = 100): Promise<ComponentEvent[]> {
+  async getContinuousModelEvents(id: string, limit = 100): Promise<ComponentEvent[]> {
     const instanceId = await this.getCurrentInstanceId();
     const res = await this.get<ApiResponse<ComponentEvent[]>>(
-      `${this.apiBase}/instances/${instanceId}/queries/${id}/events?limit=${limit}`
+      `${this.apiBase}/instances/${instanceId}/continuous-models/${id}/events?limit=${limit}`
     );
     if (!res.data?.success) {
       throw failure(res);
@@ -264,10 +264,10 @@ export class DrasiClient {
     return res.data.data ?? [];
   }
 
-  async getQueryLogs(id: string, limit = 100): Promise<LogMessage[]> {
+  async getContinuousModelLogs(id: string, limit = 100): Promise<LogMessage[]> {
     const instanceId = await this.getCurrentInstanceId();
     const res = await this.get<ApiResponse<LogMessage[]>>(
-      `${this.apiBase}/instances/${instanceId}/queries/${id}/logs?limit=${limit}`
+      `${this.apiBase}/instances/${instanceId}/continuous-models/${id}/logs?limit=${limit}`
     );
     if (!res.data?.success) {
       throw failure(res);
@@ -294,12 +294,12 @@ export class DrasiClient {
     return `${this.baseUrl}${this.apiBase}/instances/${instanceId}/sources/${id}/events/stream`;
   }
 
-  getQueryEventsStreamUrl(id: string): string {
+  getContinuousModelEventsStreamUrl(id: string): string {
     const instanceId = this.registry.getCurrentConnection().instanceId;
     if (!instanceId) {
       throw new Error('No instance selected for event stream');
     }
-    return `${this.baseUrl}${this.apiBase}/instances/${instanceId}/queries/${id}/events/stream`;
+    return `${this.baseUrl}${this.apiBase}/instances/${instanceId}/continuous-models/${id}/events/stream`;
   }
 
   getReactionEventsStreamUrl(id: string): string {
@@ -318,12 +318,12 @@ export class DrasiClient {
     return `${this.baseUrl}${this.apiBase}/instances/${instanceId}/sources/${id}/logs/stream`;
   }
 
-  getQueryLogsStreamUrl(id: string): string {
+  getContinuousModelLogsStreamUrl(id: string): string {
     const instanceId = this.registry.getCurrentConnection().instanceId;
     if (!instanceId) {
       throw new Error('No instance selected for log stream');
     }
-    return `${this.baseUrl}${this.apiBase}/instances/${instanceId}/queries/${id}/logs/stream`;
+    return `${this.baseUrl}${this.apiBase}/instances/${instanceId}/continuous-models/${id}/logs/stream`;
   }
 
   getReactionLogsStreamUrl(id: string): string {

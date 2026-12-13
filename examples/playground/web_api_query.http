@@ -22,13 +22,13 @@
 @sse_port = 8381
 
 ### GET LIST of all queries
-GET http://{{hostname}}:{{port}}/api/v1/instances/playground-server/queries
+GET http://{{hostname}}:{{port}}/api/v1/instances/playground-server/continuous-models
 
 ### GET the definition entry of a specific query
-GET http://{{hostname}}:{{port}}/api/v1/instances/playground-server/queries/{{query_id}}
+GET http://{{hostname}}:{{port}}/api/v1/instances/playground-server/continuous-models/{{query_id}}
 
 ### GET STATUS of a specific query
-GET http://{{hostname}}:{{port}}/api/v1/instances/playground-server/queries/{{query_id}}/status
+GET http://{{hostname}}:{{port}}/api/v1/instances/playground-server/continuous-models/{{query_id}}/status
 
 ### GET RESULTS of a specific query. Results come only through a reaction:
 ### the current rows of the query from the snapshot route of the SSE reaction
@@ -36,9 +36,9 @@ GET http://{{hostname}}:{{port}}/api/v1/instances/playground-server/queries/{{qu
 GET http://{{hostname}}:{{sse_port}}/snapshot/{{query_id}}
 
 ### START a specific query
-POST http://{{hostname}}:{{port}}/api/v1/instances/playground-server/queries/{{query_id}}/start
+POST http://{{hostname}}:{{port}}/api/v1/instances/playground-server/continuous-models/{{query_id}}/start
 Content-Type: application/json
 
 ### STOP a specific query
-POST http://{{hostname}}:{{port}}/api/v1/instances/playground-server/queries/{{query_id}}/stop
+POST http://{{hostname}}:{{port}}/api/v1/instances/playground-server/continuous-models/{{query_id}}/stop
 Content-Type: application/json

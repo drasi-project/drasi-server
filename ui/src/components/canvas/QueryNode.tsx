@@ -59,9 +59,9 @@ export default memo(function QueryNode({ data, id: nodeId }: NodeProps) {
   const handleStartStop = () => {
     if (!d.instanceId) return;
     if (d.status === "Running") {
-      void stopComponent(d.instanceId, "queries", d.id).catch(() => undefined);
+      void stopComponent(d.instanceId, "continuous-models", d.id).catch(() => undefined);
     } else if (d.status === "Stopped" || d.status === "Error") {
-      void startComponent(d.instanceId, "queries", d.id).catch(() => undefined);
+      void startComponent(d.instanceId, "continuous-models", d.id).catch(() => undefined);
     }
   };
 

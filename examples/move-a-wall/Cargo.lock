@@ -490,6 +490,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "drasi-continuous-geometry"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "drasi-plugin-sdk",
+ "geo",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "drasi-continuous-query"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "drasi-core",
+ "drasi-middleware",
+ "drasi-plugin-sdk",
+ "drasi-query-common",
+ "log",
+ "ordered-float",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "drasi-contracts"
 version = "0.11.3"
 dependencies = [
@@ -802,38 +834,6 @@ dependencies = [
  "handlebars",
  "serde_json",
  "thiserror 2.0.20",
-]
-
-[[package]]
-name = "drasi-transformer-geometry"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-plugin-sdk",
- "geo",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "drasi-transformer-query"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-stream",
- "async-trait",
- "bytes",
- "chrono",
- "drasi-core",
- "drasi-middleware",
- "drasi-plugin-sdk",
- "drasi-query-common",
- "log",
- "ordered-float",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]
@@ -1706,13 +1706,13 @@ dependencies = [
  "async-trait",
  "axum 0.7.9",
  "chrono",
+ "drasi-continuous-geometry",
+ "drasi-continuous-query",
  "drasi-core",
  "drasi-host-sdk",
  "drasi-lib",
  "drasi-plugin-sdk",
  "drasi-reaction-sse",
- "drasi-transformer-geometry",
- "drasi-transformer-query",
  "reqwest",
  "serde",
  "serde_json",

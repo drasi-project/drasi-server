@@ -14,7 +14,7 @@ sources:
       dataType:
         type: generic
       intervalMs: 1000
-transformers:
+continuousModels:
   all-events:
     kind: drasi.query/indexed
     inputs: [test-source]

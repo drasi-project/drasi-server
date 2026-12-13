@@ -35,8 +35,8 @@ pub struct InstanceListItem {
     pub id: String,
     /// Number of sources in this instance
     pub source_count: usize,
-    /// Number of queries in this instance
-    pub query_count: usize,
+    /// Number of continuous models in this instance, Continuous Queries included
+    pub continuous_model_count: usize,
     /// Number of reactions in this instance
     pub reaction_count: usize,
     /// HATEOAS links
@@ -75,10 +75,8 @@ pub struct InstanceLinks {
     pub runtime: String,
     /// Link to sources
     pub sources: String,
-    /// Link to queries (the query transformers)
-    pub queries: String,
-    /// Link to transformers, queries included
-    pub transformers: String,
+    /// Link to continuous models, Continuous Queries included
+    pub continuous_models: String,
     /// Link to reactions
     pub reactions: String,
     /// Link to bootstrap providers

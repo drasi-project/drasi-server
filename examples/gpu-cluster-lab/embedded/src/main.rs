@@ -89,7 +89,7 @@ fn name(value: &str) -> Result<ComponentName> {
 
 /// The query plugin's middleware with the lab's PostgreSQL JSON decoding.
 fn middleware() -> Arc<drasi_core::middleware::MiddlewareTypeRegistry> {
-    let standard = drasi_transformer_query::default_middleware_registry();
+    let standard = drasi_continuous_query::default_middleware_registry();
     let mut registry = drasi_core::middleware::MiddlewareTypeRegistry::new();
     for kind in standard.kinds() {
         if let Some(factory) = standard.get(kind) {
@@ -107,9 +107,9 @@ fn plugins() -> Result<PluginRegistry> {
     drasi_server::register_core_plugins(&mut plugins)?;
     for definition in [
         gpu_native::plugin(),
-        drasi_transformer_query::plugin_with_middleware_registry(middleware()),
-        drasi_transformer_policy::plugin(),
-        drasi_transformer_optimization::plugin(),
+        drasi_continuous_query::plugin_with_middleware_registry(middleware()),
+        drasi_continuous_policy::plugin(),
+        drasi_continuous_optimizer::plugin(),
         drasi_source_postgres::plugin(),
         drasi_bootstrap_postgres::plugin(),
         drasi_reaction_sse::plugin(),
@@ -121,9 +121,9 @@ fn plugins() -> Result<PluginRegistry> {
 
 /// The queries of `definition`.
 fn queries_of(definition: &Value) -> Result<Vec<String>> {
-    Ok(definition["transformers"]
+    Ok(definition["continuousModels"]
         .as_object()
-        .context("the definition has no transformers")?
+        .context("the definition has no continuous models")?
         .iter()
         .filter(|(_, entry)| entry["kind"] == "drasi.query/indexed")
         .map(|(name, _)| name.clone())
@@ -461,7 +461,7 @@ mod tests {
     /// diagnostics, compiles against the plugins it links.
     #[test]
     fn the_runtime_definition_compiles_with_its_plugins_and_diagnostics() -> Result<()> {
-        use drasi_lib::definition::{compile, CompileContext};
+        use drasi_lib::definition::{compile, CompileContext, HostFacts};
         std::env::set_var("GPU_LAB_DIAGNOSTICS", "1");
         std::env::set_var("GPU_LAB_LOG_QUERIES", "*");
         let definition = definition()?;
@@ -470,16 +470,16 @@ mod tests {
         let plugins = plugins()?;
         let factories = plugins.factory_registry()?;
         let providers = plugins.provider_registry()?.definition_registry()?;
-        let applications = BTreeSet::from([
-            RESULTS.to_owned(),
-            diagnostics::RECORDER.to_owned(),
-            diagnostics::QUERY_LOG.to_owned(),
+        let host = HostFacts::new().with_application_components([
+            RESULTS,
+            diagnostics::RECORDER,
+            diagnostics::QUERY_LOG,
         ]);
         compile(
             &definition,
             &CompileContext::new(&factories, INSTANCE)
                 .with_provider_registry(&providers)
-                .with_application_components(&applications),
+                .with_host_facts(&host),
         )
         .map_err(|error| anyhow::anyhow!("{error:?}"))?;
         Ok(())
@@ -522,7 +522,7 @@ async fn diagnostic_metrics(State(runtime): State<Arc<Runtime>>, headers: Header
         let core = &active.as_ref().context("runtime is stopped")?.core;
         let mut queries = BTreeMap::new();
         for query in gpu_contracts::UI_QUERIES.into_iter().chain(diagnostics::QUERIES) {
-            let m = core.get_query_output_metrics_by_name(&name(query)?).await?;
+            let m = core.get_continuous_model_output_metrics_by_name(&name(query)?).await?;
             queries.insert(query, json!({
                 "outbox_size":m.outbox_size,
                 "outbox_earliest_seq":m.outbox_earliest_seq.to_string(),

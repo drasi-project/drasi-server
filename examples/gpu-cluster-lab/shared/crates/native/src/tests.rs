@@ -6,7 +6,7 @@ use crate::{
 use anyhow::{Context, Result};
 use drasi_lib::graph::*;
 use drasi_plugin_sdk::types::models::SourceChange;
-use drasi_plugin_sdk::{PluginComponent, PluginReaction, PluginSource, PluginTransformer};
+use drasi_plugin_sdk::{PluginComponent, PluginContinuousModel, PluginReaction, PluginSource};
 use gpu_contracts::*;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -117,7 +117,7 @@ async fn actual_cq_native_policy_simulator_and_five_second_non_event() -> Result
         .start(&mut crate::test_contexts::sdk::start())
         .await?;
     let mut inputs = query("inputs", "MATCH (m:Input) RETURN m.payload AS payload").await?;
-    let mut source = Emitter::new(
+    let mut source = crate::test_contexts::emitter(
         StreamId::try_new("test-source")?,
         crate::test_contexts::component_id("simulator-input-fixture")?,
         None,
@@ -139,6 +139,10 @@ async fn actual_cq_native_policy_simulator_and_five_second_non_event() -> Result
                 .await?;
         }
     }
+    // The samples' times anchor their expiry: no earlier than five seconds
+    // after they were produced, and no later than 500 ms past five seconds
+    // after they reached the query.
+    let produced = Instant::now();
     let samples = simulator.on_wakeup().await?;
     assert_eq!(payloads(&samples, "GpuSample")?.len(), 6);
     let mut heartbeat = query(
@@ -191,7 +195,7 @@ async fn actual_cq_native_policy_simulator_and_five_second_non_event() -> Result
         count, 6,
         "all stopped reporters must expire without another sample"
     );
-    assert!(sent.elapsed() >= Duration::from_millis(4900));
+    assert!(produced.elapsed() >= Duration::from_millis(4900));
     assert!(
         sent.elapsed() < Duration::from_millis(5500),
         "expiry exceeded the 500 ms allowance"
@@ -294,7 +298,7 @@ async fn simulator_recovery_requires_a_bootstrap_after_the_latest_invalidation()
         "MATCH (m:Input) RETURN m.payload AS payload",
     )
     .await?;
-    let mut source = Emitter::new(
+    let mut source = crate::test_contexts::emitter(
         StreamId::try_new("recovery-source")?,
         crate::test_contexts::component_id("recovery-fixture")?,
         None,
@@ -491,7 +495,7 @@ async fn managed_plan_reaction_reports_real_receipts_via_status_producer() -> Re
         .start(&mut crate::test_contexts::sdk::start())
         .await?;
     let mut inputs = query("write-plan", "MATCH (m:Input) RETURN m.payload AS payload").await?;
-    let mut emitter = Emitter::new(
+    let mut emitter = crate::test_contexts::emitter(
         StreamId::try_new("test-plan-source")?,
         crate::test_contexts::component_id("plan-fixture")?,
         None,
@@ -617,9 +621,9 @@ fn the_lab_definition_compiles_against_its_plugins() -> Result<()> {
     let mut plugins = PluginRegistry::new();
     for definition in [
         crate::plugin(),
-        drasi_transformer_query::plugin_with_middleware_registry(graph::middleware()),
-        drasi_transformer_policy::plugin(),
-        drasi_transformer_optimization::plugin(),
+        drasi_continuous_query::plugin_with_middleware_registry(graph::middleware()),
+        drasi_continuous_policy::plugin(),
+        drasi_continuous_optimizer::plugin(),
         drasi_source_postgres::plugin(),
         drasi_bootstrap_postgres::plugin(),
         drasi_reaction_sse::plugin(),
@@ -630,12 +634,9 @@ fn the_lab_definition_compiles_against_its_plugins() -> Result<()> {
     let definition = GraphDefinition::from_yaml(include_str!("../../../gpu-demo.yaml"))?;
     let factories = plugins.factory_registry()?;
     let providers = plugins.provider_registry()?.definition_registry()?;
-    let applications = std::collections::BTreeSet::new();
     compile(
         &definition,
-        &CompileContext::new(&factories, "gpu-demo")
-            .with_provider_registry(&providers)
-            .with_application_components(&applications),
+        &CompileContext::new(&factories, "gpu-demo").with_provider_registry(&providers),
     )
     .map_err(|error| anyhow::anyhow!("{error:?}"))?;
     Ok(())
@@ -646,17 +647,17 @@ fn the_lab_definition_compiles_against_its_plugins() -> Result<()> {
 #[test]
 fn the_definition_runs_the_reviewed_queries_and_policies() -> Result<()> {
     let definition = graph::definition()?;
-    let modules = &definition["transformers"]["policy"]["config"]["modules"];
+    let modules = &definition["continuousModels"]["policy"]["config"]["modules"];
     let bundle = policy::policy_bundle();
     assert_eq!(modules, &bundle["modules"]);
     assert_eq!(
-        definition["transformers"]["policy"]["config"]["query"],
+        definition["continuousModels"]["policy"]["config"]["query"],
         bundle["query"]
     );
     let queries = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../queries");
-    for (name, entry) in definition["transformers"]
+    for (name, entry) in definition["continuousModels"]
         .as_object()
-        .context("transformers")?
+        .context("continuousModels")?
     {
         let Ok(text) = std::fs::read_to_string(queries.join(format!("{name}.cypher"))) else {
             continue;

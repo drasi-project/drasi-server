@@ -1,4 +1,4 @@
-//! Turns the optimization transformer's solution and the policy transformer's
+//! Turns the Continuous Optimizer's solution and the Continuous Policy's
 //! decisions into validated candidate plans.
 use crate::inputs::DatabaseSnapshot;
 use anyhow::{Context as _, Result};

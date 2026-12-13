@@ -308,7 +308,7 @@ test_build_mode() {
     for package in source_mock source_http source_grpc source_postgres source_mssql \
         reaction_log reaction_http reaction_grpc reaction_sse reaction_profiler \
         reaction_storedproc_postgres reaction_storedproc_mysql reaction_storedproc_mssql \
-        computation_transformer_query; do
+        continuous_query; do
         local library="${library_prefix}drasi_${package}.${library_extension}"
         if [[ ! -f "$staged_plugins/$library" ]]; then
             echo "Missing required matching smoke plugin: $staged_plugins/$library" >&2

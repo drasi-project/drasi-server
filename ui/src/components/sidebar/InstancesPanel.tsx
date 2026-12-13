@@ -67,7 +67,7 @@ export default function InstancesPanel({
 
                   <div className="flex items-center gap-3 text-[10px] text-[var(--drasi-text-secondary)] mb-2">
                     <span>{inst.source_count} Sources</span>
-                    <span>{inst.query_count} Queries</span>
+                    <span>{inst.continuous_model_count} Continuous models</span>
                     <span>{inst.reaction_count} Reactions</span>
                   </div>
 

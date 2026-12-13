@@ -54,7 +54,7 @@ instances:
             dataType:
               type: generic
             intervalMs: 2000
-      transformers:
+      continuousModels:
         positive-values:
           kind: drasi.query/indexed
           inputs: [data-source]

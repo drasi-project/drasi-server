@@ -148,7 +148,7 @@ export class DrasiClient {
   }
 
   private async read(
-    kind: 'queries' | 'reactions',
+    kind: 'continuous-models' | 'reactions',
     id: string,
     suffix: 'entry' | 'status',
     signal?: AbortSignal,
@@ -157,7 +157,7 @@ export class DrasiClient {
       ? instancePath(this.baseUrl, this.instanceId, kind, id)
       : instancePath(this.baseUrl, this.instanceId, kind, id, suffix);
     return this.getJson(
-      url, this.details(kind === 'queries' ? 'query' : 'reaction', id), readResponse, signal,
+      url, this.details(kind === 'continuous-models' ? 'query' : 'reaction', id), readResponse, signal,
     );
   }
 
@@ -214,8 +214,8 @@ export class DrasiClient {
   /** Read a query's definition entry and its running state. */
   async getQuery(queryId: string, signal?: AbortSignal): Promise<Component<QueryEntry>> {
     const details = this.details('query', queryId);
-    const entry = readQueryEntry(await this.read('queries', queryId, 'entry', signal), details);
-    return readComponent(entry, await this.read('queries', queryId, 'status', signal), details);
+    const entry = readQueryEntry(await this.read('continuous-models', queryId, 'entry', signal), details);
+    return readComponent(entry, await this.read('continuous-models', queryId, 'status', signal), details);
   }
 
   /** Read the configured reaction's definition entry and its running state. */
@@ -273,7 +273,7 @@ export class DrasiClient {
   /** Optional definition read for tooling/code viewers; never a null-on-error fallback. */
   async getQueryEntry(queryId: string, signal?: AbortSignal): Promise<QueryEntry> {
     const details = this.details('query', queryId);
-    return readQueryEntry(await this.read('queries', queryId, 'entry', signal), details);
+    return readQueryEntry(await this.read('continuous-models', queryId, 'entry', signal), details);
   }
 
   /**

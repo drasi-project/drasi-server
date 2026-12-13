@@ -34,7 +34,7 @@ function fixture() {
     const instance = decodeURIComponent(segments[4]), kind = segments[5], id = decodeURIComponent(segments[6]);
     lastInstance = instance;
     if (segments[7] === 'status') return json(componentStatus(id));
-    if (kind === 'queries') return json(queryEntry(id, { description: instance }));
+    if (kind === 'continuous-models') return json(queryEntry(id, { description: instance }));
     return json({
       name: id, kind: 'drasi.network/sse-reaction', inputs: ['stocks', 'other'],
       config: { host: '127.0.0.1', port: 9999, ssePath: '/events' },

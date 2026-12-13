@@ -267,11 +267,11 @@ Key features:
 
 ### Continuous Queries
 
-Queries are `drasi.query/indexed` transformers that read the source (`inputs`)
+Queries are Continuous Queries (`drasi.query/indexed`) that read the source (`inputs`)
 and update continuously when its data changes:
 
 ```yaml
-transformers:
+continuousModels:
   hello-world-from:
     kind: drasi.query/indexed
     inputs: [postgres-messages]
@@ -400,12 +400,12 @@ The server exposes a REST API on port 8080:
 
 | Endpoint | Description |
 |----------|-------------|
-| `GET /api/v1/instances/getting-started-server/queries` | List the query entries |
-| `POST /api/v1/instances/getting-started-server/queries` | Add a query (`{name, kind, inputs, config}`) |
-| `GET /api/v1/instances/getting-started-server/queries/{name}` | Get a query's definition entry |
-| `GET /api/v1/instances/getting-started-server/queries/{name}/status` | Get a query's status |
-| `POST /api/v1/instances/getting-started-server/queries/{name}/start` | Start a query |
-| `POST /api/v1/instances/getting-started-server/queries/{name}/stop` | Stop a query |
+| `GET /api/v1/instances/getting-started-server/continuous-models` | List the continuous models (here, the queries) |
+| `POST /api/v1/instances/getting-started-server/continuous-models` | Add a query (`{name, kind, inputs, config}`) |
+| `GET /api/v1/instances/getting-started-server/continuous-models/{name}` | Get a query's definition entry |
+| `GET /api/v1/instances/getting-started-server/continuous-models/{name}/status` | Get a query's status |
+| `POST /api/v1/instances/getting-started-server/continuous-models/{name}/start` | Start a query |
+| `POST /api/v1/instances/getting-started-server/continuous-models/{name}/stop` | Stop a query |
 
 ### Reactions
 
@@ -464,7 +464,7 @@ to distinguish an installation problem from the native implementation.
 2. Verify bootstrap completed in server logs
 3. Check query status:
    ```bash
-   curl http://localhost:8080/api/v1/instances/getting-started-server/queries/hello-world-from/status
+   curl http://localhost:8080/api/v1/instances/getting-started-server/continuous-models/hello-world-from/status
    ```
 
 ### Port Already in Use

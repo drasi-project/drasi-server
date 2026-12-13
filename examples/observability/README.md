@@ -129,7 +129,7 @@ instances:
           config:
             host: "127.0.0.1"
             port: 18090
-      transformers:
+      continuousModels:
         observed-values:
           kind: drasi.query/indexed
           inputs: [observations]
@@ -415,7 +415,7 @@ API=http://127.0.0.1:18081/api/v1
 curl --noproxy '*' -s "$API/instances"
 INSTANCE=$(curl --noproxy '*' -s "$API/instances" |
   python3 -c 'import json,sys; print(json.load(sys.stdin)["data"][0]["id"])')
-curl --noproxy '*' -s "$API/instances/$INSTANCE/queries"
+curl --noproxy '*' -s "$API/instances/$INSTANCE/continuous-models"
 curl --noproxy '*' -s "$API/instances/$INSTANCE/runtime"
 curl --noproxy '*' -s "$API/telemetry"
 curl --noproxy '*' -s http://127.0.0.1:18081/metrics | grep -E '^(drasi|process)_'
@@ -639,7 +639,7 @@ Then inspect the pipeline and its metrics:
 
 ```sh
 curl --noproxy '*' --fail "$API/sources"
-curl --noproxy '*' --fail "$API/queries"
+curl --noproxy '*' --fail "$API/continuous-models"
 curl --noproxy '*' --fail "$API/reactions"
 curl --noproxy '*' --fail http://127.0.0.1:18081/metrics
 ```
@@ -932,7 +932,7 @@ Server and exactly the three plugins that one scenario needs, with their
 source, including uncommitted edits:
 
 - `drasi-source-http` (or `drasi-source-postgres`)
-- `drasi-computation-transformer-query`
+- `drasi-continuous-query`
 - `drasi-reaction-log`
 
 Query bootstrap is off, so no bootstrap plugin is needed. Stop any running

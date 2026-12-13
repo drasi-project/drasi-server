@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   exportDefinition,
   getRuntime,
-  listQueryNames,
   toApiError,
   type GraphDefinition,
   type InstanceRuntime,
@@ -29,7 +28,6 @@ export interface Graph {
 export function useGraph(instanceId?: string): Graph {
   const [definition, setDefinition] = useState<GraphDefinition | null>(null);
   const [runtime, setRuntime] = useState<InstanceRuntime | null>(null);
-  const [queryNames, setQueryNames] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const current = useRef(instanceId);
@@ -45,15 +43,13 @@ export function useGraph(instanceId?: string): Graph {
       return;
     }
     try {
-      const [nextDefinition, nextRuntime, names] = await Promise.all([
+      const [nextDefinition, nextRuntime] = await Promise.all([
         exportDefinition(requested),
         getRuntime(requested),
-        listQueryNames(requested),
       ]);
       if (current.current !== requested) return;
       setDefinition(nextDefinition);
       setRuntime(nextRuntime);
-      setQueryNames(new Set(names));
       setError(null);
     } catch (failure) {
       if (current.current !== requested) return;
@@ -108,8 +104,8 @@ export function useGraph(instanceId?: string): Graph {
   }, [instanceId, scheduleRefresh]);
 
   const components = useMemo(
-    () => graphComponents(definition, runtime, queryNames),
-    [definition, runtime, queryNames],
+    () => graphComponents(definition, runtime),
+    [definition, runtime],
   );
 
   return { definition, runtime, components, loading, error, refresh };

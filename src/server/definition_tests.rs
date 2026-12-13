@@ -24,7 +24,7 @@ sources:
     config:
       dataType: {type: counter}
       intervalMs: 50
-transformers:
+continuousModels:
   all-ticks:
     kind: drasi.query/indexed
     bootstrap: none
@@ -39,7 +39,7 @@ reactions:
 
 const ADDED_QUERY: &str = r#"
 version: 1
-transformers:
+continuousModels:
   even-ticks:
     kind: drasi.query/indexed
     bootstrap: none
@@ -221,7 +221,7 @@ async fn an_instance_seeded_from_its_definition_converges() -> Result<()> {
     let exported = server.get("/instances/counters/definition").await?;
     assert_eq!(exported["sources"]["ticks"]["kind"], "drasi.standard/mock");
     assert_eq!(
-        exported["transformers"]["all-ticks"]["inputs"],
+        exported["continuousModels"]["all-ticks"]["inputs"],
         json!(["ticks"])
     );
     server.stop().await
@@ -285,9 +285,9 @@ async fn a_definition_applied_through_the_api_is_a_journaled_change() -> Result<
 
     server.results("even-ticks").await?;
     let exported = server.get("/instances/counters/definition").await?;
-    assert!(exported["transformers"]["even-ticks"].is_object());
+    assert!(exported["continuousModels"]["even-ticks"].is_object());
     assert!(
-        exported["transformers"]["all-ticks"].is_object(),
+        exported["continuousModels"]["all-ticks"].is_object(),
         "a merge removes nothing"
     );
 
@@ -295,7 +295,7 @@ async fn a_definition_applied_through_the_api_is_a_journaled_change() -> Result<
         serde_yaml::from_str(&std::fs::read_to_string(&config)?)?;
     let source = written.instances[0].definition_source()?;
     let definition = source.definition().context("written definition")?;
-    assert!(definition.transformers.contains_key("even-ticks"));
+    assert!(definition.continuous_models.contains_key("even-ticks"));
     assert_eq!(
         definition
             .instance
@@ -324,7 +324,7 @@ async fn replace_and_restart_directives_name_components_of_an_apply() -> Result<
     let server = Running::start(&write_config(directory.path(), port)?, port).await?;
     server.results("all-ticks").await?;
     let printer = component_id(&server, "reactions", "printer").await?;
-    let query = component_id(&server, "transformers", "all-ticks").await?;
+    let query = component_id(&server, "continuousModels", "all-ticks").await?;
     let revision = |change: &Value| change["revision"].as_u64();
 
     // A preview carries the directives and commits nothing.

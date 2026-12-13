@@ -28,14 +28,14 @@ describe('Trading query and deployment contract', () => {
         },
       },
     });
-    expect(Object.keys(TRADING_DEFINITION.transformers)).toEqual(QUERY_IDS);
-    expect(TRADING_DEFINITION.transformers['portfolio-query']).toEqual({
+    expect(Object.keys(TRADING_DEFINITION.continuousModels)).toEqual(QUERY_IDS);
+    expect(TRADING_DEFINITION.continuousModels['portfolio-query']).toEqual({
       kind: 'drasi.query/indexed',
       description: ALL_QUERIES[1].description,
       inputs: ['postgres-stocks', 'price-feed'],
       config: { query: ALL_QUERIES[1].query, joins: [OWNS_STOCK, HAS_PRICE], outboxCapacity: 1000 },
     });
-    expect(TRADING_DEFINITION.transformers['price-ticker-query'].config).not.toHaveProperty('joins');
+    expect(TRADING_DEFINITION.continuousModels['price-ticker-query'].config).not.toHaveProperty('joins');
     expect(TRADING_DEFINITION.reactions).toEqual({ 'sse-stream': TRADING_REACTION.entry });
     expect(TRADING_GRAPH_SNAPSHOTS.url('portfolio-query')).toBe('http://localhost:8281/snapshot/portfolio-query');
     const definitions = new Map(ALL_QUERIES.map(query => [query.id, query]));

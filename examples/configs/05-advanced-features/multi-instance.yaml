@@ -46,7 +46,7 @@
 # API access:
 # - /api/v1/instances - List all instances
 # - /api/v1/instances/{instanceId}/sources - Instance-specific sources
-# - /api/v1/instances/{instanceId}/queries - Instance-specific queries
+# - /api/v1/instances/{instanceId}/continuous-models - Instance-specific continuous models
 # - /api/v1/instances/{instanceId}/reactions - Instance-specific reactions
 # - /api/v1/sources (convenience) - First instance sources
 #
@@ -78,7 +78,7 @@ instances:
         id: analytics
       defaults:
         storage:
-          transformers: indexes
+          continuousModels: indexes
       storage:
         indexes:
           kind: drasi.rocksdb/indexes
@@ -92,7 +92,7 @@ instances:
             dataType:
               type: generic
             intervalMs: 1000
-      transformers:
+      continuousModels:
         event-count:
           kind: drasi.query/indexed
           inputs:
@@ -133,7 +133,7 @@ instances:
         id: audit
       defaults:
         storage:
-          transformers: indexes
+          continuousModels: indexes
       storage:
         indexes:
           kind: drasi.rocksdb/indexes
@@ -146,7 +146,7 @@ instances:
             dataType:
               type: generic
             intervalMs: 2000
-      transformers:
+      continuousModels:
         all-audits:
           kind: drasi.query/indexed
           inputs:
@@ -175,7 +175,7 @@ instances:
             dataType:
               type: sensorReading
             intervalMs: 500
-      transformers:
+      continuousModels:
         health-status:
           kind: drasi.query/indexed
           inputs: [health-checks]

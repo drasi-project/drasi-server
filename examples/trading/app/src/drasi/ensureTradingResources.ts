@@ -44,7 +44,7 @@ function matchesEntry(actual: ComponentEntry, expected: ExpectedEntry): boolean 
 /** Only positively identified, known Trading resources are eligible for setup. */
 export function canPrepareTrading(error: unknown, instanceId: string): error is DrasiError {
   return error instanceof DrasiError && error.instanceId === instanceId &&
-    ['QUERY_NOT_FOUND', 'REACTION_NOT_FOUND', 'RESOURCE_STOPPED', 'RESOURCE_STARTING'].includes(error.code) &&
+    ['CONTINUOUS_MODEL_NOT_FOUND', 'REACTION_NOT_FOUND', 'RESOURCE_STOPPED', 'RESOURCE_STARTING'].includes(error.code) &&
     ((error.resourceKind === 'query' && TRADING_QUERY_IDS.includes(error.resourceId ?? '')) ||
       (error.resourceKind === 'reaction' && error.resourceId === TRADING_REACTION.id));
 }
@@ -157,7 +157,7 @@ async function prepare(
     checkState(component, 'reaction');
     return component;
   };
-  const readOptional = async <T,>(read: () => Promise<T>, code: 'QUERY_NOT_FOUND' | 'REACTION_NOT_FOUND') => {
+  const readOptional = async <T,>(read: () => Promise<T>, code: 'CONTINUOUS_MODEL_NOT_FOUND' | 'REACTION_NOT_FOUND') => {
     try { return await read(); }
     catch (error) {
       if (error instanceof DrasiError && error.code === code) return null;
@@ -167,7 +167,7 @@ async function prepare(
   const readAll = async () => {
     const queries = [];
     for (const id of TRADING_QUERY_IDS) {
-      queries.push([id, await readOptional(() => readQuery(id), 'QUERY_NOT_FOUND')] as const);
+      queries.push([id, await readOptional(() => readQuery(id), 'CONTINUOUS_MODEL_NOT_FOUND')] as const);
     }
     return { queries, reaction: await readOptional(readReaction, 'REACTION_NOT_FOUND') };
   };
@@ -203,7 +203,7 @@ async function prepare(
       component = await read(); // Another tab may already have started it.
     }
     if (component.status === 'Stopped') {
-      const collection = kind === 'query' ? 'queries' : 'reactions';
+      const collection = kind === 'query' ? 'continuous-models' : 'reactions';
       try {
         await request(fetcher, `${instanceUrl}/${collection}/${encodeURIComponent(id)}/start`, signal,
           { method: 'POST' }, details(kind, id));

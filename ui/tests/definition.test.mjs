@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inputProducer, issueField, kindRequirements, summarizeChange } from "../src/api/definition.ts";
+import { inputProducer, issueField, kindRequirements, lifecycleCollection, summarizeChange } from "../src/api/definition.ts";
 import { admitReferences, fieldPath, literalSchema, locateIssues, locationRange } from "../src/utils/definitionSchema.ts";
 
 test("an input names a component, or a port of one", () => {
@@ -32,10 +32,10 @@ test("a problem is placed at its component's field", () => {
 });
 
 test("a problem is located in a definition's text", () => {
-  const text = "version: 1\ntransformers:\n  late:\n    kind: drasi.query/indexed\n    inputs: [orders]\n";
-  const [start, end] = locationRange(text, "transformers.late.inputs[0]");
+  const text = "version: 1\ncontinuousModels:\n  late:\n    kind: drasi.query/indexed\n    inputs: [orders]\n";
+  const [start, end] = locationRange(text, "continuousModels.late.inputs[0]");
   assert.equal(text.slice(start, end), "orders");
-  const [kindStart] = locationRange(text, "transformers.late.kind.extra");
+  const [kindStart] = locationRange(text, "continuousModels.late.kind.extra");
   assert.ok(text.slice(kindStart).startsWith("drasi.query/indexed"));
   assert.equal(locationRange(text, "sources.none"), undefined);
 });
@@ -51,15 +51,17 @@ test("a change names its components and connections", () => {
   const lines = summarizeChange({
     revision: 4, fromRevision: 3, requestId: "r",
     operations: [
-      { op: "deleted", before: { record: "component", id: "u9", name: "old", role: "Reaction", kind: "drasi.standard/log" } },
-      { op: "deleted", before: { record: "connection", producer: "u1", outputPort: "out", consumer: "u9", inputPort: "in" } },
-      { op: "updated", before: { record: "component", id: "u1", name: "orders", role: "Source", kind: "drasi.standard/mock" }, after: { record: "component", id: "u1", name: "orders", role: "Source", kind: "drasi.standard/mock" } },
+      { op: "deleted", before: { record: "component", id: "u9", name: "old", role: "reaction", kind: "drasi.standard/log" } },
+      { op: "deleted", before: { record: "connection", producer: "u1", outputPort: "out", subscriber: "u9", inputPort: "in" } },
+      { op: "added", record: { record: "component", id: "u7", name: "late", role: "continuousModel", kind: "drasi.query/indexed" } },
+      { op: "updated", before: { record: "component", id: "u1", name: "orders", role: "source", kind: "drasi.standard/mock" }, after: { record: "component", id: "u1", name: "orders", role: "source", kind: "drasi.standard/mock" } },
       { op: "deleted", before: { record: "resource", id: "source-progress/u9" } },
     ],
   });
   assert.deepEqual(lines, [
     "Removed reaction old (drasi.standard/log)",
     "Disconnected orders.out → old.in",
+    "Added continuous model late (drasi.query/indexed)",
     "Changed source orders (drasi.standard/mock)",
     "Removed 1 derived resource",
   ]);
@@ -109,4 +111,12 @@ test("a kind's requirements are summarized from its lists", () => {
   );
   assert.equal(kindRequirements({ provides: [], mayProvide: [], requires: [], mayRequire: [] }), "");
   assert.equal(kindRequirements(undefined), "");
+});
+
+test("every continuous model, not only a Continuous Query, starts and stops through its collection", () => {
+  assert.equal(lifecycleCollection("continuousModels"), "continuous-models");
+  assert.equal(lifecycleCollection("sources"), "sources");
+  assert.equal(lifecycleCollection("reactions"), "reactions");
+  assert.equal(lifecycleCollection("bootstrapProviders"), undefined);
+  assert.equal(lifecycleCollection("services"), undefined);
 });

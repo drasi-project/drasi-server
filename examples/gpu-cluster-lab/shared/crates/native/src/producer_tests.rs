@@ -12,12 +12,12 @@ async fn derived_emitter_owns_progress_through_real_query_chain() -> Result<()> 
     };
     let mut previous_epoch = None;
     for _ in 0..2 {
-        let mut source = Emitter::new(
+        let mut source = crate::test_contexts::emitter(
             StreamId::try_new("input/out")?,
             crate::test_contexts::component_id("input-fixture")?,
             Some(&scope),
         )?;
-        let mut emitter = Emitter::new(
+        let mut emitter = crate::test_contexts::emitter(
             StreamId::try_new("derived/out")?,
             crate::test_contexts::component_id("processor-worker")?,
             Some(&scope),

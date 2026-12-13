@@ -14,7 +14,7 @@ cargo build --locked --bin drasi-server
 cargo build --locked --manifest-path examples/gpu-cluster-lab/shared/crates/native/Cargo.toml \
   --lib --features dynamic-plugin
 cargo build --locked --manifest-path ../drasi-core/Cargo.toml --lib --features dynamic-plugin \
-  -p drasi-transformer-query -p drasi-transformer-policy -p drasi-transformer-optimization \
+  -p drasi-continuous-query -p drasi-continuous-policy -p drasi-continuous-optimizer \
   -p drasi-source-postgres -p drasi-bootstrap-postgres -p drasi-reaction-sse
 ```
 
@@ -38,7 +38,7 @@ does not register.
   ([postgres.rs](../shared/crates/native/src/postgres.rs)), which the host that
   builds the query plugin registers. The Server registers only Drasi Core's
   middleware.
-- **The bootstrap boundary.** The `configuration` transformer starts from the
+- **The bootstrap boundary.** The `configuration` continuous model starts from the
   database snapshot the host confirms and sends over `input-configuration`'s
   control channel ([embedded/src/main.rs](../embedded/src/main.rs)). The Server
   sends no such notification, so `configuration` would publish nothing.
@@ -49,5 +49,5 @@ does not register.
   the embedded runtime's `/internal/runtime/{stop,start}` routes.
 
 Each needs either a Server feature or a change to the lab's plugin (for
-example, the configuration transformer taking its input's starting state
+example, the configuration continuous model taking its input's starting state
 instead of a host boundary); neither is decided.

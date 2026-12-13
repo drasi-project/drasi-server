@@ -283,5 +283,5 @@ Once running, the following endpoints are available:
 | `http://localhost:8080/api/v1/docs/` | API documentation (Swagger UI) |
 | `http://localhost:8080/api/v1/openapi.json` | OpenAPI spec |
 | `http://localhost:8080/api/v1/instances/{instanceId}/sources` | Source management |
-| `http://localhost:8080/api/v1/instances/{instanceId}/queries` | Query management |
+| `http://localhost:8080/api/v1/instances/{instanceId}/continuous-models` | Continuous model management (Continuous Queries included) |
 | `http://localhost:8080/api/v1/instances/{instanceId}/reactions` | Reaction management |

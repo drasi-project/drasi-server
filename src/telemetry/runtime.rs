@@ -64,7 +64,7 @@ pub(crate) async fn prepare_metrics(
                         resource: resource.clone(),
                         progress_enabled: effective
                             .policy()
-                            .allows_metric("drasi.query.progress.sequence"),
+                            .allows_metric("drasi.continuous_model.progress.sequence"),
                         process,
                     },
                     registry,

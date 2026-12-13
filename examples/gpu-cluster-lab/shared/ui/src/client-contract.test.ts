@@ -2,7 +2,7 @@ import { DrasiClient } from '@drasi/react/client';
 import { expect, it, vi } from 'vitest';
 
 it('the packaged client reads a query as the Server serves it: its definition entry and its status', async () => {
-  const path = '/api/v1/instances/gpu-demo/queries/ui-gpus';
+  const path = '/api/v1/instances/gpu-demo/continuous-models/ui-gpus';
   const entry = {
     name: 'ui-gpus',
     kind: 'drasi.query/indexed',

@@ -136,43 +136,45 @@ fn build_dynamic_instance_router() -> Router {
             "/sources/:id/logs/stream",
             get(handlers::stream_source_logs),
         )
-        // Queries: the query transformers
+        // Continuous models, Continuous Queries included
         .route(
-            "/queries",
-            get(handlers::list_queries).post(handlers::create_query),
+            "/continuous-models",
+            get(handlers::list_continuous_models).post(handlers::create_continuous_model),
         )
         .route(
-            "/queries/:id",
-            get(handlers::get_query)
-                .put(handlers::replace_query)
-                .patch(handlers::update_query)
-                .delete(handlers::delete_query),
-        )
-        .route("/queries/:id/status", get(handlers::get_query_status))
-        .route("/queries/:id/start", post(handlers::start_query))
-        .route("/queries/:id/stop", post(handlers::stop_query))
-        .route("/queries/:id/events", get(handlers::get_query_events))
-        .route(
-            "/queries/:id/events/stream",
-            get(handlers::stream_query_events),
-        )
-        .route("/queries/:id/logs", get(handlers::get_query_logs))
-        .route("/queries/:id/logs/stream", get(handlers::stream_query_logs))
-        // Transformers, queries included
-        .route(
-            "/transformers",
-            get(handlers::list_transformers).post(handlers::create_transformer),
+            "/continuous-models/:id",
+            get(handlers::get_continuous_model)
+                .put(handlers::replace_continuous_model)
+                .patch(handlers::update_continuous_model)
+                .delete(handlers::delete_continuous_model),
         )
         .route(
-            "/transformers/:id",
-            get(handlers::get_transformer)
-                .put(handlers::replace_transformer)
-                .patch(handlers::update_transformer)
-                .delete(handlers::delete_transformer),
+            "/continuous-models/:id/status",
+            get(handlers::get_continuous_model_status),
         )
         .route(
-            "/transformers/:id/status",
-            get(handlers::get_transformer_status),
+            "/continuous-models/:id/start",
+            post(handlers::start_continuous_model),
+        )
+        .route(
+            "/continuous-models/:id/stop",
+            post(handlers::stop_continuous_model),
+        )
+        .route(
+            "/continuous-models/:id/events",
+            get(handlers::get_continuous_model_events),
+        )
+        .route(
+            "/continuous-models/:id/events/stream",
+            get(handlers::stream_continuous_model_events),
+        )
+        .route(
+            "/continuous-models/:id/logs",
+            get(handlers::get_continuous_model_logs),
+        )
+        .route(
+            "/continuous-models/:id/logs/stream",
+            get(handlers::stream_continuous_model_logs),
         )
         // Reactions
         .route(
@@ -215,6 +217,30 @@ fn build_dynamic_instance_router() -> Router {
             "/bootstrap-providers/:id/status",
             get(handlers::get_bootstrap_provider_status),
         )
+        .route(
+            "/bootstrap-providers/:id/start",
+            post(handlers::start_bootstrap_provider),
+        )
+        .route(
+            "/bootstrap-providers/:id/stop",
+            post(handlers::stop_bootstrap_provider),
+        )
+        .route(
+            "/bootstrap-providers/:id/events",
+            get(handlers::get_bootstrap_provider_events),
+        )
+        .route(
+            "/bootstrap-providers/:id/events/stream",
+            get(handlers::stream_bootstrap_provider_events),
+        )
+        .route(
+            "/bootstrap-providers/:id/logs",
+            get(handlers::get_bootstrap_provider_logs),
+        )
+        .route(
+            "/bootstrap-providers/:id/logs/stream",
+            get(handlers::stream_bootstrap_provider_logs),
+        )
         // Services
         .route(
             "/services",
@@ -228,4 +254,16 @@ fn build_dynamic_instance_router() -> Router {
                 .delete(handlers::delete_service),
         )
         .route("/services/:id/status", get(handlers::get_service_status))
+        .route("/services/:id/start", post(handlers::start_service))
+        .route("/services/:id/stop", post(handlers::stop_service))
+        .route("/services/:id/events", get(handlers::get_service_events))
+        .route(
+            "/services/:id/events/stream",
+            get(handlers::stream_service_events),
+        )
+        .route("/services/:id/logs", get(handlers::get_service_logs))
+        .route(
+            "/services/:id/logs/stream",
+            get(handlers::stream_service_logs),
+        )
 }

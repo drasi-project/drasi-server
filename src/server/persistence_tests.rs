@@ -24,7 +24,7 @@ sources:
     config:
       dataType: {type: counter}
       intervalMs: 50
-transformers:
+continuousModels:
   all-ticks:
     kind: drasi.query/indexed
     bootstrap: none
@@ -93,7 +93,7 @@ async fn a_configuration_store_seeds_once_and_wins_over_the_file_on_restart() ->
     let added = server
         .send(
             reqwest::Method::POST,
-            "/instances/counters/queries?requestId=add-even-ticks",
+            "/instances/counters/continuous-models?requestId=add-even-ticks",
             EVEN_TICKS,
         )
         .await?;
@@ -110,7 +110,7 @@ async fn a_configuration_store_seeds_once_and_wins_over_the_file_on_restart() ->
     server.results("even-ticks").await?;
     let exported = server.get("/instances/counters/definition").await?;
     assert!(
-        exported["transformers"]["even-ticks"].is_object(),
+        exported["continuousModels"]["even-ticks"].is_object(),
         "{exported}"
     );
     let journal = changes(&server).await?;
@@ -157,7 +157,7 @@ async fn without_persist_config_the_file_is_never_written() -> Result<()> {
     let added = server
         .send(
             reqwest::Method::POST,
-            "/instances/counters/queries",
+            "/instances/counters/continuous-models",
             EVEN_TICKS,
         )
         .await?;
@@ -183,7 +183,7 @@ async fn a_written_back_definition_keeps_its_configuration_references() -> Resul
     let added = server
         .send(
             reqwest::Method::POST,
-            "/instances/counters/queries",
+            "/instances/counters/continuous-models",
             EVEN_TICKS,
         )
         .await?;
@@ -194,7 +194,7 @@ async fn a_written_back_definition_keeps_its_configuration_references() -> Resul
         serde_yaml::from_str(&std::fs::read_to_string(&config)?)?;
     let source = written.instances[0].definition_source()?;
     let definition = source.definition().context("written definition")?;
-    assert!(definition.transformers.contains_key("even-ticks"));
+    assert!(definition.continuous_models.contains_key("even-ticks"));
     let ticks = serde_json::to_value(&definition.sources["ticks"])?;
     assert_eq!(
         ticks["config"]["intervalMs"],
@@ -237,7 +237,7 @@ async fn a_write_back_keeps_exactly_the_authored_ids() -> Result<()> {
     let added = server
         .send(
             reqwest::Method::POST,
-            "/instances/counters/queries",
+            "/instances/counters/continuous-models",
             EVEN_TICKS,
         )
         .await?;
@@ -271,7 +271,7 @@ async fn a_write_back_keeps_exactly_the_authored_ids() -> Result<()> {
     let (status, removed) = server
         .request(
             reqwest::Method::DELETE,
-            "/instances/counters/queries/all-ticks",
+            "/instances/counters/continuous-models/all-ticks",
             None,
         )
         .await?;

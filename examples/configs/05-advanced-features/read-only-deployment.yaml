@@ -68,7 +68,7 @@ instances:
             dataType:
               type: generic
             intervalMs: 2000
-      transformers:
+      continuousModels:
         production-query:
           kind: drasi.query/indexed
           inputs: [readonly-source]

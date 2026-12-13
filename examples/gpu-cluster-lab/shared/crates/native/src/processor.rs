@@ -9,7 +9,7 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use async_trait::async_trait;
 use drasi_plugin_sdk::contracts::{
-    ChangeOperation, ComponentDescriptor, InputEnvelope, OutputEnvelope, QueryChangeCodec,
+    ChangeOperation, ComponentDescriptor, InputEnvelope, OutputEnvelope, PortId, QueryChangeCodec,
     StreamId, WakeupSource,
 };
 use drasi_plugin_sdk::lifecycle::{
@@ -17,7 +17,7 @@ use drasi_plugin_sdk::lifecycle::{
     StartContext, StopContext,
 };
 use drasi_plugin_sdk::types::models::SourceChange;
-use drasi_plugin_sdk::{wire::Scope, PluginComponent, PluginTransformer};
+use drasi_plugin_sdk::{wire::Scope, PluginComponent, PluginContinuousModel};
 use gpu_contracts::{policy::Assessment, *};
 use gpu_simulator::Simulator;
 use serde::Deserialize;
@@ -484,7 +484,7 @@ impl Processor {
                     }
                 }
             }
-            _ => anyhow::bail!("message is incompatible with this transformer"),
+            _ => anyhow::bail!("message is incompatible with this continuous model"),
         }
         if self.kind == Kind::Simulator {
             self.apply_simulation(changes)?;
@@ -698,13 +698,15 @@ impl PluginComponent for Processor {
     async fn initialize(&mut self, _ctx: &InitializeContext) -> LifecycleResult {
         nothing_to_do()
     }
-    async fn start(&mut self, _ctx: &mut StartContext) -> LifecycleResult {
+    async fn start(&mut self, ctx: &mut StartContext) -> LifecycleResult {
         async {
             ensure!(
                 !self.stopped,
-                "stopped transformer requires fresh factory construction and bootstrap"
+                "stopped continuous model requires fresh factory construction and bootstrap"
             );
             ensure!(self.started.is_none(), "component already started");
+            self.emitter
+                .assign_incarnation(ctx.output_incarnation(&PortId::try_new("out")?)?)?;
             let started_utc_ms = wire::utc_millis()?;
             self.started = Some(Instant::now());
             self.started_utc_ms = Some(started_utc_ms);
@@ -750,7 +752,7 @@ impl PluginComponent for Processor {
     }
 }
 #[async_trait]
-impl PluginTransformer for Processor {
+impl PluginContinuousModel for Processor {
     fn wakeup_source(&self) -> Option<Arc<dyn WakeupSource>> {
         Some(self.timer.clone())
     }
@@ -783,7 +785,7 @@ impl PluginTransformer for Processor {
             "planner-policy" => (|| -> Result<()> {
                 ensure!(
                     matches!(self.kind, Kind::Simulator | Kind::Placement),
-                    "policy decisions sent to another transformer"
+                    "policy decisions sent to another continuous model"
                 );
                 if self.kind == Kind::Placement {
                     if self.planner.policy.apply(&input.envelope)? {
@@ -797,7 +799,7 @@ impl PluginTransformer for Processor {
             "placement-gpus" | "planner-solution" | "planner-status" => (|| -> Result<()> {
                 ensure!(
                     self.kind == Kind::Placement,
-                    "planner input sent to another transformer"
+                    "planner input sent to another continuous model"
                 );
                 let (rows, solver) = match query {
                     "placement-gpus" => (&mut self.planner.gpus, false),
@@ -875,7 +877,7 @@ impl Processor {
     ) -> Result<()> {
         ensure!(
             matches!(self.kind, Kind::Simulator | Kind::Placement),
-            "simulation input sent to another transformer"
+            "simulation input sent to another continuous model"
         );
         for operation in input.envelope.changes().operations() {
             let image = match operation {

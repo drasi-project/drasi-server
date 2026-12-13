@@ -100,7 +100,7 @@ Provide initial data snapshots to populate queries when sources are connected.
 ### Plugins and the instances that use them
 
 Every plugin registers factories with the Server's plugin registry: component
-factories (sources, bootstrap providers, transformers, reactions, services) and
+factories (sources, bootstrap providers, continuous models, reactions, services) and
 provider factories (stores, secret stores, identity providers). Each instance
 the Server hosts is described by one graph definition. A definition names each
 component's and store's factory by its `kind`; DrasiLib compiles the definition

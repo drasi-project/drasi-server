@@ -15,7 +15,7 @@ import { tradingQueryOptions } from '../../src/drasi/queryOptions';
 import { SyntheticTrading } from '../fixtures/synthetic/trading';
 import { panel, renderTrading } from './renderTrading';
 
-const queryPath = '/api/v1/instances/trading-server/queries/watchlist-query';
+const queryPath = '/api/v1/instances/trading-server/continuous-models/watchlist-query';
 function gate() {
   let resolve!: () => void;
   const promise = new Promise<void>(done => { resolve = done; });

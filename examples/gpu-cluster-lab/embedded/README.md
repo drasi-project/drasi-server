@@ -126,7 +126,7 @@ Open **http://localhost:5400**.
 
 The **Drasi Server admin UI** is available at
 **http://localhost:8080/ui/?instance=gpu-demo**. It displays the demo's sources,
-queries, transformers, reactions and live status. For the graph's components and
+queries, other continuous models, reactions and live status. For the graph's components and
 their state, read `http://localhost:8080/api/v1/instances/gpu-demo/runtime`; for
 what each reads, `.../definition`.
 The demo's existing read-only configuration API policy is unchanged. Use the
@@ -176,8 +176,8 @@ not reset anything. Deleting the database requires the separate explicit command
 
 For implementation details, continue with [architecture](#how-drasi-implements-the-demo),
 [domain configuration](#data-model-and-domain-configuration),
-[the simulator](#transformer-the-simulator), [optimizer](#transformer-the-optimizer),
-[policy engine](#transformer-the-policy-engine), [queries](#sources-and-continuous-queries),
+[the simulator](#continuous-model-the-simulator), [optimizer](#the-continuous-optimizer-and-the-planner),
+[policy engine](#the-continuous-policy), [queries](#sources-and-continuous-queries),
 and [UI](#the-react-ui). The later sections cover
 [operations and development](#operations-diagnostics-and-development) and
 [known limitations](#known-limitations-and-troubleshooting).
@@ -241,7 +241,7 @@ input pipes or make old position formats compatible.
 
 Drasi maintains continuous queries over database rows and native component
 output. A query emits changes when its result changes, including changes caused
-by scheduled time conditions. Transformers consume those result changes, perform
+by scheduled time conditions. Other continuous models consume those result changes, perform
 domain work, and emit graph-shaped evidence that other queries can use.
 
 The feedback loop is:
@@ -286,7 +286,7 @@ flowchart LR
 ### Components in the graph
 
 The normal application-level topology contains **two explicit sources, nineteen
-continuous queries, six transformer nodes, and two sinks**. Drasi also
+continuous queries, six other continuous models, and two sinks**. Drasi also
 creates query-result outlets. Native queries own their future-queue wakeups
 directly.
 
@@ -304,12 +304,12 @@ are demo-specific native code.
 |---|---|---|
 | `postgres` | Native source: `drasi/postgres-transactions` with coordinated `PostgresSnapshot` | Delivers complete committed transactions from seven published tables to one persistent query owner. |
 | `runtime-status` | Native source: `gpu.lab/runtime-status` | Publishes observed readiness, component status, write outcomes, and semantic timeline events. |
-| `configuration` | Transformer: `gpu.lab/configuration` | Projects the committed database records into graph changes, adding the `FleetConfiguration` context and the saved `PlanAssignment` rows. |
-| `policy` | Transformer: `drasi.standard/policy` | Evaluates every `PlacementPair` row with Regorus and emits one `PlacementEligibility` decision per workload/cluster pair. |
-| `simulator` | Transformer: `gpu.lab/telemetry-simulator` | Applies saved plans, enforces policy decisions, and produces simulated GPU reports and execution acknowledgements. |
-| `solver` | Transformer: `drasi.standard/optimization` | Solves the policy-filtered placement model (minimum movement, then minimum peak utilization) and its worker/region loss scenarios. |
-| `capacity-check` | Transformer: `drasi.standard/optimization` | Solves the same model without policy, as a read-only capacity-only diagnostic. |
-| `placement` | Transformer: `gpu.lab/placement-planner` | Correlates the solution with its inputs, assigns plan versions, explains decisions and emits candidate plans. |
+| `configuration` | Continuous model: `gpu.lab/configuration` | Projects the committed database records into graph changes, adding the `FleetConfiguration` context and the saved `PlanAssignment` rows. |
+| `policy` | Continuous Policy: `drasi.standard/policy` | Evaluates every `PlacementPair` row with Regorus and emits one `PlacementEligibility` decision per workload/cluster pair. |
+| `simulator` | Continuous model: `gpu.lab/telemetry-simulator` | Applies saved plans, enforces policy decisions, and produces simulated GPU reports and execution acknowledgements. |
+| `solver` | Continuous Optimizer: `drasi.standard/optimization` | Solves the policy-filtered placement model (minimum movement, then minimum peak utilization) and its worker/region loss scenarios. |
+| `capacity-check` | Continuous Optimizer: `drasi.standard/optimization` | Solves the same model without policy, as a read-only capacity-only diagnostic. |
+| `placement` | Continuous model: `gpu.lab/placement-planner` | Correlates the solution with its inputs, assigns plan versions, explains decisions and emits candidate plans. |
 | `plan-writer` | Native reaction/sink: `gpu.lab/plan-writer` | Submits candidate plans to the control service and reports their write outcome. |
 | `gpu-demo-ui` | Native sink: `drasi.network/sse-sink` | Receives nine direct query-output edges and streams their result changes. |
 | `gpu-query-log` | Optional native query-log sink | Logs selected existing query outputs when explicitly enabled; absent from the normal topology. |
@@ -325,18 +325,18 @@ flowchart TD
     DB[("PostgreSQL")]
     PG["source: postgres"]
     Inputs["atomic query: input-configuration"]
-    Configuration["transformer: configuration"]
+    Configuration["continuous model: configuration"]
     PairQuery["query: placement-pairs"]
-    Policy["transformer: policy (drasi.standard/policy)"]
+    Policy["Continuous Policy: policy"]
     SimulationQuery["query: simulation-inputs"]
     PolicyQuery["query: planner-policy"]
-    Simulator["transformer: simulator"]
+    Simulator["continuous model: simulator"]
     GpuQuery["query: placement-gpus"]
     CandidateQuery["query: placement-candidates"]
-    Solver["transformer: solver (drasi.standard/optimization)"]
-    Capacity["transformer: capacity-check (drasi.standard/optimization)"]
+    Solver["Continuous Optimizer: solver"]
+    Capacity["Continuous Optimizer: capacity-check"]
     SolutionQueries["queries: planner-solution, planner-status"]
-    Placement["transformer: placement"]
+    Placement["continuous model: placement"]
     PlanQuery["query: plan-output"]
     Writer["sink: plan-writer"]
     Control["control: guarded plan commit"]
@@ -417,14 +417,14 @@ Server configuration names. Startup:
    `REPLICATION_PASSWORD`, `INTERNAL_TOKEN`, ...) are environment references
    in the definition.
 3. Starts the instance and waits for the input query to match a current
-   read-only database snapshot, then sends the configuration transformer its
+   read-only database snapshot, then sends the configuration continuous model its
    bootstrap boundary over the input query's control channel and publishes
    lifecycle/readiness observations to `runtime-status` (its
    `controlInputs`). The listener exposes the normal Server v1 router for the
    instance.
 
 [The plugin definition](../shared/crates/native/src/lib.rs) wraps the domain libraries in
-native SDK factories. Each transformer has a query-change input port, `in`, and
+native SDK factories. Each lab continuous model has a query-change input port, `in`, and
 a graph-change output port, `out`. It consumes `QueryChangeCodec` envelopes and
 emits `GraphChangeCodec` envelopes with stable identities, nested properties,
 sequences, and provenance.
@@ -558,7 +558,7 @@ configured state, then the next simulator report changes observed demand.
 For repeatable experiments that leave the presenter untouched, use the
 [isolated SQL checker](#query-logging-and-reproducible-sql-checks) instead.
 
-## Transformer: the simulator
+## Continuous model: the simulator
 
 **Node:** `simulator` (`gpu.lab/telemetry-simulator`).
 
@@ -567,7 +567,7 @@ the [native wrapper](../shared/crates/native/src/processor.rs) connects it to th
 
 The simulator supplies the part that would normally be a real GPU/serving
 platform: execution state, resource measurements, application acknowledgements,
-and periodic heartbeats. It is a transformer rather than a disconnected mock
+and periodic heartbeats. It is a continuous model rather than a disconnected mock
 source because it consumes the current configuration, policy decisions, and saved
 plan through `simulation-inputs` and `planner-policy`.
 
@@ -638,7 +638,7 @@ The five-second freshness condition is evaluated by Drasi queries, not by the
 browser. A powered-off GPU may therefore still have a recent *last report*
 until that deadline; power state and report health are different facts.
 
-## Transformer: the optimizer
+## The Continuous Optimizer and the planner
 
 **Nodes:** `solver` and read-only `capacity-check`, two instances of the generic
 drasi-core `drasi.standard/optimization` plugin, and the lab-specific `placement`
@@ -747,7 +747,7 @@ policy-bypassing plan. `ui-resilience` only reports results whose provenance
 matches the current `SchedulingContext`; unknown or empty analysis is not
 displayed as a passing resilience result.
 
-## Transformer: the policy engine
+## The Continuous Policy
 
 **Node:** `policy`, an instance of the generic drasi-core `drasi.standard/policy`
 plugin, configured in [gpu-demo.yaml](../shared/gpu-demo.yaml) with
@@ -1300,7 +1300,7 @@ preconditions, recovery steps, and expected outcomes for each scenario.
 | [crates/simulator](../shared/crates/simulator) | Execution/application/report-generation model. |
 | [crates/native](../shared/crates/native) | The lab's plugin (plugin SDK factories), envelopes, input assembly, the placement planner, lifecycle, scheduled work and evidence. |
 | [gpu-demo.yaml](../shared/gpu-demo.yaml) | The graph definition: every component, its settings and inputs, including the drasi-core policy and optimization instances. |
-| `drasi-core/components/transformers/{policy,optimization}` | The generic `drasi.standard/policy` and `drasi.standard/optimization` plugins the runtime links. |
+| `drasi-core/components/continuous-models/{policy,optimizer}` | The Continuous Policy (`drasi.standard/policy`) and Continuous Optimizer (`drasi.standard/optimization`) plugins the runtime links. |
 | [src/main.rs](src/main.rs), [src/diagnostics](src/diagnostics) | Embedded runtime composition and host diagnostics. |
 | [control/main.rs](control/main.rs) | Embedded HTTP commands/proxies and runtime-reset coordination. |
 | [crates/control](../shared/crates/control), [migrations](../shared/migrations) | Shared SQL validation, receipts, plan writer, roles and publication. |

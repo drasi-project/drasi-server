@@ -2,7 +2,7 @@
 
 A small **geometry computation graph running inside the stock `drasi-server`
 executable**. Drag a maintenance barrier across a planned cart
-path; Drasi's standard native geometry transformer (`drasi.standard/geometry`)
+path; Drasi's Continuous Geometry (`drasi.standard/geometry`)
 creates an `Obstruction`; a continuous query joins the affected cart, task and
 destination. Move it away and the
 results retract.
@@ -39,7 +39,7 @@ Use `127.0.0.1`, not `localhost`, because the command endpoint checks the origin
 
 Setup builds the current in-tree React SDK, both UIs, the standard Server and the
 three plugins (this example's scene source, and Core's SSE reaction and
-geometry transformer). There is no separate UI preparation, historical Git fetch,
+Continuous Geometry). There is no separate UI preparation, historical Git fetch,
 vendored SDK, or generated configuration step. The first native build can take
 many minutes; later builds reuse the Server's Cargo cache. See
 [Detailed setup and development](#detailed-setup-and-development) for prerequisites,
@@ -63,7 +63,7 @@ results-read arrows are explicitly identified as reads rather than
 graph pipes. On small screens, expand **Connection schemas** for the same details.
 Close the overlay with the **X** at the top
 right (or Escape when no details are open); focus returns to the info button.
-The overview distinguishes browser commands, source/transformer graph changes,
+The overview distinguishes browser commands, source/continuous model graph changes,
 query outputs (the same graph-change schema, carrying Result nodes) and
 result delivery. Its expanded introduction explains the Euclidean-distance
 calculation and why cart radius plus clearance matters even when a path misses
@@ -95,12 +95,12 @@ running backend, and does not change the live scene.
    packaging / Packing station / Movable wall** from the real impact query.
 3. **Explain the computation.** In **Follow the change**, directly below the
    scene, click the flow's
-   **Source**, **Journey footprints**, **Obstacle footprints**, **Geometry
-   transformer**, and **Impact query** stages. The selected stage is highlighted
+   **Source**, **Journey footprints**, **Obstacle footprints**, **Continuous
+   Geometry**, and **Impact query** stages. The selected stage is highlighted
    and its query ID is shown. The records directly below show the actual typed
-   scene nodes, the filtered footprints the geometry transformer reads, the
+   scene nodes, the filtered footprints the Continuous Geometry reads, the
    stable `journey-ada/wall` obstruction, and the enriched result. The
-   transformer is a general, configured planar-geometry component; the same
+   Continuous Geometry is a general, configured planar-geometry component; the same
    event/query plumbing is not inherently about scheduling. **SSE / UI** shows
    the scene-status query result (source revision and last command), not a
    transport event log.
@@ -127,12 +127,12 @@ produce visible errors.
 
 The scene plugin is built on Drasi Core's plugin SDK (`drasi-plugin-sdk`); it
 does not include the query engine, `drasi-lib` or any geometry code. The
-geometry is Drasi Core's standard `drasi.standard/geometry` transformer
-(`drasi-transformer-geometry`), configured entirely in
+geometry is Drasi Core's Continuous Geometry (`drasi.standard/geometry`,
+`drasi-continuous-geometry`), configured entirely in
 [`server.yaml`](server.yaml). Drasi Server owns the graph and queries. The
 example's Rust tests run `server.yaml`'s definition in a DrasiLib instance with
-the plugins it names linked statically (the scene, `drasi-transformer-query`,
-`drasi-transformer-geometry` and `drasi-reaction-sse`), send commands to the
+the plugins it names linked statically (the scene, `drasi-continuous-query`,
+`drasi-continuous-geometry` and `drasi-reaction-sse`), send commands to the
 scene's HTTP listener and read results through reactions.
 
 ```text
@@ -164,15 +164,15 @@ affected-journeys CQ (cart + journey + destination + cause)  |
                      @drasi/react headless hooks / React
 ```
 
-All sources, CQs, the transformer and SSE execute **inside `drasi-server`**.
+All sources, CQs, the Continuous Geometry and SSE execute **inside `drasi-server`**.
 There is no runnable custom host, alternate query API, synthetic SSE producer,
 browser geometry calculation, or derived-state polling service. The plugins
 use the plugin SDK's ABI, factory metadata, configuration schemas, lifecycle
 and `GraphChangeCodec`.
-The queries are `drasi.query/indexed` transformers. Each query's output is an
+The queries are Continuous Queries (`drasi.query/indexed`). Each query's output is an
 input of the `wall-ui` SSE reaction (`drasi.network/sse-reaction`); query
 results reach the UI only through that reaction (the Server's API serves no
-results). The geometry transformer uses the `geo` crate for distance.
+results). The Continuous Geometry uses the `geo` crate for distance.
 
 The SSE reaction also serves the current output of each of its inputs. For
 example, `http://127.0.0.1:8422/snapshot/affected-journeys` streams the current
@@ -193,7 +193,7 @@ and reads the snapshot again after a reconnect.
 | `journey-footprints` | `in`: graph changes from `scene` | `out`: `JourneyFootprint` Result nodes; active journeys joined (`USES`) to their active cart: `journey_id`, `cart_id`, `points`, `radius`, `clearance` |
 | `obstacle-footprints` | `in`: graph changes from `scene` | `out`: `ObstacleFootprint` Result nodes; active obstacles: `obstacle_id`, `vertices` |
 | `geometry` (`drasi.standard/geometry`) | `in`: Result nodes from both footprint queries | `out`: graph-change schema; incrementally inserted/updated/deleted `Obstruction` relation records |
-| `obstructions` | `in`: geometry graph changes | `out`: exact transformer results for inspector/path highlighting |
+| `obstructions` | `in`: geometry graph changes | `out`: exact Continuous Geometry results for inspector/path highlighting |
 | `affected-journeys` | `in`: geometry and scene graph changes | `out`: synthetic joins `CART_TASK`, `TO_DESTINATION`, `BLOCKS`, `CAUSED_BY` enrich each obstruction with active cart, journey, destination and obstacle names |
 | `wall-ui` (`drasi.network/sse-reaction`) | `inputs`: the six CQs | SSE on `/events`; the reaction writes truthful graph changes (`ADD`/`REPLACE`/`PATCH`/`DELETE` with canonical identity); `@drasi/react` loads the canonical snapshot and applies live changes to its identity-keyed rows |
 
@@ -225,7 +225,7 @@ The geometry configuration in `server.yaml` declares two sets (`journeys`: label
 `ObstacleFootprint`, key `obstacle_id`, polygon `vertices`) and one
 `withinDistance` relation whose threshold is the journey row's
 `radius + clearance`. It emits `distance_m`, `required_m` and copies `cart_id`
-from the journey row. See the transformer's README in `drasi-core` for the full
+from the journey row. See the Continuous Geometry's README in `drasi-core` for the full
 configuration reference.
 
 Scene and geometry output each carry their immediate component's logical producer
@@ -241,7 +241,7 @@ A bounded graph channel is reserved before committing an input mutation. Each
 accepted command emits one real graph envelope with only changed entity nodes and
 the updated `SceneStatus` node. Identical commands are no-ops.
 
-The footprint CQs really filter and join those records. The geometry transformer
+The footprint CQs really filter and join those records. The Continuous Geometry
 keeps each footprint by element identity and re-evaluates only the pairs a changed
 footprint touches, emitting inserts, updates and deletes of `Obstruction` records.
 Queries and geometry settle independently after each source revision; there is
@@ -259,17 +259,17 @@ no end-to-end "geometry completed revision N" marker (see the UI notes below).
   repeated closing vertex. Rectangles and convex angled shapes are supported.
   Concave, self-crossing, duplicate/collinear or degenerate rings are rejected,
   not treated as clear. No holes, curves or unsupported shape variants.
-- The geometry transformer (via `geo`) computes the Euclidean distance between
+- The Continuous Geometry (via `geo`) computes the Euclidean distance between
   the whole polyline and the closed polygon. A crossing or segment inside the polygon has distance zero.
   An obstruction exists when the distance is at most radius + clearance +
-  **1e-7** (the transformer's default `epsilon`). Tangency/contact therefore counts as obstruction. Polygon validity
+  **1e-7** (the Continuous Geometry's default `epsilon`). Tangency/contact therefore counts as obstruction. Polygon validity
   also rejects edge lengths and cross products at/below 1e-7.
 - Only active carts, journeys and obstacles interact.
   Deleting a cart or journey removes its obstructions. Orphaned journeys can be
   edited or repaired; they do not fabricate a cart. Deleting destination
   metadata retracts the enriched impact, not a still-existing geometric cause.
   The obstruction inspector remains independent of enrichment.
-- Maximum 64 scene entities (a source limit; the transformer has its own
+- Maximum 64 scene entities (a source limit; the Continuous Geometry has its own
   configurable `limits`). There is no claim of simulation or production safety.
 
 Query feeds are delivered independently, not as an atomic multi-query UI
@@ -341,8 +341,8 @@ Run `./demo setup` with the example stopped. It:
 2. Installs the example UI's locked dependencies with local packages linked to
    their source, then type-checks and builds the UI.
 3. Runs the Server's standard `make build`, including its administration UI.
-4. Builds the scene plugin and Core's `drasi-transformer-query`,
-   `drasi-transformer-geometry` and `drasi-reaction-sse` plugins (the Core
+4. Builds the scene plugin and Core's `drasi-continuous-query`,
+   `drasi-continuous-geometry` and `drasi-reaction-sse` plugins (the Core
    plugins in their own `$CARGO_TARGET_DIR/move-a-wall-plugins` target, so the
    example's tests can link the same crates), then stages those four libraries
    in a fresh `.build/plugins`. No other Core component is built or loaded.
@@ -375,8 +375,8 @@ isolated `.build/ui/dist` runtime directory. Server logs are in
 ### Editing the solution
 
 Edit `server.yaml`, not a Rust configuration program or `.build/server.yaml`.
-It holds the instance's graph definition: `sources`, `transformers` (the queries
-and the geometry transformer) and `reactions`, each entry under its name with
+It holds the instance's graph definition: `sources`, `continuousModels` (the queries
+and the Continuous Geometry) and `reactions`, each entry under its name with
 its `kind`, `config` and `inputs`. The REST API and the administration UI use the
 same names. The same file is used by setup, startup and the Rust query tests.
 Query text and join definitions live there once, rather than being copied into
@@ -533,7 +533,7 @@ The shared-package JSX regression is covered alongside the graph validator.
 
 These records predate the graph definition: `server.yaml` then declared a
 query catalog resource and a separate results component. It now declares only
-the scene source, the queries, the geometry transformer and the `wall-ui` SSE
+the scene source, the queries, the Continuous Geometry and the `wall-ui` SSE
 reaction. Rebuild all four plugins after a Core/SDK update; an older plugin
 left in `target/` is not evidence that the current source works.
 
@@ -552,7 +552,7 @@ provided for Linux source builds, not a claim of a Linux validation run:
   formatting, Clippy, TypeScript and production UI build.
 - Actual stock Server bootstrap: `scene-status` returns revision 1 and nine
   objects, with zero obstructions.
-- Real source commands through the standard geometry transformer into query
+- Real source commands through the Continuous Geometry into query
   snapshots and native SSE, including exact enriched `ADD`, same-key rename
   `UPDATE`, and `DELETE` records.
 - Chromium drag-to-impact and retraction, path-only edits, CRUD for all four

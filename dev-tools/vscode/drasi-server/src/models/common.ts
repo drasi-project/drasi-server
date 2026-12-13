@@ -46,10 +46,10 @@ export interface ConfigurationChange {
   [field: string]: unknown;
 }
 
-export type ComponentType = 'Source' | 'Query' | 'Reaction';
+export type ComponentType = 'source' | 'continuousModel' | 'continuousQuery' | 'reaction';
 
 export type ComponentLogType = ComponentType
-  | 'BootstrapProvider' | 'IdentityProvider' | 'Transformer' | 'Service';
+  | 'bootstrapProvider' | 'identityProvider' | 'service';
 
 export type ComponentStatus =
   | 'Stopped'

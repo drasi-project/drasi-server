@@ -238,7 +238,7 @@ test('QueryTable client projection failure and local retry leave the healthy que
   const northReads = reads(evidence, 'north-room');
   const southReads = reads(evidence, 'south-room');
   const southRequests = () => evidence.requests.filter(request =>
-    new URL(request.url).pathname.startsWith(`${instance}/queries/south-room`)).length;
+    new URL(request.url).pathname.startsWith(`${instance}/continuous-models/south-room`)).length;
   const initialSouthRequests = southRequests();
   expect(northReads).toBe(1);
   expect(southReads).toBe(1);
@@ -280,7 +280,7 @@ test('QueryTable client projection failure and local retry leave the healthy que
 for (const entry of entries) {
   test(`${entry} uses one GET-only stream for real updates, deletes, keyboard interaction and reload`, async ({ page, request, evidence }, info) => {
     for (const queryId of queryIds) {
-      const component = await full(request, evidence, `${instance}/queries/${queryId}`);
+      const component = await full(request, evidence, `${instance}/continuous-models/${queryId}`);
       expect(component.status).toBe('Running');
       expect(component.entry.kind).toBe('drasi.query/indexed');
       expect(component.entry.inputs).toEqual(['probe-feed']);
@@ -353,7 +353,7 @@ for (const entry of entries) {
   });
 
   test(`${entry} exposes actual stopped and missing resources until test-owned repair and shared retry`, async ({ page, request, evidence }, info) => {
-    const queryPath = `${instance}/queries/north-room`;
+    const queryPath = `${instance}/continuous-models/north-room`;
     // A component's entry is also the body that creates it again.
     const creation = (await full(request, evidence, queryPath)).entry;
     expect(creation.name).toBe('north-room');
@@ -365,8 +365,8 @@ for (const entry of entries) {
       const current = await observe(request, evidence, endpoints.rest, queryPath);
       if (current.status === 404) {
         const missing: unknown = JSON.parse(current.body);
-        assert(object(missing) && missing.code === 'QUERY_NOT_FOUND', 'Repair only the owned, REST-confirmed missing query');
-        await successful(request, evidence, `${instance}/queries`, 'POST', creation);
+        assert(object(missing) && missing.code === 'CONTINUOUS_MODEL_NOT_FOUND', 'Repair only the owned, REST-confirmed missing query');
+        await successful(request, evidence, `${instance}/continuous-models`, 'POST', creation);
       } else expect(current.status, current.body).toBe(200);
       await expect.poll(async () => (await full(request, evidence, queryPath)).status).toBe('Running');
       const currentReaction = await observe(request, evidence, endpoints.rest, reaction);
@@ -405,9 +405,9 @@ for (const entry of entries) {
       expect(missing.status).toBe(404);
       const failure: unknown = JSON.parse(missing.body);
       assert(object(failure));
-      expect(failure.code).toBe('QUERY_NOT_FOUND');
+      expect(failure.code).toBe('CONTINUOUS_MODEL_NOT_FOUND');
       await connection(page).getByRole('button', { name: 'Retry connection', exact: true }).click();
-      await expect(connection(page).getByRole('alert')).toContainText('QUERY_NOT_FOUND');
+      await expect(connection(page).getByRole('alert')).toContainText('CONTINUOUS_MODEL_NOT_FOUND');
       await expect(connection(page).getByRole('status')).toHaveText('Connection: failed');
       for (const probe of probes) {
         await expect(room(page, probe.room).getByRole('status').filter({ hasText: `${probe.room} room query:` }))
