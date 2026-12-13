@@ -43,7 +43,7 @@ const COMPILED_ELSEWHERE: &[(&str, &str)] = &[
     ),
     (
         "examples/gpu-cluster-lab/server/server.yaml",
-        "its definitionFile, shared/gpu-demo.yaml, names the lab's gpu.lab/* plugin and query middleware; `cargo test` in shared/crates/native compiles it",
+        "its definitionFile, gpu-demo.yaml in drasi-core's examples/lib/gpu-cluster-lab/shared, names the lab's own plugin, gpu.lab/telemetry-simulator; `cargo test` in that example's embedded directory validates this configuration and compiles the definition with the plugin linked",
     ),
 ];
 

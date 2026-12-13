@@ -99,16 +99,21 @@ impact query; the UI reads them through an SSE reaction on the stock Server.
 
 ---
 
-### [gpu-cluster-lab/](gpu-cluster-lab/)
+### [gpu-cluster-lab/](gpu-cluster-lab/server/)
 **GPU workload placement** - PostgreSQL CDC, the lab's own plugin, Core's
-Continuous Policy and Continuous Optimizer and nine UI queries, in one definition
-(`shared/gpu-demo.yaml`).
+Continuous Policy and Continuous Optimizer and nine UI queries, in one definition.
 
-- `embedded/` hosts it in the `gpu-runtime` executable (Docker Compose with
-  PostgreSQL); its Rust and UI tests run without infrastructure.
-- `server/` names the same definition for the stock Server; it validates
-  except for the lab's query middleware, and the Server lacks the host's
-  bootstrap and readiness feeds, so it does not run the lab yet.
+- `server/` runs that definition in the stock Server: `./demo up` there builds
+  `drasi-server`, Core's plugins and the lab's plugin as dynamic libraries and
+  starts the lab's Compose services with the Server as the graph's host;
+  `./demo check` runs the lab's checks against it.
+- The lab itself is in the sibling Drasi Core checkout, at
+  [`drasi-core/examples/lib/gpu-cluster-lab`](../../drasi-core/examples/lib/gpu-cluster-lab/):
+  its own host `gpu-runtime` embeds DrasiLib directly, and the definition
+  (`shared/gpu-demo.yaml`), plugin and UI are there with it.
+- That host builds against this checkout as well: the `drasi-server` crate
+  (whose API and UI routes it serves), `ui/`, `dev-tools/react` and
+  [native-sse-client/](native-sse-client/).
 
 ---
 
@@ -134,7 +139,8 @@ schema refuses fails `cargo test`. It cannot check settings written as
 references (`${env:...}`, `${env-json:...}`) or rules a factory applies when it
 builds a component, such as which MySQL source kind takes
 `startFrom: snapshot`. The move-a-wall and GPU cluster lab configurations name
-their examples' own plugins; those examples' tests compile them.
+their examples' own plugins; those examples' tests compile them (the lab's are
+in drasi-core).
 
 ## Quick Start
 

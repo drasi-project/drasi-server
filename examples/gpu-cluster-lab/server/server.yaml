@@ -1,21 +1,29 @@
 # Copyright 2026 The Drasi Authors.
 # Licensed under the Apache License, Version 2.0.
 #
-# The GPU Cluster Lab's graph hosted by the stock drasi-server. Run from this
-# directory: definitionFile is relative to the Server's working directory.
-# The plugins directory must hold the lab's plugin (gpu-native, built with
-# --features dynamic-plugin) and Drasi Core's query, PostgreSQL source and
-# bootstrap, policy, optimization and SSE reaction plugins. See README.md for
-# what this hosting does not provide yet.
+# The GPU Cluster Lab's graph hosted by the stock drasi-server, as its
+# `gpu-demo` instance. The lab itself (the graph definition, its telemetry
+# simulator plugin, the control service, the database and the UI) is in the
+# sibling Drasi Core checkout, drasi-core/examples/lib/gpu-cluster-lab; only
+# this hosting is in the Drasi Server repository.
+#
+# Run from this directory: definitionFile is relative to the Server's working
+# directory. The plugins directory must hold the lab's plugin
+# (libdrasi_gpu_lab) and Drasi Core's PostgreSQL source and bootstrap,
+# middleware, query, policy, optimization, HTTP reaction and SSE reaction
+# plugins; ./demo builds an image with all of them.
 apiVersion: drasi.io/v1
-host: 127.0.0.1
+host: "${SERVER_HOST:-127.0.0.1}"
 port: 8080
 logLevel: info
 persistConfig: false
 enableUi: true
-# The plugins are built locally from the sibling checkout.
+# The plugins are built locally from the two checkouts.
 verifyPlugins: false
 autoInstallPlugins: false
 
 instances:
-  - definitionFile: ../shared/gpu-demo.yaml
+  - definitionFile: ../../../../drasi-core/examples/lib/gpu-cluster-lab/shared/gpu-demo.yaml
+    # The source's replication slot and the relay's store are found again
+    # after a restart by the components' IDs.
+    predictableComponentIds: true

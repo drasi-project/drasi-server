@@ -1,0 +1,18 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+#
+# Laid over the GPU Cluster Lab's own Compose file
+# (drasi-core/examples/lib/gpu-cluster-lab/embedded/compose.yaml) by ./demo:
+# the `drasi` service runs the stock drasi-server with server.yaml instead of
+# the lab's own host. PostgreSQL, the control service and the checks are the
+# lab's, unchanged. Relative paths resolve against the lab's Compose file.
+services:
+  drasi:
+    build:
+      # The build context is the lab directory, and a Dockerfile must be inside
+      # it: this is the copy of server.Dockerfile the launcher stages there
+      # with the rest of the two checkouts' sources.
+      dockerfile: embedded/.build/runtime-src/drasi-server/examples/gpu-cluster-lab/server/server.Dockerfile
+    environment:
+      SERVER_HOST: 0.0.0.0
+      RUST_LOG: info,drasi_reaction_sse=warn

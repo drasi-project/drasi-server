@@ -1,0 +1,18 @@
+#!/bin/sh
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0.
+#
+# Runs the GPU Cluster Lab with the stock drasi-server as the graph's host.
+# It is the lab's own launcher (in the sibling Drasi Core checkout) with this
+# directory's Compose file laid over it: every subcommand of that launcher
+# works here (./demo up, ./demo check --smoke, ./demo down, ...).
+set -eu
+here="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+lab="$here/../../../../drasi-core/examples/lib/gpu-cluster-lab"
+if [ ! -x "$lab/embedded/demo" ]; then
+    printf '%s\n' 'The GPU Cluster Lab is in the sibling Drasi Core checkout, which was not found at ../../../../drasi-core.' >&2
+    exit 1
+fi
+export GPU_LAB_COMPOSE_OVERLAY="$here/compose.yaml"
+export GPU_LAB_PROJECT_SUFFIX=-server
+exec "$lab/embedded/demo" "$@"

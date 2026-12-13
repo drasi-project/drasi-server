@@ -129,9 +129,11 @@ PostgreSQL writes, feedback fencing, live changes, memory reinitialization and
 actual child retirement hold/resume. Build the four PostgreSQL/HTTP libraries first
 and set `CARGO_TARGET_DIR` or `DRASI_NATIVE_PLUGIN_DIR`.
 
-GPU Lab's previous embedded demo had its own transaction/managed-slot proof,
-[`embedded/ops/qualify-native-postgres.py`](../gpu-cluster-lab/embedded/ops/qualify-native-postgres.py);
-it does not run against this Server (see the GPU Lab README). These row examples do not substitute for whole-transaction delivery. Native
+The GPU Cluster Lab (in the sibling Drasi Core checkout,
+[`examples/lib/gpu-cluster-lab`](../../../drasi-core/examples/lib/gpu-cluster-lab/))
+reads whole PostgreSQL transactions through `drasi.postgres/transactions` and a
+managed replication slot; its launcher's `./demo check --postgres-input` checks
+that path. These row examples do not substitute for whole-transaction delivery. Native
 schema-discovery integration remains separate work, and cold reconstruction with
 undrained persistent input pipes is not qualified by these memory/reconciliation
 tests.
