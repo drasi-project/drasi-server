@@ -44,14 +44,13 @@ evidence, what remains, and **Done when** (a testable end state).
 - [SW-26](#sw-26) Server suites that no CI job runs.
 - [SW-21](#sw-21) Workflow, failure and restart checks.
 - [SW-23](#sw-23) Live example and tutorial acceptance asserts too little.
-- [SW-25](#sw-25) The GPU Cluster Lab does not run on the stock Server.
 
 **Medium**
 
 - API and DrasiLib: [SW-46](#sw-46) `validate`'s own host facts, [SW-47](#sw-47) query-shaped leftovers in the API, [SW-42](#sw-42) removing one durable component, [SW-20](#sw-20) configuration snapshots and permanent values, [SW-16](#sw-16) sources that keep working while paused.
 - Persisted instances: [SW-03](#sw-03) write-back error on a status endpoint, [SW-08](#sw-08) untested paths.
 - Cleanup: [SW-49](#sw-49) duplication in the Server, [SW-50](#sw-50) three graph-change parsers in the clients, [SW-51](#sw-51) compatibility and migration code, [SW-52](#sw-52) dead code and stale comments, [SW-54](#sw-54) polling live views.
-- Docs: [SW-29](#sw-29) plugin documentation, [SW-37](#sw-37) qualification history kept as docs, [SW-53](#sw-53) GPU lab and smaller doc errors.
+- Docs: [SW-29](#sw-29) plugin documentation, [SW-37](#sw-37) qualification history kept as docs, [SW-53](#sw-53) smaller doc errors.
 - Examples: [SW-40](#sw-40) Trading live test, [SW-41](#sw-41) examples and scripts not run since the move, [SW-57](#sw-57) GPU lab UI lockfile.
 - Tests: [SW-18](#sw-18) container and application suites, [SW-32](#sw-32) plugin logs at the log API, [SW-36](#sw-36) reaction results metric, [SW-55](#sw-55) flaky tests, [SW-56](#sw-56) VS Code integration tests, [SW-58](#sw-58) observability coverage lost with the removed suites.
 - Cross-repository: [SW-60](#sw-60) test-infra baselines, [SW-61](#sw-61) names and compatibility leftovers in test-infra and learning-drasi-server.
@@ -67,7 +66,6 @@ export, [SW-48](#sw-48) start and stop of bootstrap providers and services,
 
 - [SW-62](#sw-62) `role` in `/status` and `/runtime` (on hold with the plugin and component taxonomy).
 - [SW-63](#sw-63) One syntax for environment references in Server settings.
-- [SW-25](#sw-25) How the GPU Cluster Lab gets its bootstrap boundary and runtime observations on the stock Server.
 
 Decision D3 (remove `failureScope` and Garnet `durability`) needs no Server
 change: `git grep -i "failureScope\|processRestart\|garnet"` finds nothing in
@@ -83,7 +81,7 @@ file). It is drasi-core work.
 | Clients and live views | [SW-50](#sw-50), [SW-54](#sw-54), [SW-59](#sw-59) |
 | Code cleanup | [SW-49](#sw-49), [SW-51](#sw-51), [SW-52](#sw-52) |
 | Documentation | [SW-29](#sw-29), [SW-37](#sw-37), [SW-53](#sw-53) |
-| Examples | [SW-25](#sw-25), [SW-40](#sw-40), [SW-41](#sw-41), [SW-57](#sw-57), [SW-33](#sw-33), [SW-28](#sw-28) |
+| Examples | [SW-40](#sw-40), [SW-41](#sw-41), [SW-57](#sw-57), [SW-33](#sw-33), [SW-28](#sw-28) |
 | Observability | [SW-32](#sw-32), [SW-34](#sw-34), [SW-36](#sw-36), [SW-58](#sw-58) |
 | Build, CI and qualification | [SW-15](#sw-15), [SW-18](#sw-18), [SW-21](#sw-21), [SW-22](#sw-22), [SW-23](#sw-23), [SW-26](#sw-26), [SW-55](#sw-55), [SW-56](#sw-56) |
 | Cross-repository | [SW-60](#sw-60), [SW-61](#sw-61) |
@@ -708,74 +706,25 @@ check passes) and none describes past qualification runs.
 
 <a id="sw-53"></a>
 
-### GPU lab wording and smaller doc errors (SW-53)
+### Smaller doc errors (SW-53)
 
 **Kind:** cleanup. **Area:** examples, README. **Priority:** Medium.
 **Effort:** Small. Review 4 N1 and G4.
 
 **What is wrong.**
 
-- The GPU lab says "sink" for reactions (39 places, for example
-  `examples/gpu-cluster-lab/embedded/README.md:262-1444`,
-  `shared/ui/src/architectureData.ts:209-445`, `embedded/control/main.rs:743`)
-  and names a kind that does not exist, `drasi.network/sse-sink`
-  (`embedded/README.md:314`, `architectureData.ts:254`); the kind is
-  `drasi.network/sse-reaction`.
-- `examples/gpu-cluster-lab/shared/docs/gpu-cluster-demo.md:1032-1044`
-  documents the removed `/computation` routes and `lib/src/computation/v1`.
 - `README.md:379,381` has the heading "Server Settings" twice.
 - `examples/configs/05-advanced-features/multi-instance.yaml:51` lists a
   "/api/v1/sources (convenience)" route that does not exist.
 
-**Done when:** `git grep -n -i "sink\|/computation" examples/gpu-cluster-lab`
-finds nothing outside dependency lockfiles, and the two README/config errors
-are fixed.
+The GPU lab's part of this entry is done: the lab (in the sibling Core
+checkout, `../drasi-core/examples/lib/gpu-cluster-lab`) says "reaction", and
+`grep -rn -i "sink\|/computation"` over it finds nothing outside dependency
+lockfiles.
+
+**Done when:** the two README/config errors are fixed.
 
 ## Examples
-
-<a id="sw-25"></a>
-
-### The GPU Cluster Lab does not run on the stock Server (SW-25)
-
-**Kind:** gap, with a **decision**. **Area:** examples. **Priority:** High
-(required example). **Effort:** Medium to large.
-
-The earlier PostgreSQL bullet is done: there is one PostgreSQL source
-(`drasi.postgres/changes`) and the examples use it.
-
-**What is wrong.**
-
-- `examples/gpu-cluster-lab/server/server.yaml` names the lab's definition and
-  its plugins load, but the stock Server does not register the lab's
-  `gpu-postgres-json` middleware, and it sends neither the `configuration`
-  continuous model's bootstrap boundary nor the `runtime-status`
-  observations the embedded runtime sends
-  (`examples/gpu-cluster-lab/server/README.md:31-53`).
-- One lab test is ignored because a query result stays wrong:
-  `native_evidence_projects_into_real_ui_queries`
-  (`examples/gpu-cluster-lab/shared/crates/native/src/projection_tests.rs:1560`).
-  `ui-workloads.ready_replicas` stays null after `DemoReadiness.inputs_ready`
-  turns true, although simpler queries over the same producers see the
-  change. Not traced to the query engine or the query. The ignore reason
-  points here.
-
-**Decision (user).** How the lab gets its starting state and observations on
-the stock Server:
-
-- **A. A Server feature** that registers extra middleware and supplies the
-  boundary and observations. The stock Server gains lab-specific options.
-- **B. Change the lab's plugin** so the `configuration` continuous model
-  takes its input's starting state, as any subscriber can, instead of a host
-  boundary, and report readiness from data the graph already has. No Server
-  change; the lab's plugin changes. The lead leans to B (plan, 9 December);
-  the lab README says neither is decided.
-
-**What remains.** The decision; then the chosen change; trace and fix
-`ready_replicas` and remove the `#[ignore]`.
-
-**Done when:** `examples/gpu-cluster-lab/server` runs against the stock
-Server with documented setup and shutdown, passes [SW-23](#sw-23)'s
-acceptance, and the projection test runs unignored.
 
 <a id="sw-41"></a>
 
@@ -847,10 +796,10 @@ coverage that [SW-23](#sw-23) preserves.
 
 ### The GPU lab UI lockfile does not match its vendored React SDK (SW-57)
 
-**Kind:** bug. **Area:** examples/gpu-cluster-lab. **Priority:** Medium.
+**Kind:** bug. **Area:** the GPU lab (drasi-core `examples/lib/gpu-cluster-lab`). **Priority:** Medium.
 **Effort:** Small.
 
-**What is wrong.** `examples/gpu-cluster-lab/shared/ui/package-lock.json:166-169`
+**What is wrong.** `../drasi-core/examples/lib/gpu-cluster-lab/shared/ui/package-lock.json:166-169`
 records `sha512-AAzRkf8a…` for `vendor/drasi-react-0.1.0.tgz`, but the file's
 SHA-512 is `7E0u+fFe…` (`openssl dgst -sha512 -binary … | base64`). `npm ci`
 refuses an integrity mismatch, so a clean install of the lab UI fails.
@@ -859,7 +808,7 @@ refuses an integrity mismatch, so a clean install of the lab UI fails.
 regenerate the lock entry (or script both together so they cannot drift).
 
 **Done when:** `npm ci && npm test` succeeds in
-`examples/gpu-cluster-lab/shared/ui` from a clean checkout.
+`../drasi-core/examples/lib/gpu-cluster-lab/shared/ui` from a clean checkout.
 
 <a id="sw-33"></a>
 
@@ -1097,8 +1046,7 @@ empty selection or a failure, and reports missing prerequisites separately.
 ### Live example and tutorial acceptance asserts too little (SW-23)
 
 **Kind:** test. **Area:** examples, tutorials. **Priority:** High for
-required examples. **Effort:** Medium to large. **Depends on:**
-[SW-25](#sw-25).
+required examples. **Effort:** Medium to large.
 
 **What is wrong.** The Getting Started integration test
 (`tests/integration/getting-started/run-integration-test.sh`, run by
@@ -1130,14 +1078,13 @@ histogram, or a change is wrong, and has no unconditional sleep.
 **What is wrong.** `.github/workflows/test.yml` runs `make test-tooling` and
 `cargo test --locked` only. Never run by a workflow:
 
-- the 8 `#[ignore]` tests (4 are subprocess entry points run by their
-  parents; the others need plugins or a database:
-  `tests/hot_reload_server_e2e_test.rs:64`,
-  `examples/gpu-cluster-lab/embedded/control/main.rs:976`, and the GPU
-  projection test of [SW-25](#sw-25));
+- the 7 `#[ignore]` tests (5 are run by their parents in processes of their
+  own; the others need plugins or a database:
+  `tests/hot_reload_server_e2e_test.rs:64` and
+  `../drasi-core/examples/lib/gpu-cluster-lab/embedded/control/main.rs:1181`);
 - `npm --prefix ui test` (`ui/package.json:11`);
 - the VS Code extension tests ([SW-56](#sw-56));
-- `examples/move-a-wall/ui` and `examples/gpu-cluster-lab/shared/ui`
+- `examples/move-a-wall/ui` and `../drasi-core/examples/lib/gpu-cluster-lab/shared/ui`
   (`vitest run`).
 
 **Done when:** each suite runs in a named PR or scheduled job, or is listed
@@ -1291,6 +1238,7 @@ chosen form.
 | <a id="sw-12"></a>SW-12: a mismatched source stream is accepted silently | `computation.graph` and its `stream` bindings are gone; DrasiLib derives streams from definitions. |
 | <a id="sw-13"></a>SW-13: the README graph example does not parse | The README uses definitions, and `tests/readme_examples_validation_test.rs` parses them. |
 | <a id="sw-14"></a>SW-14: plugin ABI admission is stricter than the loader | Installation calls the Host SDK's own rule (`drasi_host_sdk::loader::supported_plugin_abi`, `src/plugin_install.rs:212`). |
+| <a id="sw-25"></a>SW-25: the GPU Cluster Lab does not run on the stock Server | The lab's graph was rebuilt from stock Drasi components and one plugin of the lab (`gpu.lab/telemetry-simulator`), so it needs no middleware of its own, no host boundary and no host observations: PostgreSQL holds every durable fact and readiness is worked out by the lab's control service. `examples/gpu-cluster-lab/server/demo up` builds the stock Server with Core's plugins and the lab's plugin as dynamic libraries and runs the lab; every check mode of the lab's launcher passed there on 13 December (`./demo check --smoke`, `--admin-ui`, `--errors`, `--concurrency`, `--commands`, `--runbook`, `--postgres-mutations` and `--acceptance`). The ignored projection test went with the crate it was in. |
 | <a id="sw-27"></a>SW-27: test helper self-tests run about 95 times | `tests/test_support/` is gone. |
 | <a id="sw-30"></a>SW-30: readable configuration cannot express typed secret references | Definitions write `${secret:…}` references; the readable compiler is gone. |
 | <a id="sw-35"></a>SW-35: observability tests need hand-built fixtures | The tests that needed them (`observability_tracing`, `observability_metrics`) are deleted; the lost coverage is [SW-58](#sw-58). |
