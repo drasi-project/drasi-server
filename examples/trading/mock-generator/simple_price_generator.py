@@ -47,7 +47,7 @@ def wait_for_trading(server_url, instance_id):
                     or not isinstance(data.get('components'), list):
                 raise ValueError('Invalid instance runtime response')
             components = {component['name']: component for component in data['components']}
-            queries = [c for c in components.values() if c.get('role') == 'query']
+            queries = [c for c in components.values() if c.get('role') == 'continuousQuery']
             failed = [c['name'] for c in queries if c.get('status') == 'Error']
             if failed:
                 raise RuntimeError(f"Trading queries failed: {', '.join(failed)}")

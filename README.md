@@ -378,8 +378,6 @@ Server-wide settings support environment variables as `${VAR}` or
 
 ### Server Settings
 
-### Server Settings
-
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `host` | string | `127.0.0.1` | Server bind address. The default serves this machine only; remote access (for example from outside a container) needs `host` written, such as `0.0.0.0`. The API has no authentication. |
@@ -1015,9 +1013,9 @@ That script reads the checksum-verified crate's bundled
 Do not change this build path to extract user-supplied archives or treat this
 scope assessment as a general exemption for `zip`.
 
-See [source-build prerequisites and checkout layout](#option-2-build-from-source),
-then follow [ComputationGraph Development](#computationgraph-development) for
-the feature-branch Server and matching local plugins. This checkout loads plugin
+See [Build from Source](#build-from-source) for the prerequisites and checkout
+layout, then [Step 1: Install the plugins](#step-1-install-the-plugins) for
+the matching local plugins. This checkout loads plugin
 shared libraries at runtime; it has no `builtin-plugins` or `dynamic-plugins`
 Cargo feature flags.
 

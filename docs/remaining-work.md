@@ -52,13 +52,14 @@ evidence, what remains, and **Done when** (a testable end state).
 - Cleanup: [SW-49](#sw-49) duplication in the Server, [SW-50](#sw-50) three graph-change parsers in the clients, [SW-51](#sw-51) compatibility and migration code, [SW-52](#sw-52) dead code and stale comments, [SW-54](#sw-54) polling live views.
 - Docs: [SW-29](#sw-29) plugin documentation, [SW-37](#sw-37) qualification history kept as docs, [SW-53](#sw-53) smaller doc errors.
 - Examples: [SW-40](#sw-40) Trading live test, [SW-41](#sw-41) examples and scripts not run since the move, [SW-57](#sw-57) GPU lab UI lockfile.
+- Status: [SW-65](#sw-65) a degraded component shown as running.
 - Tests: [SW-18](#sw-18) container and application suites, [SW-32](#sw-32) plugin logs at the log API, [SW-36](#sw-36) reaction results metric, [SW-55](#sw-55) flaky tests, [SW-56](#sw-56) VS Code integration tests, [SW-58](#sw-58) observability coverage lost with the removed suites.
 - Release and `main`: [SW-64](#sw-64) `main`'s Server and test-infra changes this branch lacks (High before this branch replaces `main`).
 - Cross-repository: [SW-60](#sw-60) test-infra baselines, [SW-61](#sw-61) names and compatibility leftovers in test-infra and learning-drasi-server.
 
 **Low**
 
-[SW-04](#sw-04) write-back coalescing, [SW-28](#sw-28) Trading dialog test,
+[SW-04](#sw-04) write-back coalescing, [SW-66](#sw-66) one unexplained stop after ready, [SW-28](#sw-28) Trading dialog test,
 [SW-33](#sw-33) custom plugin deployment recipe, [SW-34](#sw-34) OTLP log
 export, [SW-48](#sw-48) start and stop of bootstrap providers and services,
 [SW-59](#sw-59) live-view port and programs that build their own instances.
@@ -1190,6 +1191,43 @@ records it.
 
 **Done when:** each item is on this branch or has a recorded decision to
 leave it out.
+
+<a id="sw-65"></a>
+
+### Report a degraded component as degraded (SW-65)
+
+**Kind:** bug. **Area:** API. **Priority:** Medium. **Effort:** Small.
+
+While a reaction keeps retrying a failed delivery, DrasiLib marks it
+`Degraded` with the last error, but the Server's `/status` and `/runtime`
+report only `Running`: the handler maps the status and drops the degraded
+state and its error (`src/api/v1/handlers/entry_handlers.rs:640-684`).
+Through the API only the component's `/logs` show the failing delivery.
+Found while updating the High-risk Containers tutorial's webhook step.
+
+**What remains:** carry DrasiLib's degraded state and last error into the
+status and runtime bodies (and the clients that show status).
+
+**Done when:** a reaction whose deliveries fail and retry shows as degraded,
+with its last error, in `/status` and `/runtime`, with a test.
+
+<a id="sw-66"></a>
+
+### Find why the Server stopped once soon after it was ready (SW-66)
+
+**Kind:** test. **Area:** lifecycle. **Priority:** Low. **Effort:** Small.
+
+On one run of the OTel Observability tutorial, the Server shut down cleanly
+about 7 seconds after the instance reported ready, as if it had received a
+stop signal; three later starts stayed up, and it did not recur. The cause
+(a signal from the tutorial's helper, the OTel source, or the Server) is
+unknown.
+
+**What remains:** reproduce with the tutorial's start helper under load, and
+log the cause of every shutdown (signal, API call or internal stop).
+
+**Done when:** the cause is found and fixed, or the shutdown log names the
+cause so a recurrence can be diagnosed.
 
 ## Cross-repository work
 
