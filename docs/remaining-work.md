@@ -28,8 +28,6 @@ evidence, what remains, and **Done when** (a testable end state).
   examples or CI; **Medium** for cleanup, duplication and missing tests;
   **Low** for speed and nice-to-have improvements.
 - **Effort:** Small (hours), Medium (a day or two), Large (several days).
-- **Closed entries** keep their anchors in the
-  [Closed entries](#closed-entries) table at the end.
 
 ## Summary: what is open
 
@@ -135,8 +133,7 @@ finds nothing; `cargo test` and `npm test` in `ui/` and the extension pass.
 settings, clients. **Priority:** High. **Effort:** Small to medium.
 
 **What is wrong.** D4 makes the stored and published configuration record
-camelCase throughout. Role and kind strings are done. What remains on the
-Server side:
+camelCase throughout. What remains on the Server side:
 
 - The Server relays DrasiLib's configuration change record (`GET …/changes`)
   and the definition schema (`GET …/definition/schema`). Their values still
@@ -255,8 +252,7 @@ needs a configuration store or predictable IDs; `host_facts` is gone.
 ### Query-shaped leftovers in the API (SW-47)
 
 **Kind:** cleanup. **Area:** Server API. **Priority:** Medium. **Effort:**
-Medium. Review 4 Q2, Q3 and DL7 (Q1 is done: every collection has start,
-stop, events and logs).
+Medium. Review 4 Q2, Q3 and DL7.
 
 **What is wrong.** User decision D1 (12 December) made every component
 collection equal. Some code still treats sources, continuous models and
@@ -344,11 +340,6 @@ after a restart.
 
 **Kind:** gap. **Area:** Server API, Web UI, CLI. **Priority:** Medium
 (lowered from High). **Effort:** Medium.
-
-The earlier text (native workflows, solution templates, UUID seeding, UI
-lifecycle controls) is done or removed: instances are definitions, edits are
-definition changes, and the Web UI has start and stop buttons
-(`ui/src/components/canvas/NodeShell.tsx:126-129`).
 
 **What is wrong.** DrasiLib has management operations that no Server route
 reaches:
@@ -629,9 +620,7 @@ Small. Review 4 C5, C7 and N3, and the guidance review.
   `{SOURCE,CONTINUOUS_MODEL,REACTION}_{CREATE,START,STOP,DELETE}_FAILED`,
   `COMPUTATION_NOT_FOUND`, `COMPUTATION_OPERATION_FAILED`,
   `MANAGED_CONFIGURATION_REQUIRED`, `PLUGIN_INVALID_CATEGORY`;
-  `drasi_error_to_status` (`:415`) is used only by tests. (The 500 for an
-  unknown not-found type that review 4 found is fixed: `:374-380` maps it to
-  `COMPONENT_NOT_FOUND`.)
+  `drasi_error_to_status` (`:415`) is used only by tests.
 - Unused dependencies (`git grep` finds no use in `src/` or `tests/`):
   `drasi-instance-host`, `tokio-stream`, `handlebars`, `regex`, `jsonschema`,
   `toml` (`Cargo.toml:66,77,102,104,105,107`).
@@ -710,21 +699,13 @@ check passes) and none describes past qualification runs.
 
 ### Smaller doc errors (SW-53)
 
-**Kind:** cleanup. **Area:** examples, README. **Priority:** Medium.
+**Kind:** cleanup. **Area:** examples. **Priority:** Medium.
 **Effort:** Small. Review 4 N1 and G4.
 
-**What is wrong.**
+**What is wrong.** `examples/configs/05-advanced-features/multi-instance.yaml:51`
+lists a "/api/v1/sources (convenience)" route that does not exist.
 
-- `README.md:379,381` has the heading "Server Settings" twice.
-- `examples/configs/05-advanced-features/multi-instance.yaml:51` lists a
-  "/api/v1/sources (convenience)" route that does not exist.
-
-The GPU lab's part of this entry is done: the lab (in the sibling Core
-checkout, `../drasi-core/examples/lib/gpu-cluster-lab`) says "reaction", and
-`grep -rn -i "sink\|/computation"` over it finds nothing outside dependency
-lockfiles.
-
-**Done when:** the two README/config errors are fixed.
+**Done when:** the config lists only routes that exist.
 
 ## Examples
 
@@ -912,8 +893,7 @@ Server test checks it.
 ### Observability coverage lost with the removed suites (SW-58)
 
 **Kind:** test. **Area:** observability. **Priority:** Medium. **Effort:**
-Medium. Replaces closed [SW-35](#sw-35) and the "tests not restored" part of
-the former SW-42.
+Medium.
 
 **What is wrong.** The logging-ownership, OTLP export and tracing suites
 (`tests/observability_{compatibility,runtime,tracing}.rs`, the OTLP and
@@ -1007,8 +987,7 @@ covered end to end:
   persisted configuration;
 - a source outage and recovery without restarting the Server (stop the
   database, restart it, then `POST …/start` or `?restart=true`/`?replace=true`
-  on the failed continuous model; observed broken with the earlier PostgreSQL
-  source, closed [SW-38](#sw-38));
+  on the failed continuous model);
 - a lost reply followed by a retry ([SW-05](#sw-05));
 - concurrent definition edits with `expectedRevision`;
 - slow live-view clients, a live view reconnecting after a gap, and the
@@ -1143,17 +1122,10 @@ the rename.
 **Priority:** High before this branch replaces `main`; Medium until then.
 **Effort:** Medium to large.
 
-On 13 December 2026 `main` had four Server commits since the merge base
-`aac4c8d` and four test-infra commits since `81ef285` that this branch lacks;
-merging this branch into `main` as it is reverts them. The drasi-core and
-learning-drasi-server ones are in
+These Server and test-infra changes on `main` (checked 13 December 2026;
+merge bases `aac4c8d` and `81ef285`) are not on this branch. Merging this
+branch into `main` as it is reverts them. The drasi-core ones are in
 [CW-172](../../drasi-core/lib/docs/computation-graph-remaining-work.md#cw-172).
-
-**Carried across:** Server #225 (`964016d`: version bumps change only
-`drasi-server`, then `cargo update --workspace`) in `32b685c`; test-infra #102
-(`8e6512c`: the retired `Standard_D4s_v3` size becomes `Standard_D4s_v4`) and
-#105 (`fcd23ea`: the Azure cleanup deletes network resources with API version
-2024-05-01) in test-infra `c93a0e0` and `7afabbb`.
 
 **Still to bring across:**
 
@@ -1183,11 +1155,6 @@ learning-drasi-server ones are in
   `e2e-test-framework/test-run-host/src/sources/model_data_generators/stock_trades/mod.rs:1186`
   sets Finished before closing them), and the performance logger can require
   an exact record count (`measurement_record_count`).
-
-Server #227 (template validation on musl) needs no Server change here: the
-Server parses no templates. Core's reactions do, through `template-common`,
-and [CW-172](../../drasi-core/lib/docs/computation-graph-remaining-work.md#cw-172)
-records it.
 
 **Done when:** each item is on this branch or has a recorded decision to
 leave it out.
@@ -1323,20 +1290,3 @@ one file.
 
 **Done when:** decided, implemented, and the README and examples use the
 chosen form.
-
-## Closed entries
-
-| Entry | Why it is closed |
-|---|---|
-| <a id="sw-02"></a>SW-02: the native graph of a persisted instance is not written back | The `computation:` block and native components are gone. The write-back exports the instance's whole definition with its authored IDs and unresolved references (`src/persistence.rs:51`; `a_written_back_definition_keeps_its_configuration_references`). |
-| <a id="sw-06"></a>SW-06: REST writes do not validate identity provider names | Every edit is a definition change that DrasiLib compiles; an undeclared identity provider is refused with its location ("declares no identity provider …", `drasi-core/lib/src/definition/compile/tests/refusals.rs:113`). |
-| <a id="sw-07"></a>SW-07: deleting an instance leaves its store record | The Server has no instance-deletion route (`src/api/v1/routes.rs:44-51`). An instance exists only while the Server configuration names it; its store file is the operator's to delete. |
-| <a id="sw-12"></a>SW-12: a mismatched source stream is accepted silently | `computation.graph` and its `stream` bindings are gone; DrasiLib derives streams from definitions. |
-| <a id="sw-13"></a>SW-13: the README graph example does not parse | The README uses definitions, and `tests/readme_examples_validation_test.rs` parses them. |
-| <a id="sw-14"></a>SW-14: plugin ABI admission is stricter than the loader | Installation calls the Host SDK's own rule (`drasi_host_sdk::loader::supported_plugin_abi`, `src/plugin_install.rs:212`). |
-| <a id="sw-25"></a>SW-25: the GPU Cluster Lab does not run on the stock Server | The lab's graph was rebuilt from stock Drasi components and one plugin of the lab (`gpu.lab/telemetry-simulator`), so it needs no middleware of its own, no host boundary and no host observations: PostgreSQL holds every durable fact and readiness is worked out by the lab's control service. `examples/gpu-cluster-lab/server/demo up` builds the stock Server with Core's plugins and the lab's plugin as dynamic libraries and runs the lab; every check mode of the lab's launcher passed there on 13 December (`./demo check --smoke`, `--admin-ui`, `--errors`, `--concurrency`, `--commands`, `--runbook`, `--postgres-mutations` and `--acceptance`). The ignored projection test went with the crate it was in. |
-| <a id="sw-27"></a>SW-27: test helper self-tests run about 95 times | `tests/test_support/` is gone. |
-| <a id="sw-30"></a>SW-30: readable configuration cannot express typed secret references | Definitions write `${secret:…}` references; the readable compiler is gone. |
-| <a id="sw-35"></a>SW-35: observability tests need hand-built fixtures | The tests that needed them (`observability_tracing`, `observability_metrics`) are deleted; the lost coverage is [SW-58](#sw-58). |
-| <a id="sw-38"></a>SW-38: queries cannot recover from a source outage without restarting the Server | Written for the removed PostgreSQL source and query API (`src/api/mappings/queries/mod.rs` no longer exists). The PostgreSQL plugin reconnects with bounded backoff (drasi-core CW-112, closed), and `?restart=true`/`?replace=true` recover a failed component. The end-to-end outage check is in [SW-21](#sw-21). |
-| <a id="sw-39"></a>SW-39: building the Trading example rewrites a tracked file | `examples/trading/app/scripts/export-native-recipe.ts` and `public/native-computation.json` are gone. |
