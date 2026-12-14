@@ -1,0 +1,204 @@
+# Copyright 2025 The Drasi Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http:#www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+[workspace]
+members = [".", "xtask"]
+exclude = ["examples/sse-cli"]
+
+[workspace.package]
+rust-version = "1.95.0"
+
+
+[package]
+rust-version.workspace = true
+name = "drasi-server"
+version = "0.2.4"
+edition = "2021"
+authors = ["Drasi Project"]
+description = "Standalone Drasi server for data change processing"
+license = "Apache-2.0"
+repository = "https:#github.com/drasi-project/drasi-server"
+default-run = "drasi-server"
+
+[lib]
+name = "drasi_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "drasi-server"
+path = "src/main.rs"
+
+[dependencies]
+# The macOS recovery workflow uses this manifest instead of the sibling checkout.
+# Drasi core library (all middleware, using system libjq instead of bundled-jq)
+drasi-lib = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery", features = ["otel-context"] }
+
+# Core models
+drasi-core = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+# Middleware types for the Host SDK's resource resolver (system libjq)
+drasi-middleware = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery", features = ["all"] }
+
+# Index plugins
+drasi-index-rocksdb = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+
+# Configuration store
+drasi-config-store-redb = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+
+# Shared types: configuration changes and definitions
+drasi-contracts = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+
+# Plugin SDK
+drasi-plugin-sdk = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+
+# Host SDK for dynamic plugin loading
+drasi-host-sdk = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery", features = ["registry", "fetcher", "watcher", "otel-context"] }
+drasi-instance-host = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+oci-client = "0.16"
+# The process-wide TLS provider the registry and fetcher clients use
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+# Server-specific dependencies
+tokio = { version = "1.53.3", features = ["full"] }
+axum = "0.7"
+bytes = "1.6"
+futures-util = "0.3"
+futures = "0.3"
+tokio-stream = { version = "0.1", features = ["sync"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml = "0.9"
+anyhow = "1.0"
+async-trait = "0.1"
+log = "0.4"
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", features = ["env-filter", "fmt", "registry"] }
+tracing-log = "=0.2.0"
+chrono = { version = "0.4", features = ["serde"] }
+tower-http = { version = "0.5", features = ["cors", "fs"] }
+rust-embed = "8"
+mime_guess = "2"
+clap = { version = "4.0", features = ["derive"] }
+console = "0.15"
+indicatif = "0.17"
+utoipa = { version = "4", features = ["axum_extras", "chrono"] }
+utoipa-swagger-ui = { version = "6", features = ["axum"] }
+uuid = { version = "1.0", features = ["v4"] }
+getrandom = "0.2"
+indexmap = "2.0"
+thiserror = "1.0"
+dotenvy = "0.15"
+inquire = "0.7"
+handlebars = "6"
+async-stream = "0.3.6"
+regex = "1"
+jsonschema = "0.28"
+openssl = { version = "0.10", features = ["vendored"] }
+toml = "0.8"
+sha2 = "0.10"
+reqwest = { version = "0.12", features = ["json"] }
+percent-encoding = "2"
+opentelemetry = { version = "=0.33.1", default-features = false, features = ["metrics", "trace"] }
+opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["metrics", "trace", "experimental_metrics_custom_reader"] }
+opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["metrics", "trace", "http-json", "http-proto", "reqwest-blocking-client", "reqwest-rustls"] }
+opentelemetry-proto = { version = "=0.33.1", default-features = false, features = ["metrics", "trace", "gen-tonic-messages"] }
+prost = "=0.14.4"
+tracing-opentelemetry = { version = "=0.34.0", default-features = false }
+reqwest_otel = { version = "0.13.4", package = "reqwest", default-features = false, features = ["blocking", "rustls"] }
+metrics = "=0.24.6"
+metrics-exporter-prometheus = { version = "=0.17.2", default-features = false }
+metrics-opentelemetry = "=0.24033.1"
+opentelemetry-http = { version = "=0.33.1", default-features = false }
+metrics-process = { version = "=2.4.3", default-features = false }
+
+[dev-dependencies]
+tokio = { version = "1.53.3", features = ["test-util"] }
+# Test-only: tests read query results through DrasiLib's test-support helpers.
+drasi-lib = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery", features = ["otel-context", "test-support"] }
+# Test-only: plugins linked statically into test hosts.
+drasi-continuous-query = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-source-mock = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-source-http = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-reaction-log = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-reaction-sse = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+# Test-only: every other plugin an example definition can name, so that the
+# examples compile against the plugins' own schemas.
+drasi-bootstrap-http = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-bootstrap-mssql = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-bootstrap-mysql = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-bootstrap-postgres = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-bootstrap-sqlite = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-reaction-bridge = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-reaction-capture = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-reaction-grpc = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-reaction-http = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-reaction-profiler = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-reaction-storedproc-mssql = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-reaction-storedproc-mysql = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-reaction-storedproc-postgres = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-secret-store-file = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-source-bridge = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-source-counter = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-source-grpc = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-source-mssql = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-source-mysql = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-source-otel = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-source-postgres = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-source-sqlite = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-continuous-arithmetic = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-continuous-geometry = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-continuous-middleware = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-continuous-optimizer = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-continuous-policy = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-continuous-view = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+libloading = "=0.8.9"
+opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "testing"] }
+# Testing utilities
+tempfile = "3.8"
+mockall = "0.12"
+tokio-test = "0.4"
+assert_matches = "1.5"
+serial_test = "3.0"
+pretty_assertions = "1.4"
+semver = "1.0"
+test-case = "3.3"
+# Use the Hyper 1 test client, avoiding the obsolete h2 0.3 dependency line.
+wiremock = "=0.6.5"
+
+# Additional testing dependencies
+tower = { version = "0.4", features = ["util"] }
+hyper = { version = "1.0", features = ["full"] }
+rstest = "0.18"
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+[lints.rust]
+warnings = "deny"
+
+[build-dependencies]
+# Use rustls with aws-lc-rs instead of ring to avoid ring's macOS cross-compilation
+# assembly architecture mismatch (ring compiles asm for target instead of host).
+ureq = { version = "3", default-features = false, features = ["json", "rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws-lc-rs"] }
+flate2 = "1"
+tar = "0.4"
+serde_json = "1"
+sha2 = "0.10"
+
+[lints.clippy]
+print_stdout = "warn"
+unwrap_used = "warn"
+uninlined_format_args = "warn"
+module_inception = "allow"
+ptr_arg = "allow"
+type_complexity = "allow"
+large_enum_variant = "allow"

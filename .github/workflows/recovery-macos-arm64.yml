@@ -1,0 +1,62 @@
+# Copyright 2026 The Drasi Authors.
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0
+
+name: Recovery build (macOS ARM64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - agentofreality-parallel-computation-graph-recovery
+      - cg-crates-and-plugins
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    env:
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          rustup target add "$TARGET"
+          brew install protobuf pkg-config jq oniguruma
+
+      - name: Use the recovery branch of Drasi Core
+        run: |
+          cp Cargo.recovery.toml Cargo.toml
+          cargo fetch --target "$TARGET"
+
+      - name: Build embedded web UI
+        run: make build-ui
+
+      - name: Build release binary
+        env:
+          LIBJQ_STATIC: '1'
+          LIBONIG_STATIC: '1'
+        run: |
+          JQ_LIB_DIR="$(brew --prefix jq)/lib"
+          ONIG_LIB_DIR="$(brew --prefix oniguruma)/lib"
+          export JQ_LIB_DIR ONIG_LIB_DIR
+          cargo build --locked --release --target "$TARGET" --bin drasi-server
+
+      - name: Verify and package executable
+        run: |
+          cd "target/$TARGET/release"
+          lipo drasi-server -verify_arch arm64
+          ./drasi-server --version
+          tar -czf "$GITHUB_WORKSPACE/drasi-server-$TARGET.tar.gz" drasi-server
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: drasi-server-${{ env.TARGET }}
+          path: drasi-server-${{ env.TARGET }}.tar.gz
+          if-no-files-found: error
