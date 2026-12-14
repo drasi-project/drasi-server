@@ -53,6 +53,7 @@ evidence, what remains, and **Done when** (a testable end state).
 - Docs: [SW-29](#sw-29) plugin documentation, [SW-37](#sw-37) qualification history kept as docs, [SW-53](#sw-53) smaller doc errors.
 - Examples: [SW-40](#sw-40) Trading live test, [SW-41](#sw-41) examples and scripts not run since the move, [SW-57](#sw-57) GPU lab UI lockfile.
 - Tests: [SW-18](#sw-18) container and application suites, [SW-32](#sw-32) plugin logs at the log API, [SW-36](#sw-36) reaction results metric, [SW-55](#sw-55) flaky tests, [SW-56](#sw-56) VS Code integration tests, [SW-58](#sw-58) observability coverage lost with the removed suites.
+- Release and `main`: [SW-64](#sw-64) `main`'s Server and test-infra changes this branch lacks (High before this branch replaces `main`).
 - Cross-repository: [SW-60](#sw-60) test-infra baselines, [SW-61](#sw-61) names and compatibility leftovers in test-infra and learning-drasi-server.
 
 **Low**
@@ -83,7 +84,7 @@ file). It is drasi-core work.
 | Documentation | [SW-29](#sw-29), [SW-37](#sw-37), [SW-53](#sw-53) |
 | Examples | [SW-40](#sw-40), [SW-41](#sw-41), [SW-57](#sw-57), [SW-33](#sw-33), [SW-28](#sw-28) |
 | Observability | [SW-32](#sw-32), [SW-34](#sw-34), [SW-36](#sw-36), [SW-58](#sw-58) |
-| Build, CI and qualification | [SW-15](#sw-15), [SW-18](#sw-18), [SW-21](#sw-21), [SW-22](#sw-22), [SW-23](#sw-23), [SW-26](#sw-26), [SW-55](#sw-55), [SW-56](#sw-56) |
+| Build, CI and qualification | [SW-15](#sw-15), [SW-18](#sw-18), [SW-21](#sw-21), [SW-22](#sw-22), [SW-23](#sw-23), [SW-26](#sw-26), [SW-55](#sw-55), [SW-56](#sw-56), [SW-64](#sw-64) |
 | Cross-repository | [SW-60](#sw-60), [SW-61](#sw-61) |
 | Decisions | [SW-62](#sw-62), [SW-63](#sw-63) |
 
@@ -1132,6 +1133,63 @@ the rename.
 (for example under the system temporary directory).
 
 **Done when:** `npm test` runs the integration suite on macOS and Linux.
+
+<a id="sw-64"></a>
+
+### `main`'s Server and test-infra changes this branch lacks (SW-64)
+
+**Kind:** gap. **Area:** release, examples/trading, test-infra.
+**Priority:** High before this branch replaces `main`; Medium until then.
+**Effort:** Medium to large.
+
+On 13 December 2026 `main` had four Server commits since the merge base
+`aac4c8d` and four test-infra commits since `81ef285` that this branch lacks;
+merging this branch into `main` as it is reverts them. The drasi-core and
+learning-drasi-server ones are in
+[CW-172](../../drasi-core/lib/docs/computation-graph-remaining-work.md#cw-172).
+
+**Carried across:** Server #225 (`964016d`: version bumps change only
+`drasi-server`, then `cargo update --workspace`) in `32b685c`; test-infra #102
+(`8e6512c`: the retired `Standard_D4s_v3` size becomes `Standard_D4s_v4`) and
+#105 (`fcd23ea`: the Azure cleanup deletes network resources with API version
+2024-05-01) in test-infra `c93a0e0` and `7afabbb`.
+
+**Still to bring across:**
+
+- **Nightly release rehearsal and smoke-tested images (#230, `458b5c3`).**
+  `main` rehearses the release every night (`.github/workflows/nightly.yml`,
+  `scripts/release.py` with `tests/test_release.py`) and publishes images only
+  after `scripts/smoke-release-container.sh` passes; the change also touches
+  `release.yaml`, `version-bump.yaml`, the `Dockerfile` and the hello-world
+  integration test. This branch has none of it, and needs [SW-15](#sw-15)
+  first: it cannot build in CI or Docker yet.
+- **Trading sets up its resources before connecting (#219, `1fc9e7b`).** Here
+  `examples/trading/app/src/drasi/TradingProvider.tsx:54-62` connects first and
+  runs `ensureTradingResources` only after a failed connection that
+  `canPrepareTrading` (`ensureTradingResources.ts:45`) accepts. `main` checks
+  and sets up the Trading resources before every connection and removes
+  `canPrepareTrading`. Port it with [SW-40](#sw-40), which rebuilds the
+  Trading tests.
+- **test-infra nightly E2E against drasi-core `main` (#93, `4d9ea04`).**
+  `main` renames `nightly-perf.yml` to `nightly.yml` and runs the E2E tests
+  against drasi-core `main`. Here they would run against a Server built from
+  source with drasi-core ([SW-15](#sw-15)).
+- **test-infra stock-market workflows (#101, `83be90a`):** tuning,
+  persistence and correctness checks (`e2e-stock-market-recovery.yml`,
+  `stock-market-azure.yml`, `verify_snapshot.py`), and two harness fixes this
+  branch lacks. The stock-trades generator reports Finished only after its
+  dispatchers drain (here
+  `e2e-test-framework/test-run-host/src/sources/model_data_generators/stock_trades/mod.rs:1186`
+  sets Finished before closing them), and the performance logger can require
+  an exact record count (`measurement_record_count`).
+
+Server #227 (template validation on musl) needs no Server change here: the
+Server parses no templates. Core's reactions do, through `template-common`,
+and [CW-172](../../drasi-core/lib/docs/computation-graph-remaining-work.md#cw-172)
+records it.
+
+**Done when:** each item is on this branch or has a recorded decision to
+leave it out.
 
 ## Cross-repository work
 
