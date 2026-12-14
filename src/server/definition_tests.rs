@@ -446,7 +446,7 @@ impl drasi_lib::graph::Component for HeldSource {
 }
 
 #[async_trait::async_trait]
-impl drasi_lib::graph::EnvelopeSource for HeldSource {
+impl drasi_lib::graph::Source for HeldSource {
     async fn next(&mut self) -> Result<Option<drasi_lib::graph::OutputEnvelope>> {
         self.inner.next().await
     }

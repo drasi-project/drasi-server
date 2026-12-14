@@ -15,9 +15,8 @@ use drasi_lib::{
     application::{ApplicationContext, ApplicationSource},
     error::{DrasiError, OperationFailures},
     graph::{
-        Component, ComponentBatch, ConstructedComponent, EnvelopeSource, GraphError,
-        ResourceCleanup, ResourceHandle, ResourceId, ResourceOwnership, ResourceRole,
-        ResourceSpecification,
+        Component, ComponentBatch, ConstructedComponent, GraphError, ResourceCleanup,
+        ResourceHandle, ResourceId, ResourceOwnership, ResourceRole, ResourceSpecification, Source,
     },
     management::{
         AcceptanceReceipt, AcceptedComponentCreation, CommittedConfiguration,
@@ -722,7 +721,7 @@ impl Component for GatedSource {
 }
 
 #[async_trait]
-impl EnvelopeSource for GatedSource {
+impl Source for GatedSource {
     async fn next(&mut self) -> Result<Option<drasi_lib::graph::OutputEnvelope>> {
         self.inner.next().await
     }
