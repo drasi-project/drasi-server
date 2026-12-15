@@ -100,8 +100,8 @@ try {
   // An input names its producer: `name`, `name.port` or `{from: ...}`.
   const producers = name => (entries[name]?.inputs ?? []).map(input => (typeof input === 'string' ? input : input.from).split('.')[0]);
   const edge = (from,to) => producers(to).includes(from);
-  assert.equal(definition.continuousModels?.geometry?.kind,'drasi.standard/geometry','the definition must contain the Continuous Geometry');
-  assert.equal(definition.reactions?.['wall-ui']?.kind,'drasi.network/sse-reaction','UI delivery must be the SSE reaction');
+  assert.equal(definition.continuousModels?.geometry?.kind,'drasi.continuous-model/geometry','the definition must contain the Continuous Geometry');
+  assert.equal(definition.reactions?.['wall-ui']?.kind,'drasi.reaction/sse','UI delivery must be the SSE reaction');
   for (const [from,to] of [['scene','journey-footprints'],['scene','obstacle-footprints'],['journey-footprints','geometry'],
     ['obstacle-footprints','geometry'],['geometry','obstructions'],['geometry','affected-journeys'],['scene','affected-journeys'],['scene','scene-status']]) {
     assert.ok(edge(from,to),`missing input ${from} -> ${to}`);
@@ -178,6 +178,6 @@ try {
   }
   await mkdir(new URL('../artifacts/',import.meta.url),{recursive:true});
   await writeFile(new URL('../artifacts/sse-changes.json',import.meta.url),JSON.stringify(impactChanges(),null,2));
-  console.log('PASS: stock server topology, input revisions, actual footprint filtering, drasi.standard/geometry, enriched query results, SSE, scoped native snapshots, retract/reset, malformed and stale commands.');
+  console.log('PASS: stock server topology, input revisions, actual footprint filtering, drasi.continuous-model/geometry, enriched query results, SSE, scoped native snapshots, retract/reset, malformed and stale commands.');
   console.log(`Captured ${events.length} bytes from the actual SSE reaction; fixture restored.`);
 } finally { stop.abort(); await consume; if (streamFailure) throw streamFailure; }

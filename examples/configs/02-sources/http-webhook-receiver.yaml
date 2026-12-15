@@ -41,10 +41,11 @@ port: 8080
 logLevel: info
 persistConfig: false
 
-autoInstallPlugins: true
+autoInstallPlugins: false
 plugins:
-  - ref: source/http
-  - ref: reaction/log
+  - ref: plugin/continuous-model-query
+  - ref: plugin/source-http
+  - ref: plugin/reaction-log
 
 # Each instance is described by its graph definition.
 instances:
@@ -54,7 +55,7 @@ instances:
         id: http-source-demo
       sources:
         webhook-receiver:
-          kind: drasi.network/http-source
+          kind: drasi.source/http
           config:
             # Plugins refuse an unauthenticated listener on any address but
             # loopback; set authToken (or allowUnauthenticated: true) to change it.
@@ -63,14 +64,14 @@ instances:
             timeoutMs: 30000
       continuousModels:
         all-events:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [webhook-receiver]
           config:
             query: |
               MATCH (e:Event)
               RETURN e.id AS EventId, e.type AS EventType, e.data AS Data
         high-value-events:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [webhook-receiver]
           config:
             query: |
@@ -79,7 +80,7 @@ instances:
               RETURN e.id AS EventId, e.amount AS Amount
       reactions:
         event-logger:
-          kind: drasi.standard/log
+          kind: drasi.reaction/log
           inputs: [all-events, high-value-events]
           config:
             routes:

@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ComponentLinks`, `QueryLanguage`, `QueryInputObject`, `QueryResultOptions`,
   `QueryJoin`, `QueryJoinKey` and `QueryMiddleware` are removed;
   `getQueryConfig` becomes `getQueryEntry` and `useDrasiQueryDefinition`
-  returns `entry`. Validation requires a `drasi.network/sse-reaction` reaction
+  returns `entry`. Validation requires a `drasi.reaction/sse` reaction
   whose `inputs` read each query.
 - The generic stream boundary is output-named: `QuerySnapshot`, `QueryDelta` and
   `QueryResult` become `OutputSnapshot`, `OutputDelta` and `OutputResult` with an

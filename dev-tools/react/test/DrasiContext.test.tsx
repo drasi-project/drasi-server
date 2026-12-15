@@ -56,7 +56,7 @@ describe('typed failures through all React bindings', () => {
     if (code === 'UNAUTHENTICATED') server.fetch.mockResolvedValue(failure(401));
     if (code === 'FORBIDDEN') server.fetch.mockResolvedValue(failure(403));
     if (code === 'INVALID_PAYLOAD') server.fetch.mockResolvedValue(new Response('broken'));
-    if (code === 'INCOMPATIBLE_RESOURCE') server.reaction.kind = 'drasi.standard/log';
+    if (code === 'INCOMPATIBLE_RESOURCE') server.reaction.kind = 'drasi.reaction/log';
     const options = code === 'INVALID_CONFIGURATION' ? { ...refs, instanceId: '' } : refs;
     const observe = vi.fn();
     const rendered = render(<DrasiProvider {...options} fetch={server.fetch}><Probe observe={observe} /></DrasiProvider>);

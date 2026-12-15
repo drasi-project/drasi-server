@@ -148,7 +148,7 @@ with open(os.environ["POLICY_LOG"], "a") as output:
     output.write(json.dumps(["cargo", str(target)]) + "\\n")
 folder = target / "debug"
 folder.mkdir(parents=True, exist_ok=True)
-for name in ("drasi_source_mock", "drasi_reaction_log", "drasi_reaction_http", "drasi_continuous_query"):
+for name in ("drasi_mock", "drasi_reaction_log", "drasi_reaction_http", "drasi_continuous_model_query"):
     for prefix, suffix in (("lib", ".dylib"), ("lib", ".so"), ("", ".dll")):
         (folder / (prefix + name + suffix)).write_text("fresh:" + str(target))
 """)
@@ -159,7 +159,7 @@ for name in ("drasi_source_mock", "drasi_reaction_log", "drasi_reaction_http", "
                 stale = self.core / "target/debug"
                 stale.mkdir(parents=True, exist_ok=True)
                 for suffix in (".dylib", ".so"):
-                    (stale / ("libdrasi_source_mock" + suffix)).write_text("stale")
+                    (stale / ("libdrasi_mock" + suffix)).write_text("stale")
                 environment = {**self.env, "FIXTURE_MODE": "local"}
                 environment.pop("CARGO_TARGET_DIR", None)
                 if override is not None:
@@ -177,7 +177,7 @@ for name in ("drasi_source_mock", "drasi_reaction_log", "drasi_reaction_http", "
                 self.assertEqual(Path(actual_target).resolve(), target.resolve())
                 copied = list((self.server / "target/debug/plugins").iterdir())
                 self.assertEqual(len(copied), 4)
-                self.assertTrue(any("drasi_continuous_query" in path.name for path in copied))
+                self.assertTrue(any("drasi_continuous_model_query" in path.name for path in copied))
                 self.assertTrue(all(path.read_text() == "fresh:" + actual_target for path in copied))
 
     def test_yaml_validation_needs_no_source_preparation_and_reports_test_failure(self):

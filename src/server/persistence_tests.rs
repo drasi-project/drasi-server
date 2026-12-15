@@ -20,13 +20,13 @@ instance:
   id: counters
 sources:
   ticks:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType: {type: counter}
       intervalMs: 50
 continuousModels:
   all-ticks:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [ticks]
     config:
@@ -35,7 +35,7 @@ continuousModels:
 
 const EVEN_TICKS: &str = r#"
 name: even-ticks
-kind: drasi.query/indexed
+kind: drasi.continuous-model/query
 bootstrap: none
 inputs: [ticks]
 config:
@@ -216,8 +216,8 @@ async fn a_write_back_keeps_exactly_the_authored_ids() -> Result<()> {
             "  id: counters\n  allowExternalComponentIds: true\n",
         )
         .replace(
-            "    kind: drasi.standard/mock\n",
-            &format!("    kind: drasi.standard/mock\n    id: {CHOSEN}\n"),
+            "    kind: drasi.source/mock\n",
+            &format!("    kind: drasi.source/mock\n    id: {CHOSEN}\n"),
         );
     let directory = tempfile::tempdir()?;
     let port = free_port()?;

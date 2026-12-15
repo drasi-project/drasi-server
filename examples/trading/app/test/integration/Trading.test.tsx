@@ -27,12 +27,12 @@ describe('Trading with the built @drasi/react dependency and synthetic transport
     expect([...first.backend.queries.keys()]).toEqual(QUERY_IDS);
     for (const query of ALL_QUERIES) {
       expect(first.backend.queries.get(query.id)).toEqual({
-        kind: 'drasi.query/indexed', description: query.description, inputs: query.inputs,
+        kind: 'drasi.continuous-model/query', description: query.description, inputs: query.inputs,
         config: { query: query.query, ...(query.joins.length ? { joins: query.joins } : {}), outboxCapacity: 1000 },
       });
     }
     expect(first.backend.reaction).toEqual({
-      kind: 'drasi.network/sse-reaction', inputs: QUERY_IDS,
+      kind: 'drasi.reaction/sse', inputs: QUERY_IDS,
       config: {
         host: '127.0.0.1', port: 8281, ssePath: '/events', heartbeatIntervalMs: 15000,
         corsAllowedOrigins: [location.origin],

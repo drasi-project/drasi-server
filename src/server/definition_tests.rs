@@ -20,20 +20,20 @@ instance:
   id: counters
 sources:
   ticks:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType: {type: counter}
       intervalMs: 50
 continuousModels:
   all-ticks:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [ticks]
     config:
       query: MATCH (c:Counter) RETURN c.value AS value
 reactions:
   printer:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [all-ticks]
 "#;
 
@@ -41,7 +41,7 @@ const ADDED_QUERY: &str = r#"
 version: 1
 continuousModels:
   even-ticks:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [ticks]
     config:
@@ -219,7 +219,7 @@ async fn an_instance_seeded_from_its_definition_converges() -> Result<()> {
     assert_eq!(reactions[0]["name"], "printer");
 
     let exported = server.get("/instances/counters/definition").await?;
-    assert_eq!(exported["sources"]["ticks"]["kind"], "drasi.standard/mock");
+    assert_eq!(exported["sources"]["ticks"]["kind"], "drasi.source/mock");
     assert_eq!(
         exported["continuousModels"]["all-ticks"]["inputs"],
         json!(["ticks"])
@@ -464,7 +464,7 @@ async fn a_failed_or_slow_component_does_not_keep_the_api_away() -> Result<()> {
     let held = release.clone();
     let core = crate::test_support::builder()
         .with_definition_yaml(
-            "version: 1\ninstance: {id: startup}\nsources:\n  broken: {kind: application}\n  held: {kind: application}\n",
+            "version: 1\ninstance: {id: startup}\nsources:\n  broken: {kind: drasi.source/application}\n  held: {kind: drasi.source/application}\n",
         )
         .with_application_component("broken", |_: ApplicationContext| {
             Err(anyhow::anyhow!("injected construction failure"))

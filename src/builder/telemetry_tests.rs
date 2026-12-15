@@ -324,7 +324,7 @@ async fn builder_case(case: &str) -> Result<()> {
             let logging = init_default_subscriber()?;
             let observed = calls.clone();
             let built = DrasiServerBuilder::new()
-                .with_definition_yaml("version: 1\nsources:\n  input: {kind: application}\n")
+                .with_definition_yaml("version: 1\nsources:\n  input: {kind: drasi.source/application}\n")
                 .with_application_component(
                     "input",
                     move |context: drasi_lib::application::ApplicationContext| {

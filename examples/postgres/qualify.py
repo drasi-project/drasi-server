@@ -57,8 +57,8 @@ class Qualification:
         self.plugin_dir.mkdir()
         suffix = ".dylib" if os.uname().sysname == "Darwin" else ".so"
         for library in libraries or [
-            "drasi_source_postgres", "drasi_bootstrap_postgres",
-            "drasi_continuous_query",
+            "drasi_source_postgres", "drasi_bootstrap_provider_postgres",
+            "drasi_continuous_model_query",
             "drasi_reaction_log", "drasi_reaction_sse", "drasi_reaction_http",
         ]:
             source = args.plugins.resolve() / f"lib{library}{suffix}"
@@ -255,9 +255,9 @@ class Qualification:
         definition = config["instances"][0]["definition"]
         self.instance = definition["instance"]["id"]
         [(source_name, source)] = definition["sources"].items()
-        assert source["kind"] == "drasi.postgres/changes", source["kind"]
+        assert source["kind"] == "drasi.source/postgres-changes", source["kind"]
         queries = [query for query, entry in definition["continuousModels"].items()
-                   if entry["kind"] == "drasi.query/indexed"]
+                   if entry["kind"] == "drasi.continuous-model/query"]
         assert queries
         env = {**os.environ}
         database = "getting_started" if name == "getting-started-server" else "case_" + uuid4().hex[:16]
@@ -294,7 +294,7 @@ class Qualification:
         config.update({"host": "127.0.0.1", "port": api_port, "enableUi": False})
         # This run reads the queries' results through an SSE reaction of its own.
         definition.setdefault("reactions", {})["qualification-results"] = {
-            "kind": "drasi.network/sse-reaction", "inputs": queries,
+            "kind": "drasi.reaction/sse", "inputs": queries,
             "config": {"host": "127.0.0.1", "port": results_port},
         }
         runtime = directory / "server.json"

@@ -5,12 +5,13 @@ persistConfig: false
 # Auto-install required plugins from the default OCI registry on startup.
 # Signature verification is disabled to keep the smoke test self-contained
 # and avoid a hard dependency on Sigstore/Rekor availability in CI.
-autoInstallPlugins: true
+autoInstallPlugins: false
 verifyPlugins: false
 
 plugins:
-  - ref: source/mock
-  - ref: reaction/log
+  - ref: plugin/continuous-model-query
+  - ref: plugin/mock
+  - ref: plugin/reaction-log
 
 # Each instance is described by its graph definition.
 instances:
@@ -20,14 +21,14 @@ instances:
         id: hello-world-server
       sources:
         test-source:
-          kind: drasi.standard/mock
+          kind: drasi.source/mock
           config:
             dataType:
               type: sensorReading
             intervalMs: 3000
       continuousModels:
         all-sensors:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [test-source]
           config:
             query: |
@@ -35,7 +36,7 @@ instances:
               RETURN s.sensor_id AS SensorId, s.temperature AS Temperature, s.humidity AS Humidity
       reactions:
         console-logger:
-          kind: drasi.standard/log
+          kind: drasi.reaction/log
           inputs: [all-sensors]
           config:
             defaultTemplate:

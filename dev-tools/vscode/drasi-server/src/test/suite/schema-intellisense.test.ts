@@ -36,14 +36,14 @@ suite('Drasi schema mapping', () => {
       '      version: 1',
       '      sources:',
       '        demo:',
-      '          kind: drasi.standard/mock',
+      '          kind: drasi.source/mock',
       '',
     ].join('\n'));
     assert.ok(isDrasiYaml(doc.getText()));
   });
 
   test('a graph definition file is a Drasi file', async () => {
-    const doc = await open('graphs/monitoring.yaml', 'version: 1\ncontinuousModels:\n  hot:\n    kind: drasi.query/indexed\n    inputs: [sensors]\n');
+    const doc = await open('graphs/monitoring.yaml', 'version: 1\ncontinuousModels:\n  hot:\n    kind: drasi.continuous-model/query\n    inputs: [sensors]\n');
     assert.ok(isDrasiYaml(doc.getText()));
   });
 
@@ -61,7 +61,7 @@ suite('Drasi schema mapping', () => {
       '      version: 1',
       '      sources:',
       '        demo:',
-      '          kind: drasi.standard/mock',
+      '          kind: drasi.source/mock',
       '          config: {intervalMs: "${env:INTERVAL_MS}"}',
       '',
     ].join('\n'));

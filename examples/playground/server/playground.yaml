@@ -19,26 +19,26 @@ port: 8380
 corsAllowedOrigins: ["http://localhost:5373", "http://127.0.0.1:5373"]
 logLevel: info
 persistConfig: false
-autoInstallPlugins: true
+autoInstallPlugins: false
 plugins:
-  - ref: source/mock
-  - ref: source/postgres
-  - ref: source/http
-  - ref: source/grpc
-  - ref: source/mssql
-  - ref: reaction/log
-  - ref: reaction/sse
-  - ref: reaction/http
-  - ref: reaction/grpc
-  - ref: reaction/profiler
-  - ref: reaction/http-adaptive
-  - ref: reaction/grpc-adaptive
-  - ref: reaction/storedproc-postgres
-  - ref: reaction/storedproc-mysql
-  - ref: reaction/storedproc-mssql
-  - ref: bootstrap/postgres
-  - ref: bootstrap/scriptfile
-  - ref: bootstrap/mssql
+  - ref: plugin/mock
+  - ref: plugin/source-postgres
+  - ref: plugin/source-http
+  - ref: plugin/source-grpc
+  - ref: plugin/source-mssql
+  - ref: plugin/reaction-log
+  - ref: plugin/reaction-sse
+  - ref: plugin/reaction-http
+  - ref: plugin/reaction-grpc
+  - ref: plugin/reaction-profiler
+  - ref: plugin/reaction-http
+  - ref: plugin/reaction-grpc
+  - ref: plugin/reaction-storedproc-postgres
+  - ref: plugin/reaction-storedproc-mysql
+  - ref: plugin/reaction-storedproc-mssql
+  - ref: plugin/bootstrap-provider-postgres
+  - ref: plugin/bootstrap-provider-scriptfile
+  - ref: plugin/bootstrap-provider-mssql
 
 # Each instance is described by its graph definition.
 instances:
@@ -48,7 +48,7 @@ instances:
         id: playground-server
       sources:
         demo-source:
-          kind: drasi.network/http-source
+          kind: drasi.source/http
           config:
             # Plugins refuse an unauthenticated listener on any address but
             # loopback; set authToken (or allowUnauthenticated: true) to change it.

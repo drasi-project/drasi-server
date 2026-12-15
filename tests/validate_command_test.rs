@@ -48,7 +48,7 @@ instances:
       instance: {id: test-server}
       sources:
         sensors:
-          kind: drasi.standard/mock
+          kind: drasi.source/mock
           config: {dataType: {type: counter}, intervalMs: 1000}
 "#;
 

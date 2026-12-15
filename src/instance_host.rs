@@ -140,15 +140,15 @@ mod tests {
         let definition = format!(
             r#"
 version: 1
-storage:
-  main: {{kind: drasi.rocksdb/indexes, config: {{path: '{}'}}}}
+stateStores:
+  main: {{kind: drasi.state-store/rocksdb, config: {{path: '{}'}}}}
 sources:
-  ticks: {{kind: drasi.standard/mock, config: {{dataType: {{type: counter}}}}}}
+  ticks: {{kind: drasi.source/mock, config: {{dataType: {{type: counter}}}}}}
 continuousModels:
   kept:
-    kind: drasi.query/indexed
-    storage: main
-    inputs: [{{from: ticks, pipe: {{kind: qos, storage: main, capacity: 64}}}}]
+    kind: drasi.continuous-model/query
+    stateStore: main
+    inputs: [{{from: ticks, pipe: {{kind: qos, stateStore: main, capacity: 64}}}}]
     config: {{query: 'MATCH (c:Counter) RETURN c.value AS value'}}
 "#,
             directory.join("index").display()
@@ -202,7 +202,7 @@ continuousModels:
             .iter()
             .map(|issue| (issue.location.as_str(), issue.rule.as_deref()))
             .collect();
-        assert_eq!(issues, [("continuousModels.kept.storage", Some("M1.i"))]);
+        assert_eq!(issues, [("continuousModels.kept.stateStore", Some("M1.i"))]);
 
         let lib = host
             .build(&instance(directory.path(), true), Ok)

@@ -87,7 +87,6 @@ pub mod error_codes {
     pub const PLUGIN_INVALID_PATH: &str = "PLUGIN_INVALID_PATH";
     pub const PLUGIN_NO_DIRECTORY: &str = "PLUGIN_NO_DIRECTORY";
     pub const PLUGIN_KIND_NOT_FOUND: &str = "PLUGIN_KIND_NOT_FOUND";
-    pub const PLUGIN_INVALID_CATEGORY: &str = "PLUGIN_INVALID_CATEGORY";
 
     /// A component that is not a source, continuous model or reaction (a
     /// bootstrap provider or a service), or of a type the Server does not
@@ -145,7 +144,7 @@ impl IssueDto {
 pub struct ErrorDetail {
     /// Component type if applicable
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub component_type: Option<String>,
+    pub role: Option<String>,
     /// Component ID if applicable
     #[serde(skip_serializing_if = "Option::is_none")]
     pub component_id: Option<String>,
@@ -305,9 +304,7 @@ fn status_from_code(code: &str) -> StatusCode {
         // DrasiLib has no such operation for the component type.
         error_codes::OPERATION_NOT_SUPPORTED => StatusCode::NOT_IMPLEMENTED,
 
-        error_codes::INVALID_REQUEST
-        | error_codes::PLUGIN_INVALID_PATH
-        | error_codes::PLUGIN_INVALID_CATEGORY => StatusCode::BAD_REQUEST,
+        error_codes::INVALID_REQUEST | error_codes::PLUGIN_INVALID_PATH => StatusCode::BAD_REQUEST,
 
         // The server was not started with a plugins directory, so the
         // requested plugin operation is unavailable on this instance.
@@ -366,12 +363,9 @@ impl From<DrasiError> for ErrorResponse {
             return ErrorResponse::new(code, error.to_string());
         }
         match err.classification() {
-            ComponentNotFound {
-                component_type,
-                subject,
-            } => {
+            ComponentNotFound { role, subject } => {
                 // Every missing component is a 404, whatever its type.
-                let code = match component_type.as_str() {
+                let code = match role.as_str() {
                     "source" => error_codes::SOURCE_NOT_FOUND,
                     "continuousModel" => error_codes::CONTINUOUS_MODEL_NOT_FOUND,
                     "reaction" => error_codes::REACTION_NOT_FOUND,
@@ -379,14 +373,11 @@ impl From<DrasiError> for ErrorResponse {
                     _ => error_codes::COMPONENT_NOT_FOUND,
                 };
 
-                ErrorResponse::new(code, format!("{component_type} '{subject}' not found"))
+                ErrorResponse::new(code, format!("{role} '{subject}' not found"))
             }
-            AlreadyExists {
-                component_type,
-                subject,
-            } => ErrorResponse::new(
+            AlreadyExists { role, subject } => ErrorResponse::new(
                 error_codes::DUPLICATE_RESOURCE,
-                format!("{component_type} '{subject}' already exists"),
+                format!("{role} '{subject}' already exists"),
             ),
             InvalidConfig { message } => {
                 ErrorResponse::new(error_codes::INVALID_REQUEST, message.clone())
@@ -398,13 +389,13 @@ impl From<DrasiError> for ErrorResponse {
                 ErrorResponse::new(error_codes::INVALID_REQUEST, message.clone())
             }
             OperationFailed {
-                component_type,
+                role,
                 subject,
                 operation,
                 reason,
             } => ErrorResponse::new(
                 error_codes::INTERNAL_ERROR,
-                format!("Failed to {operation} {component_type} '{subject}': {reason}"),
+                format!("Failed to {operation} {role} '{subject}': {reason}"),
             ),
             Internal(ref err) => ErrorResponse::new(error_codes::INTERNAL_ERROR, err.to_string()),
         }
@@ -445,7 +436,7 @@ mod tests {
             DrasiError::invalid_config("invalid graph definition").with_cause(DefinitionError {
                 issues: vec![
                     DefinitionIssue::new(
-                        "continuousModels.q.storage",
+                        "continuousModels.q.stateStore",
                         "`q` keeps data in `main`, which provides `persistence`, and requires \
                      `stableComponentIds` [M1.i]; the configuration store is in memory",
                     ),
@@ -468,7 +459,7 @@ mod tests {
             body.0["issues"],
             serde_json::json!([
                 {
-                    "location": "continuousModels.q.storage",
+                    "location": "continuousModels.q.stateStore",
                     "message": "`q` keeps data in `main`, which provides `persistence`, and requires `stableComponentIds` [M1.i]; the configuration store is in memory",
                     "rule": "M1.i",
                 },
@@ -496,12 +487,12 @@ mod tests {
     #[test]
     fn typed_graph_conflicts_survive_public_operation_context() {
         use drasi_lib::graph::{
-            ComponentConflict, ComponentId, ComponentName, ComponentSemanticKind, GraphError,
+            ComponentConflict, ComponentId, ComponentName, ComponentRole, GraphError,
         };
         let existing = ComponentConflict {
             id: ComponentId::generate(),
             name: ComponentName::try_new("existing").unwrap(),
-            kind: ComponentSemanticKind::ContinuousQuery,
+            role: ComponentRole::ContinuousModel,
             implementation: None,
             plugin: None,
             realization: None,
@@ -531,7 +522,7 @@ mod tests {
     #[test]
     fn test_error_response_with_details() {
         let details = ErrorDetail {
-            component_type: Some("source".to_string()),
+            role: Some("source".to_string()),
             component_id: Some("test-source".to_string()),
             technical_details: Some("connection failed".to_string()),
         };
@@ -541,7 +532,7 @@ mod tests {
         assert_eq!(response.code, "TEST_CODE");
         assert!(response.details.is_some());
         let d = response.details.unwrap();
-        assert_eq!(d.component_type, Some("source".to_string()));
+        assert_eq!(d.role, Some("source".to_string()));
         assert_eq!(d.component_id, Some("test-source".to_string()));
         assert_eq!(d.technical_details, Some("connection failed".to_string()));
     }
@@ -561,7 +552,7 @@ mod tests {
     #[test]
     fn test_into_json_response_with_details() {
         let details = ErrorDetail {
-            component_type: Some("plugin".to_string()),
+            role: Some("plugin".to_string()),
             component_id: Some("source/mock".to_string()),
             technical_details: None,
         };
@@ -573,7 +564,7 @@ mod tests {
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         let json = body.0;
         assert_eq!(json["code"], "PLUGIN_LOAD_FAILED");
-        assert!(json["details"]["component_type"].as_str().is_some());
+        assert!(json["details"]["role"].as_str().is_some());
     }
 
     #[test]
@@ -606,7 +597,7 @@ mod tests {
     #[test]
     fn test_from_drasi_error() {
         let drasi_err = DrasiError::ComponentNotFound {
-            component_type: "source".to_string(),
+            role: "source".to_string(),
             subject: subject("my-source"),
         };
         let error_response: ErrorResponse = drasi_err.into();
@@ -629,7 +620,7 @@ mod tests {
     #[test]
     fn test_error_response_serialization_with_details() {
         let details = ErrorDetail {
-            component_type: Some("continuousModel".to_string()),
+            role: Some("continuousModel".to_string()),
             component_id: None,
             technical_details: None,
         };
@@ -638,7 +629,7 @@ mod tests {
         let json = serde_json::to_string(&response).expect("Failed to serialize");
 
         assert!(json.contains("\"details\""));
-        assert!(json.contains("\"component_type\":\"continuousModel\""));
+        assert!(json.contains("\"role\":\"continuousModel\""));
         // Null fields should be omitted
         assert!(!json.contains("component_id"));
         assert!(!json.contains("technical_details"));
@@ -702,10 +693,6 @@ mod tests {
             status_from_code(error_codes::PLUGIN_INVALID_PATH),
             StatusCode::BAD_REQUEST
         );
-        assert_eq!(
-            status_from_code(error_codes::PLUGIN_INVALID_CATEGORY),
-            StatusCode::BAD_REQUEST
-        );
     }
 
     #[test]
@@ -761,7 +748,7 @@ mod tests {
     #[test]
     fn test_drasi_error_component_not_found_source() {
         let err = DrasiError::ComponentNotFound {
-            component_type: "source".to_string(),
+            role: "source".to_string(),
             subject: subject("test-source"),
         };
 
@@ -774,7 +761,7 @@ mod tests {
     #[test]
     fn test_drasi_error_component_not_found_continuous_model() {
         let err = DrasiError::ComponentNotFound {
-            component_type: "continuousModel".to_string(),
+            role: "continuousModel".to_string(),
             subject: subject("test-query"),
         };
 
@@ -785,9 +772,9 @@ mod tests {
     /// A missing component of any other type is a 404 too, not a 500.
     #[test]
     fn a_missing_component_of_any_type_is_not_found() {
-        for component_type in ["component", "bootstrapProvider", "service"] {
+        for role in ["component", "bootstrapProvider", "service"] {
             let response = ErrorResponse::from(DrasiError::ComponentNotFound {
-                component_type: component_type.to_string(),
+                role: role.to_string(),
                 subject: subject("missing"),
             });
             assert_eq!(response.code, error_codes::COMPONENT_NOT_FOUND);
@@ -798,7 +785,7 @@ mod tests {
     #[test]
     fn test_drasi_error_component_not_found_reaction() {
         let err = DrasiError::ComponentNotFound {
-            component_type: "reaction".to_string(),
+            role: "reaction".to_string(),
             subject: subject("test-reaction"),
         };
 
@@ -809,7 +796,7 @@ mod tests {
     #[test]
     fn test_drasi_error_already_exists() {
         let err = DrasiError::AlreadyExists {
-            component_type: "source".to_string(),
+            role: "source".to_string(),
             subject: subject("duplicate-source"),
         };
 
@@ -842,7 +829,7 @@ mod tests {
     #[test]
     fn test_drasi_error_operation_failed() {
         let err = DrasiError::OperationFailed {
-            component_type: "source".to_string(),
+            role: "source".to_string(),
             subject: subject("failing-source"),
             operation: "start".to_string(),
             reason: "connection refused".to_string(),
@@ -870,7 +857,7 @@ mod tests {
     #[test]
     fn test_drasi_error_to_status_not_found() {
         let err = DrasiError::ComponentNotFound {
-            component_type: "source".to_string(),
+            role: "source".to_string(),
             subject: subject("test"),
         };
         assert_eq!(drasi_error_to_status(&err), StatusCode::NOT_FOUND);
@@ -879,7 +866,7 @@ mod tests {
     #[test]
     fn test_drasi_error_to_status_conflict() {
         let err = DrasiError::AlreadyExists {
-            component_type: "continuousModel".to_string(),
+            role: "continuousModel".to_string(),
             subject: subject("test"),
         };
         assert_eq!(drasi_error_to_status(&err), StatusCode::CONFLICT);
@@ -905,7 +892,7 @@ mod tests {
     #[test]
     fn test_drasi_error_to_status_internal_error() {
         let err1 = DrasiError::OperationFailed {
-            component_type: "source".to_string(),
+            role: "source".to_string(),
             subject: subject("test"),
             operation: "start".to_string(),
             reason: "failed".to_string(),
@@ -1001,7 +988,6 @@ mod tests {
             error_codes::PLUGIN_INVALID_PATH,
             error_codes::PLUGIN_NO_DIRECTORY,
             error_codes::PLUGIN_KIND_NOT_FOUND,
-            error_codes::PLUGIN_INVALID_CATEGORY,
             error_codes::COMPONENT_NOT_FOUND,
             error_codes::OPERATION_NOT_SUPPORTED,
         ];

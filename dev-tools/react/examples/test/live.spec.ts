@@ -282,7 +282,7 @@ for (const entry of entries) {
     for (const queryId of queryIds) {
       const component = await full(request, evidence, `${instance}/continuous-models/${queryId}`);
       expect(component.status).toBe('Running');
-      expect(component.entry.kind).toBe('drasi.query/indexed');
+      expect(component.entry.kind).toBe('drasi.continuous-model/query');
       expect(component.entry.inputs).toEqual(['probe-feed']);
       assert(object(component.entry.config) && typeof component.entry.config.query === 'string');
       expect(component.entry.config.query).toContain(`p.room = '${queryId === 'north-room' ? 'North' : 'South'}'`);
@@ -357,10 +357,10 @@ for (const entry of entries) {
     // A component's entry is also the body that creates it again.
     const creation = (await full(request, evidence, queryPath)).entry;
     expect(creation.name).toBe('north-room');
-    expect(creation.kind).toBe('drasi.query/indexed');
+    expect(creation.kind).toBe('drasi.continuous-model/query');
     const reactionCreation = (await full(request, evidence, reaction)).entry;
     expect(reactionCreation.name).toBe('cold-chain-events');
-    expect(reactionCreation.kind).toBe('drasi.network/sse-reaction');
+    expect(reactionCreation.kind).toBe('drasi.reaction/sse');
     async function restore() {
       const current = await observe(request, evidence, endpoints.rest, queryPath);
       if (current.status === 404) {

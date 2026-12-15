@@ -41,7 +41,7 @@ export const failure = (status: number, code = 'INTERNAL_ERROR') =>
 
 export function queryEntry(name: string, overrides: Partial<QueryEntry> = {}): QueryEntry {
   return {
-    name, kind: 'drasi.query/indexed', version: '1', inputs: [],
+    name, kind: 'drasi.continuous-model/query', version: '1', inputs: [],
     config: { query: 'MATCH (n) RETURN n' },
     ...overrides,
   };
@@ -69,7 +69,7 @@ export class ReadServer {
   reactionStatus: ComponentStatus = 'Running';
   missing: 'query' | 'reaction' | 'instance' | null = null;
   reaction: { name: string; kind: string; version?: string; inputs?: unknown[]; config?: Record<string, unknown> } = {
-    name: 'stream', kind: 'drasi.network/sse-reaction', version: '1', inputs: ['stocks'],
+    name: 'stream', kind: 'drasi.reaction/sse', version: '1', inputs: ['stocks'],
     config: { host: '127.0.0.1', port: 9999, ssePath: '/internal' },
   };
   snapshot = () => Promise.resolve(json([{ id: 'A', value: '10', price: 10 }]));

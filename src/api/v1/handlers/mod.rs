@@ -129,7 +129,7 @@ pub(crate) fn persistence_error(operation: &str, error: String) -> ErrorResponse
         ),
     )
     .with_details(ErrorDetail {
-        component_type: None,
+        role: None,
         component_id: None,
         technical_details: Some(error),
     })
@@ -264,7 +264,7 @@ pub async fn create_instance(
             "Failed to create the instance",
         )
         .with_details(ErrorDetail {
-            component_type: None,
+            role: None,
             component_id: None,
             technical_details: Some(format!("{error:#}")),
         })
@@ -340,5 +340,18 @@ pub async fn get_instance_runtime(
         revision: management.revision,
         converged: management.converged(),
         components: runtime_status(&core).await?,
+        resources: core
+            .desired_configuration()?
+            .desired
+            .providers
+            .into_iter()
+            .map(
+                |provider| crate::api::shared::responses::ResourceRuntimeInfo {
+                    name: provider.name,
+                    role: provider.role.as_str().to_string(),
+                    kind: provider.kind,
+                },
+            )
+            .collect(),
     })))
 }

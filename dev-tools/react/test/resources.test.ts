@@ -43,9 +43,9 @@ describe('real server read contract', () => {
 
   it('keeps entry fields the client does not interpret', () => {
     const value = {
-      name: 'readings', kind: 'drasi.query/indexed', version: '1', description: 'All readings',
+      name: 'readings', kind: 'drasi.continuous-model/query', version: '1', description: 'All readings',
       inputs: ['sensors', { from: 'rooms.out', as: 'rooms', config: { nodes: ['Room'] } }],
-      config: { query: 'MATCH (n) RETURN n', outboxCapacity: 10 }, storage: 'durable', autoStart: false,
+      config: { query: 'MATCH (n) RETURN n', outboxCapacity: 10 }, stateStore: 'durable', autoStart: false,
     };
     expect(readQueryEntry(value, queryDetails)).toEqual(value);
   });
@@ -59,7 +59,7 @@ describe('real server read contract', () => {
     { name: 'other-query' }, { name: '' }, { kind: 7 }, { kind: '' }, { version: 1 }, { description: false },
     { config: null }, { config: [] }, { config: { query: 7 } }, { config: {} }, { inputs: 'sensors' },
     { inputs: [''] }, { inputs: [7] }, { inputs: [{ component: 'sensors' }] }, { inputs: [{ from: 'sensors', port: 7 }] },
-    { inputs: [{ from: 'sensors', config: [] }] }, { autoStart: 'true' }, { storage: () => {} },
+    { inputs: [{ from: 'sensors', config: [] }] }, { autoStart: 'true' }, { stateStore: () => {} },
   ])('rejects a malformed query entry %j', change => {
     try {
       readQueryEntry({ ...captured.query.body.data, ...change }, queryDetails);
@@ -71,7 +71,7 @@ describe('real server read contract', () => {
   });
 
   it('accepts any reaction kind as a read; validation checks the SSE kind', () => {
-    const value = { name: 'sse-stream', kind: 'drasi.standard/log', inputs: ['readings'] };
+    const value = { name: 'sse-stream', kind: 'drasi.reaction/log', inputs: ['readings'] };
     expect(readEntry(value, reactionDetails)).toEqual(value);
   });
 

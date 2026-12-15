@@ -7,7 +7,7 @@ import { startComponent, stopComponent } from "@/api/definition";
 import { shortKind, sourceIcon } from "@/utils/kindIcons";
 
 /** The kind whose listener the Server's push route forwards to. */
-const PUSHABLE_KIND = "drasi.network/http-source";
+const PUSHABLE_KIND = "drasi.source/http";
 
 interface SourceNodeData {
   id: string;

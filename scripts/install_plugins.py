@@ -242,12 +242,12 @@ def main():
     parser.add_argument("--plugins-dir", type=Path, required=True)
     arguments = parser.parse_args()
     try:
-        mode, _ = resolve_origin()
-        if mode != "registry":
-            raise PluginOriginError("Signed registry pins cannot replace matching local SDK plugins")
-        pins = group_pins(arguments.group, platform.system(), platform.machine())
-        install(arguments.server_bin.resolve(), arguments.plugins_dir.resolve(), pins)
-        print(f"The {len(pins)} pinned {arguments.group} plugins are ready; signature policy remains enabled.")
+        raise PluginOriginError(
+            "The reviewed registry pins predate the role/kind metadata contract and cannot "
+            "load in this Server. Rebuild matching local plugins with "
+            "`make build-local-plugins-debug`; registry installs require republished "
+            "plugins and newly verified pins."
+        )
     except (PluginOriginError, subprocess.CalledProcessError, OSError, ValueError, KeyError) as error:
         print(f"Plugin preparation failed: {error}", file=sys.stderr)
         return 1

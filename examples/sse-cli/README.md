@@ -220,7 +220,7 @@ On startup, the tool generates a unique reaction name (e.g., `sse-cli-a3f1b2c4`)
 ```json
 {
   "name": "sse-cli-a3f1b2c4",
-  "kind": "drasi.network/sse-reaction",
+  "kind": "drasi.reaction/sse",
   "inputs": ["all-messages"],
   "config": {
     "host": "127.0.0.1",

@@ -20,7 +20,7 @@ use crate::api::shared::ApiResponse;
 use crate::instance_registry::InstanceRegistry;
 
 /// The kind whose listener the proxy forwards to.
-pub const HTTP_SOURCE_KIND: &str = "drasi.network/http-source";
+pub const HTTP_SOURCE_KIND: &str = "drasi.source/http";
 
 const MAX_TRACE_HEADER_BYTES: usize = 512;
 const MAX_TRACE_STATE_MEMBERS: usize = 32;
@@ -39,7 +39,7 @@ fn client() -> Result<&'static reqwest::Client, ErrorResponse> {
         .map_err(|error| {
             ErrorResponse::new(error_codes::INTERNAL_ERROR, "Source proxy unavailable")
                 .with_details(ErrorDetail {
-                    component_type: None,
+                    role: None,
                     component_id: None,
                     technical_details: Some(error.clone()),
                 })
@@ -117,7 +117,7 @@ pub(crate) fn validated_trace_headers(headers: &HeaderMap) -> HeaderMap {
 
 fn unavailable(name: &str, message: String) -> ErrorResponse {
     ErrorResponse::new(error_codes::INVALID_REQUEST, message).with_details(ErrorDetail {
-        component_type: Some("source".into()),
+        role: Some("source".into()),
         component_id: Some(name.to_string()),
         technical_details: None,
     })
@@ -125,7 +125,7 @@ fn unavailable(name: &str, message: String) -> ErrorResponse {
 
 /// Push data to an HTTP source
 ///
-/// Forwards the body to the listener of a `drasi.network/http-source`
+/// Forwards the body to the listener of a `drasi.source/http`
 /// source of the instance: one event to its `events` route, or a JSON array
 /// of events to its `events/batch` route. Only a valid W3C `traceparent` and
 /// `tracestate` are forwarded with it; credentials are not, so a source that
@@ -242,7 +242,7 @@ pub async fn push_source_data(
             format!("source '{name}' refused the data ({status})"),
         )
         .with_details(ErrorDetail {
-            component_type: Some("source".into()),
+            role: Some("source".into()),
             component_id: Some(name.clone()),
             technical_details: Some(text),
         }));

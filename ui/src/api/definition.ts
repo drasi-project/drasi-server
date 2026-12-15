@@ -56,6 +56,8 @@ export interface RuntimeComponent {
   name: string;
   id?: string;
   role?: string;
+  kind?: string | null;
+  continuousQuery?: boolean;
   /** Absent while the graph has not built the component yet. */
   status?: RuntimeStatus;
   errorMessage?: string;
@@ -293,7 +295,7 @@ export interface KindCapabilities {
 /** A kind a plugin provides, with the definition section its entries are written in. */
 export interface KindInfo {
   kind: string;
-  /** The section, or another part of a definition (`storage`, `secretStores`, ...). */
+  /** The section, or another part of a definition (`stateStores`, `secretStores`, ...). */
   section: string;
   displayName?: string;
   description?: string;

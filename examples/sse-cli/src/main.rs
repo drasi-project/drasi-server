@@ -82,7 +82,7 @@ fn reaction_api_url(
 fn reaction_body(reaction: &str, query: &str, sse_port: u16) -> serde_json::Value {
     serde_json::json!({
         "name": reaction,
-        "kind": "drasi.network/sse-reaction",
+        "kind": "drasi.reaction/sse",
         "inputs": [query],
         "config": {
             "host": "127.0.0.1",
@@ -322,7 +322,7 @@ mod tests {
             reaction_body("sse-cli-1", "high-temp", 8090),
             serde_json::json!({
                 "name": "sse-cli-1",
-                "kind": "drasi.network/sse-reaction",
+                "kind": "drasi.reaction/sse",
                 "inputs": ["high-temp"],
                 "config": {"host": "127.0.0.1", "port": 8090, "ssePath": "/events"}
             })

@@ -21,7 +21,7 @@ describe('Trading query and deployment contract', () => {
     expect(TRADING_REACTION).toEqual({
       id: 'sse-stream',
       entry: {
-        kind: 'drasi.network/sse-reaction', inputs: QUERY_IDS,
+        kind: 'drasi.reaction/sse', inputs: QUERY_IDS,
         config: {
           host: '127.0.0.1', port: 8281, ssePath: '/events', heartbeatIntervalMs: 15000,
           corsAllowedOrigins: [location.origin],
@@ -30,7 +30,7 @@ describe('Trading query and deployment contract', () => {
     });
     expect(Object.keys(TRADING_DEFINITION.continuousModels)).toEqual(QUERY_IDS);
     expect(TRADING_DEFINITION.continuousModels['portfolio-query']).toEqual({
-      kind: 'drasi.query/indexed',
+      kind: 'drasi.continuous-model/query',
       description: ALL_QUERIES[1].description,
       inputs: ['postgres-stocks', 'price-feed'],
       config: { query: ALL_QUERIES[1].query, joins: [OWNS_STOCK, HAS_PRICE], outboxCapacity: 1000 },

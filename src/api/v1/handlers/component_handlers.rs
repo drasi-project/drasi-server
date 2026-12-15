@@ -26,7 +26,7 @@ use axum::{
 };
 use drasi_lib::definition::{ExportOptions, RoleSection};
 use drasi_lib::observability::ComponentLogKey;
-use drasi_lib::{ComponentEvent, ComponentId, ComponentName, ComponentSemanticKind, DrasiLib};
+use drasi_lib::{ComponentEvent, ComponentId, ComponentName, ComponentRole, DrasiLib};
 use futures_util::{stream, Stream, StreamExt};
 use serde::Deserialize;
 use std::convert::Infallible;
@@ -89,12 +89,12 @@ impl Role {
         }
     }
 
-    /// The kind of a component of a collection DrasiLib has no operations of
+    /// The role of a component of a collection DrasiLib has no operations of
     /// its own for (bootstrap providers and services).
-    fn defined_kind(self) -> Option<ComponentSemanticKind> {
+    fn defined_role(self) -> Option<ComponentRole> {
         match self {
-            Self::BootstrapProvider => Some(ComponentSemanticKind::BootstrapProvider),
-            Self::Service => Some(ComponentSemanticKind::Service),
+            Self::BootstrapProvider => Some(ComponentRole::BootstrapProvider),
+            Self::Service => Some(ComponentRole::Service),
             Self::Source | Self::ContinuousModel | Self::Reaction => None,
         }
     }
@@ -104,7 +104,7 @@ impl Role {
 struct DefinedComponent {
     id: ComponentId,
     name: ComponentName,
-    kind: ComponentSemanticKind,
+    role: ComponentRole,
 }
 
 /// The bootstrap provider or service `value` (a name or a UUID) of the
@@ -113,7 +113,7 @@ struct DefinedComponent {
 async fn defined_component(
     core: &DrasiLib,
     role: Role,
-    kind: ComponentSemanticKind,
+    component_role: ComponentRole,
     value: &str,
 ) -> Result<DefinedComponent, ErrorResponse> {
     let section = match role {
@@ -131,7 +131,7 @@ async fn defined_component(
             Some(DefinedComponent {
                 id: entry.id.clone()?,
                 name: ComponentName::try_new(name.as_str()).ok()?,
-                kind,
+                role: component_role,
             })
         })
         .ok_or_else(|| {
@@ -148,8 +148,10 @@ async fn resolve_name(
     role: Role,
     value: &str,
 ) -> Result<ComponentName, ErrorResponse> {
-    if let Some(kind) = role.defined_kind() {
-        return Ok(defined_component(core, role, kind, value).await?.name);
+    if let Some(component_role) = role.defined_role() {
+        return Ok(defined_component(core, role, component_role, value)
+            .await?
+            .name);
     }
     if let Ok(id) = ComponentId::try_new(value) {
         let by_id = match role {
@@ -172,7 +174,7 @@ async fn resolve_name(
             format!("Invalid {} name", role.noun()),
         )
         .with_details(ErrorDetail {
-            component_type: Some(role.role().to_string()),
+            role: Some(role.role().to_string()),
             component_id: Some(value.to_string()),
             technical_details: Some(error.to_string()),
         })
@@ -258,13 +260,31 @@ type LogSubscription = (
     broadcast::Receiver<drasi_lib::LogMessage>,
 );
 
+async fn log_kind(core: &DrasiLib, value: &str) -> Result<Option<String>, ErrorResponse> {
+    Ok(core
+        .graph()
+        .await?
+        .nodes
+        .iter()
+        .find(|node| {
+            node.name
+                .as_ref()
+                .is_some_and(|name| name.as_str() == value)
+                || node
+                    .id
+                    .component_id()
+                    .is_some_and(|id| id.as_str() == value)
+        })
+        .and_then(|node| node.kind.as_ref().map(ToString::to_string)))
+}
+
 async fn subscribe_events(
     core: &DrasiLib,
     role: Role,
     value: &str,
 ) -> Result<(Vec<ComponentEvent>, EventSubscription), ErrorResponse> {
-    let subscription = if let Some(kind) = role.defined_kind() {
-        let component = defined_component(core, role, kind, value).await?;
+    let subscription = if let Some(component_role) = role.defined_role() {
+        let component = defined_component(core, role, component_role, value).await?;
         let receiver = core.subscribe_all_component_events();
         let history = core
             .component_graph()
@@ -299,9 +319,9 @@ async fn subscribe_logs(
     role: Role,
     value: &str,
 ) -> Result<LogSubscription, ErrorResponse> {
-    if let Some(kind) = role.defined_kind() {
-        let component = defined_component(core, role, kind, value).await?;
-        let key = ComponentLogKey::new(core.config().id.clone(), component.kind, component.id);
+    if let Some(component_role) = role.defined_role() {
+        let component = defined_component(core, role, component_role, value).await?;
+        let key = ComponentLogKey::new(core.config().id.clone(), component.role, component.id);
         return Ok(core.log_registry().subscribe_by_key(&key).await);
     }
     let name = resolve_name(core, role, value).await?;
@@ -318,21 +338,24 @@ fn live<T, D>(
     history: Vec<T>,
     receiver: broadcast::Receiver<T>,
     keep: impl Fn(&T) -> bool + Send + 'static,
+    convert: impl Fn(T) -> D + Clone + Send + Sync + 'static,
 ) -> impl Stream<Item = Result<Event, Infallible>>
 where
     T: Clone + Send + 'static,
-    D: serde::Serialize + From<T> + Send + 'static,
+    D: serde::Serialize + Send + 'static,
 {
-    let history = stream::iter(history.into_iter().map(D::from)).filter_map(sse_event_async);
+    let history =
+        stream::iter(history.into_iter().map(convert.clone())).filter_map(sse_event_async);
     let live = stream::unfold((receiver, keep), |(mut receiver, keep)| async move {
         loop {
             match receiver.recv().await {
-                Ok(item) if keep(&item) => return Some((D::from(item), (receiver, keep))),
+                Ok(item) if keep(&item) => return Some((item, (receiver, keep))),
                 Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => return None,
             }
         }
     })
+    .map(convert)
     .filter_map(sse_event_async);
     history.chain(live)
 }
@@ -349,6 +372,7 @@ async fn stream_events(
         subscription.history,
         subscription.receiver,
         move |event: &ComponentEvent| of.as_ref().is_none_or(|id| &event.component_id == id),
+        ComponentEventDto::from,
     )))
 }
 
@@ -360,8 +384,16 @@ async fn logs(
 ) -> Result<Json<ApiResponse<Vec<LogMessageDto>>>, ErrorResponse> {
     let core = get_instance_or_error(&registry, &path.instance_id).await?;
     let (history, _) = subscribe_logs(&core, role, &path.id).await?;
+    let kind = log_kind(&core, &path.id).await?;
     let data = apply_limit(
-        history.into_iter().map(LogMessageDto::from).collect(),
+        history
+            .into_iter()
+            .map(|message| {
+                let mut dto = LogMessageDto::from(message);
+                dto.kind = kind.clone();
+                dto
+            })
+            .collect(),
         query.limit,
     );
     Ok(Json(ApiResponse::success(data)))
@@ -374,8 +406,19 @@ async fn stream_logs(
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ErrorResponse> {
     let core = get_instance_or_error(&registry, &path.instance_id).await?;
     let (history, receiver) = subscribe_logs(&core, role, &path.id).await?;
+    let kind = log_kind(&core, &path.id).await?;
     let cleanup = registry.cleanup_handle();
-    let stream = live::<_, LogMessageDto>(history, receiver, |_| true).take_until(async move {
+    let stream = live::<_, LogMessageDto>(
+        history,
+        receiver,
+        |_| true,
+        move |message| {
+            let mut dto = LogMessageDto::from(message);
+            dto.kind = kind.clone();
+            dto
+        },
+    )
+    .take_until(async move {
         match cleanup {
             Some(cleanup) => cleanup.admission_closed().await,
             None => std::future::pending::<()>().await,
@@ -593,5 +636,6 @@ pub async fn stream_all_component_events(
         Vec::new(),
         receiver,
         |_| true,
+        ComponentEventDto::from,
     )))
 }

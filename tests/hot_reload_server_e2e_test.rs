@@ -25,6 +25,9 @@ use std::time::Duration;
 
 /// Locate the `target/debug/plugins` directory relative to the cargo manifest.
 fn test_plugins_dir() -> PathBuf {
+    if let Some(directory) = std::env::var_os("DRASI_SERVER_TEST_PLUGINS_DIR") {
+        return PathBuf::from(directory);
+    }
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     manifest_dir.join("target/debug/plugins")
 }
@@ -33,11 +36,11 @@ fn test_plugins_dir() -> PathBuf {
 fn mock_source_plugin_path() -> PathBuf {
     let dir = test_plugins_dir();
     let path = if cfg!(target_os = "macos") {
-        dir.join("libdrasi_source_mock.dylib")
+        dir.join("libdrasi_mock.dylib")
     } else if cfg!(target_os = "windows") {
-        dir.join("drasi_source_mock.dll")
+        dir.join("drasi_mock.dll")
     } else {
-        dir.join("libdrasi_source_mock.so")
+        dir.join("libdrasi_mock.so")
     };
     assert!(
         path.exists(),
@@ -82,10 +85,10 @@ hotReloadPlugins: true
 hotReloadDebounceMs: 200
 verifyPlugins: false
 instances:
-  - id: hot-reload-e2e-test
-    sources: []
-    queries: []
-    reactions: []
+  - definition:
+      version: 1
+      instance:
+        id: hot-reload-e2e-test
 "#
     );
     std::fs::write(&config_path, &config_content).expect("write config");
@@ -100,6 +103,7 @@ instances:
     )
     .await
     .expect("DrasiServer::new should succeed");
+    let cleanup = server.cleanup_handle();
 
     // Spawn server.run() in a background task (it blocks on ctrl_c)
     let server_handle = tokio::spawn(async move {
@@ -198,15 +202,16 @@ instances:
         .as_array()
         .unwrap()
         .iter()
-        .find(|k| k["category"].as_str() == Some("Source"))
+        .find(|k| k["role"].as_str() == Some("source"))
         .expect("mock plugin should have a Source kind");
     let kind_name = source_kind["kind"].as_str().unwrap();
 
     // Try to create a source using the hot-loaded plugin's kind
     let create_source_body = serde_json::json!({
         "kind": kind_name,
-        "id": "hot-loaded-test-source",
-        "autoStart": false
+        "name": "hot-loaded-test-source",
+        "autoStart": false,
+        "config": {"dataType": {"type": "counter"}, "intervalMs": 60000}
     });
     let resp = client
         .post(format!(
@@ -225,6 +230,6 @@ instances:
         resp.status()
     );
 
-    // Clean up: abort the server task
-    server_handle.abort();
+    cleanup.request_shutdown().expect("request shutdown");
+    server_handle.await.expect("join server task");
 }

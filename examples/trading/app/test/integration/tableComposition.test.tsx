@@ -52,7 +52,7 @@ describe('Trading-owned table composition', () => {
     expect(inspectionReads).toBe(1);
     await act(async () => ready.resolve());
     await waitFor(() => expect(dialog.querySelector('code')?.textContent).toContain('ON_WATCHLIST'));
-    expect(dialog.querySelector('code')?.textContent).toContain('kind: drasi.query/indexed');
+    expect(dialog.querySelector('code')?.textContent).toContain('kind: drasi.continuous-model/query');
     expect(backend.requests.slice(before)).toEqual([{ method: 'GET', path: queryPath, body: undefined }]);
     expect(sources).toHaveLength(1);
     await user.click(within(dialog).getByRole('button', { name: 'Copy' }));
@@ -243,7 +243,7 @@ describe('Trading tutorial presentation', () => {
     const app = await renderTrading();
     const before = app.backend.requests.length;
     app.backend.queries.set('watchlist-query', {
-      kind: 'drasi.query/indexed', config: { query: 'MATCH (n) RETURN n', middleware },
+      kind: 'drasi.continuous-model/query', config: { query: 'MATCH (n) RETURN n', middleware },
     });
     expect(screen.queryByRole('dialog')).toBeNull();
     await user.click(within(panel('Watchlist')).getByRole('button', { name: 'View code' }));
@@ -258,7 +258,7 @@ describe('Trading tutorial presentation', () => {
     expect(dialog.querySelector('tag')).toBeNull();
     if (Array.isArray(middleware) && middleware.length === 0) {
       expect(code).toBe([
-        'name: watchlist-query', 'kind: drasi.query/indexed', 'version: 1', 'config:',
+        'name: watchlist-query', 'kind: drasi.continuous-model/query', 'version: 1', 'config:',
         '  query: |', '    MATCH (n) RETURN n', '  middleware: []',
       ].join('\n'));
     }
@@ -314,7 +314,7 @@ describe('Trading tutorial presentation', () => {
 
   it('keeps query text, input/join order and optional configuration fields in copied definitions', () => {
     const entry: QueryEntry = {
-      name: 'inspect', kind: 'drasi.query/indexed', version: '1', description: 'Inspect floors',
+      name: 'inspect', kind: 'drasi.continuous-model/query', version: '1', description: 'Inspect floors',
       inputs: [{ from: 'events', port: 'out' }, 'other'],
       config: {
         query: '  MATCH (a)\nRETURN a  ',
@@ -323,7 +323,7 @@ describe('Trading tutorial presentation', () => {
       },
     };
     expect(formatQueryEntry(entry)).toBe([
-      'name: inspect', 'kind: drasi.query/indexed', 'version: 1', 'description: Inspect floors',
+      'name: inspect', 'kind: drasi.continuous-model/query', 'version: 1', 'description: Inspect floors',
       'inputs:', '  - {"from":"events","port":"out"}', '  - other',
       'config:', '  query: |', '    MATCH (a)', '    RETURN a',
       '  joins:', '    - id: JOIN', '      keys:',

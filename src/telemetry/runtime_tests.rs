@@ -266,7 +266,7 @@ async fn off_does_not_close_borrowed_logging() -> Result<()> {
         "before Core shutdown",
         "off",
         input.id().clone(),
-        drasi_lib::ComponentSemanticKind::Source,
+        drasi_lib::ComponentRole::Source,
     );
     let key = before.key();
     assert!(attached.try_log(before));
@@ -280,7 +280,7 @@ async fn off_does_not_close_borrowed_logging() -> Result<()> {
         "after Core shutdown",
         "off",
         input.id().clone(),
-        drasi_lib::ComponentSemanticKind::Source,
+        drasi_lib::ComponentRole::Source,
     )));
     logging.flush().await?;
     let history = logging.registry().get_history_by_key(&key).await;
@@ -432,7 +432,7 @@ async fn builder_borrowed_policy_reaches_every_core_on_one_recorder() -> Result<
     let primary_calls = calls.clone();
     let preparation = crate::DrasiServerBuilder::new()
         .with_id("server-primary")
-        .with_definition_yaml("version: 1\nsources:\n  input: {kind: application}\n")
+        .with_definition_yaml("version: 1\nsources:\n  input: {kind: drasi.source/application}\n")
         .with_application_component(
             "input",
             move |context: drasi_lib::application::ApplicationContext| {

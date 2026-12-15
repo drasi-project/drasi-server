@@ -207,8 +207,8 @@ PostgreSQL connection overrides are the existing `POSTGRES_HOST`, `POSTGRES_PORT
 name the replication slots and publications. They must already exist; startup
 checks them without resetting anything.
 
-The local directory contains `drasi-source-postgres`, `drasi-bootstrap-postgres`,
-`drasi-source-http`, `drasi-bootstrap-http`, `drasi-continuous-query` and
+The local directory contains `drasi-source-postgres`, `drasi-bootstrap-provider-postgres`,
+`drasi-source-http`, `drasi-bootstrap-provider-http`, `drasi-continuous-model-query` and
 `drasi-reaction-sse`. `trading-sources-only.yaml` is the instance's graph
 definition with its sources and their bootstrap providers:
 
@@ -216,8 +216,8 @@ definition with its sources and their bootstrap providers:
 - `postgres-broker`: one shared source for the order queries
 - `price-feed`: one HTTP source for live prices
 
-Each source has a bootstrap provider (`drasi.postgres/snapshot` or
-`drasi.network/http-bootstrap`); queries that read both a PostgreSQL source and
+Each source has a bootstrap provider (`drasi.bootstrap-provider/postgres-snapshot` or
+`drasi.bootstrap-provider/http`); queries that read both a PostgreSQL source and
 `price-feed` initialize from both. The definition is the sources part of the
 definition corpus seed `examples/trading/trading.yaml` in drasi-core
 (`components/host-sdk/tests/definition_corpus/documents/drasi-server/`).
@@ -250,8 +250,8 @@ only adds the missing entries. If another tab or client changes the definition
 first, the revision conflict makes setup re-read and re-check before trying
 again (at most three merges).
 
-The queries are Continuous Queries (`drasi.query/indexed`) and the reaction is a
-`drasi.network/sse-reaction` that reads all of them. The reaction listens on
+The queries are Continuous Queries (`drasi.continuous-model/query`) and the reaction is a
+`drasi.reaction/sse` that reads all of them. The reaction listens on
 `127.0.0.1` (the SSE plugin refuses an unauthenticated listener on any other
 address) and allows the page's origin (`corsAllowedOrigins`). It sends each
 change as a standard graph change naming its query
@@ -658,7 +658,7 @@ Full API documentation, usage, styling, and build instructions are in
 ### Adding the queries
 
 Edit the real declarations in `app/src/services/queries.ts`. `config.ts` turns
-each into a Continuous Query (`drasi.query/indexed`) entry (`TRADING_DEFINITION`), and
+each into a Continuous Query (`drasi.continuous-model/query`) entry (`TRADING_DEFINITION`), and
 the app merges them, with the reaction, into the instance's definition:
 
 ```typescript
@@ -672,7 +672,7 @@ await fetch(
       version: 1,
       continuousModels: {
         'portfolio-query': {
-          kind: 'drasi.query/indexed',
+          kind: 'drasi.continuous-model/query',
           inputs: ['postgres-stocks', 'price-feed'],
           config: { query: '...', joins: [/* ... */], outboxCapacity: 1000 },
         },
@@ -696,7 +696,7 @@ await fetch(`${server}/api/v1/instances/trading-server/definition?mode=merge&exp
     version: 1,
     reactions: {
       'my-stream': {
-        kind: 'drasi.network/sse-reaction',
+        kind: 'drasi.reaction/sse',
         inputs: ['portfolio-query'],
         config: { host: '127.0.0.1', port: 8282, ssePath: '/events', heartbeatIntervalMs: 15000 },
       },

@@ -40,9 +40,9 @@ pub const LIVE_VIEW_OWNER: &str = "drasi-server";
 pub const LIVE_VIEW_REACTION: &str = "drasi-server.live-view";
 
 /// The kind of the live-view reaction.
-pub const SSE_REACTION_KIND: &str = "drasi.network/sse-reaction";
+pub const SSE_REACTION_KIND: &str = "drasi.reaction/sse";
 
-/// The Server's own secret store in every instance, `kind: application`:
+/// The Server's own secret store in every instance, `kind: drasi.secret-store/application`:
 /// the Server supplies it, with the token of this run.
 pub const LIVE_VIEW_SECRETS: &str = "drasi-server.live-view-secrets";
 
@@ -258,7 +258,7 @@ fn entry(inputs: &BTreeSet<String>, port: u16) -> Result<GraphDefinition> {
     put.secret_stores.insert(
         LIVE_VIEW_SECRETS.into(),
         serde_json::from_value(serde_json::json!({
-            "kind": "application",
+            "kind": "drasi.secret-store/application",
             "description": "Drasi Server's live-view token, new at every start",
         }))?,
     );

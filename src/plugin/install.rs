@@ -839,47 +839,56 @@ mod tests {
 
     #[test]
     fn test_is_wildcard_pattern() {
-        assert!(is_wildcard_pattern("source/*"));
-        assert!(is_wildcard_pattern("*/postgres"));
-        assert!(is_wildcard_pattern("source/postgres?"));
-        assert!(!is_wildcard_pattern("source/postgres"));
+        assert!(is_wildcard_pattern("plugin/source-*"));
+        assert!(is_wildcard_pattern("plugin/*-postgres"));
+        assert!(is_wildcard_pattern("plugin/source-postgres?"));
+        assert!(!is_wildcard_pattern("plugin/source-postgres"));
         assert!(!is_wildcard_pattern("file:///tmp/plugin.so"));
     }
 
     #[test]
     fn test_wildcard_match() {
-        assert!(wildcard_match("*/postgres", "source/postgres"));
-        assert!(wildcard_match("*/postgres", "bootstrap/postgres"));
-        assert!(wildcard_match("source/*", "source/postgres"));
-        assert!(!wildcard_match("source/*", "reaction/log"));
-        assert!(wildcard_match("source/postgre?", "source/postgres"));
+        assert!(wildcard_match(
+            "plugin/*-postgres",
+            "plugin/source-postgres"
+        ));
+        assert!(wildcard_match(
+            "plugin/*-postgres",
+            "plugin/bootstrap-provider-postgres"
+        ));
+        assert!(wildcard_match("plugin/source-*", "plugin/source-postgres"));
+        assert!(!wildcard_match("plugin/source-*", "plugin/reaction-log"));
+        assert!(wildcard_match(
+            "plugin/source-postgre?",
+            "plugin/source-postgres"
+        ));
     }
 
     #[test]
     fn test_wildcard_matches_plugin() {
         let versions = ["0.1.9", "0.1.10"];
         assert!(wildcard_matches_plugin(
-            "source/*",
-            "source/postgres",
-            "ghcr.io/drasi-project/source/postgres",
+            "plugin/source-*",
+            "plugin/source-postgres",
+            "ghcr.io/drasi-project/plugin/source-postgres",
             versions.iter().copied(),
         ));
         assert!(wildcard_matches_plugin(
-            "*/postgres",
-            "source/postgres",
-            "ghcr.io/drasi-project/source/postgres",
+            "plugin/*-postgres",
+            "plugin/source-postgres",
+            "ghcr.io/drasi-project/plugin/source-postgres",
             versions.iter().copied(),
         ));
         assert!(wildcard_matches_plugin(
-            "source/postgres:0.1.10",
-            "source/postgres",
-            "ghcr.io/drasi-project/source/postgres",
+            "plugin/source-postgres:0.1.10",
+            "plugin/source-postgres",
+            "ghcr.io/drasi-project/plugin/source-postgres",
             versions.iter().copied(),
         ));
         assert!(!wildcard_matches_plugin(
-            "reaction/*",
-            "source/postgres",
-            "ghcr.io/drasi-project/source/postgres",
+            "plugin/reaction-*",
+            "plugin/source-postgres",
+            "ghcr.io/drasi-project/plugin/source-postgres",
             versions.iter().copied(),
         ));
     }

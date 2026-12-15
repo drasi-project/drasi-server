@@ -32,7 +32,7 @@ instances:
         pipeCapacity: ${param:PERF_CAPACITY}
       sources:
         facilities-db:
-          kind: drasi.network/http-source
+          kind: drasi.source/http
           streams: {out: facilities-db}
           config:
             host: 127.0.0.1
@@ -41,7 +41,7 @@ instances:
             timeoutMs: 60000
       continuousModels:
         building-comfort:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [facilities-db]
           config:
             query: |
@@ -53,7 +53,7 @@ instances:
             outboxCapacity: ${param:PERF_CAPACITY}
       reactions:
         building-comfort-out:
-          kind: drasi.network/http-reaction
+          kind: drasi.reaction/http
           inputs: [building-comfort]
           config:
             baseUrl: http://127.0.0.1:${param:PERF_RECEIVER_PORT}

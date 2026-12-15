@@ -25,7 +25,11 @@ DRASI_SERVER_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 CONFIG_PATH="$SCRIPT_DIR/server/trading-sources-only.yaml"
 PLUGINS_ROOT="$SCRIPT_DIR/plugins"
 LOCAL_PLUGINS_DIR="$PLUGINS_ROOT/local"
-SERVER_TARGET_DIR="$DRASI_SERVER_ROOT/target"
+SERVER_TARGET_DIR="${CARGO_TARGET_DIR:-$DRASI_SERVER_ROOT/target}"
+case "$SERVER_TARGET_DIR" in
+    /*) ;;
+    *) SERVER_TARGET_DIR="$PWD/$SERVER_TARGET_DIR" ;;
+esac
 SERVER_BINARY="$SERVER_TARGET_DIR/release/drasi-server"
 
 RED='\033[0;31m'
@@ -109,17 +113,17 @@ esac
 REQUIRED_PLUGIN_CRATES=(
     drasi-source-http
     drasi-source-postgres
-    drasi-bootstrap-http
-    drasi-bootstrap-postgres
-    drasi-continuous-query
+    drasi-bootstrap-provider-http
+    drasi-bootstrap-provider-postgres
+    drasi-continuous-model-query
     drasi-reaction-sse
 )
 REQUIRED_PLUGIN_FILES=(
     "${PLUGIN_PREFIX}drasi_source_http.${PLUGIN_EXT}"
     "${PLUGIN_PREFIX}drasi_source_postgres.${PLUGIN_EXT}"
-    "${PLUGIN_PREFIX}drasi_bootstrap_http.${PLUGIN_EXT}"
-    "${PLUGIN_PREFIX}drasi_bootstrap_postgres.${PLUGIN_EXT}"
-    "${PLUGIN_PREFIX}drasi_continuous_query.${PLUGIN_EXT}"
+    "${PLUGIN_PREFIX}drasi_bootstrap_provider_http.${PLUGIN_EXT}"
+    "${PLUGIN_PREFIX}drasi_bootstrap_provider_postgres.${PLUGIN_EXT}"
+    "${PLUGIN_PREFIX}drasi_continuous_model_query.${PLUGIN_EXT}"
     "${PLUGIN_PREFIX}drasi_reaction_sse.${PLUGIN_EXT}"
 )
 

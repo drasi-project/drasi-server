@@ -32,11 +32,11 @@ test("a problem is placed at its component's field", () => {
 });
 
 test("a problem is located in a definition's text", () => {
-  const text = "version: 1\ncontinuousModels:\n  late:\n    kind: drasi.query/indexed\n    inputs: [orders]\n";
+  const text = "version: 1\ncontinuousModels:\n  late:\n    kind: drasi.continuous-model/query\n    inputs: [orders]\n";
   const [start, end] = locationRange(text, "continuousModels.late.inputs[0]");
   assert.equal(text.slice(start, end), "orders");
   const [kindStart] = locationRange(text, "continuousModels.late.kind.extra");
-  assert.ok(text.slice(kindStart).startsWith("drasi.query/indexed"));
+  assert.ok(text.slice(kindStart).startsWith("drasi.continuous-model/query"));
   assert.equal(locationRange(text, "sources.none"), undefined);
 });
 
@@ -51,18 +51,18 @@ test("a change names its components and connections", () => {
   const lines = summarizeChange({
     revision: 4, fromRevision: 3, requestId: "r",
     operations: [
-      { op: "deleted", before: { record: "component", id: "u9", name: "old", role: "reaction", kind: "drasi.standard/log" } },
+      { op: "deleted", before: { record: "component", id: "u9", name: "old", role: "reaction", kind: "drasi.reaction/log" } },
       { op: "deleted", before: { record: "connection", producer: "u1", outputPort: "out", subscriber: "u9", inputPort: "in" } },
-      { op: "added", record: { record: "component", id: "u7", name: "late", role: "continuousModel", kind: "drasi.query/indexed" } },
-      { op: "updated", before: { record: "component", id: "u1", name: "orders", role: "source", kind: "drasi.standard/mock" }, after: { record: "component", id: "u1", name: "orders", role: "source", kind: "drasi.standard/mock" } },
+      { op: "added", record: { record: "component", id: "u7", name: "late", role: "continuousModel", kind: "drasi.continuous-model/query" } },
+      { op: "updated", before: { record: "component", id: "u1", name: "orders", role: "source", kind: "drasi.source/mock" }, after: { record: "component", id: "u1", name: "orders", role: "source", kind: "drasi.source/mock" } },
       { op: "deleted", before: { record: "resource", id: "source-progress/u9" } },
     ],
   });
   assert.deepEqual(lines, [
-    "Removed reaction old (drasi.standard/log)",
+    "Removed reaction old (drasi.reaction/log)",
     "Disconnected orders.out → old.in",
-    "Added continuous model late (drasi.query/indexed)",
-    "Changed source orders (drasi.standard/mock)",
+    "Added continuous model late (drasi.continuous-model/query)",
+    "Changed source orders (drasi.source/mock)",
     "Removed 1 derived resource",
   ]);
 });

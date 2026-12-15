@@ -22,38 +22,38 @@ version: 1
 instance:
   id: counters
   allowExternalComponentIds: true
-storage:
+stateStores:
   main:
-    kind: drasi.rocksdb/indexes
+    kind: drasi.state-store/rocksdb
     config:
       path: {index}
 sources:
   ticks:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType: {{type: counter}}
       intervalMs: 50
   inbox:
-    kind: drasi.network/http-source
+    kind: drasi.source/http
     config:
       host: 127.0.0.1
       port: {http_port}
 continuousModels:
   all-ticks:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [ticks]
     config:
       query: MATCH (c:Counter) RETURN c.value AS value
   inbox-items:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [inbox]
     config:
       query: MATCH (i:Item) RETURN i.n AS n
 reactions:
   printer:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [all-ticks]
 "#,
         index = index_directory.display(),
@@ -74,6 +74,103 @@ async fn revision(server: &Running) -> Result<u64> {
     server.get(&format!("{BASE}/runtime")).await?["revision"]
         .as_u64()
         .context("revision")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn runtime_and_status_report_role_kind_and_query_behavior() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let port = free_port()?;
+    let text = definition(&directory.path().join("index"), free_port()?).replacen(
+        "continuousModels:\n",
+        "continuousModels:\n  ordered:\n    kind: drasi.continuous-model/source-time-merge\n    inputs: [inbox]\n    stateStore: memory\n    config:\n      reorderWindowMs: 5000\n      maxWaitMs: 30000\n      idleTimeoutMs: 60000\n      maxBufferedEvents: 100000\n      maxBufferedBytes: 268435456\n      latePolicy: route\n",
+        1,
+    );
+    let config = write_config_with(directory.path(), port, &text)?;
+    let server = Running::start(&config, port).await?;
+    server.results("all-ticks").await?;
+    let runtime = server.get(&format!("{BASE}/runtime")).await?;
+    for (name, section, role, kind, query) in [
+        ("ticks", "sources", "source", "drasi.source/mock", false),
+        (
+            "ordered",
+            "continuous-models",
+            "continuousModel",
+            "drasi.continuous-model/source-time-merge",
+            false,
+        ),
+        (
+            "all-ticks",
+            "continuous-models",
+            "continuousModel",
+            "drasi.continuous-model/query",
+            true,
+        ),
+        (
+            "printer",
+            "reactions",
+            "reaction",
+            "drasi.reaction/log",
+            false,
+        ),
+    ] {
+        let component = runtime["components"]
+            .as_array()
+            .context("components")?
+            .iter()
+            .find(|component| component["name"] == name)
+            .context("component")?;
+        let status = server
+            .get(&format!("{BASE}/{section}/{name}/status"))
+            .await?;
+        for value in [component, &status] {
+            assert_eq!(value["role"], role);
+            assert_eq!(value["kind"], kind);
+            assert_eq!(value["status"], "Running");
+            assert_eq!(value["continuousQuery"].as_bool().unwrap_or(false), query);
+            if !query {
+                assert!(value.get("continuousQuery").is_none());
+            }
+            assert!(value.get("semanticKind").is_none());
+            assert!(value.get("componentType").is_none());
+        }
+        let events = server
+            .get(&format!("{BASE}/{section}/{name}/events"))
+            .await?;
+        let events = events.as_array().context("events")?;
+        assert!(!events.is_empty());
+        for event in events {
+            assert_eq!(event["role"], role);
+            assert_eq!(event["kind"], kind);
+            assert!(event.get("componentType").is_none());
+        }
+    }
+    let store = runtime["resources"]
+        .as_array()
+        .context("resources")?
+        .iter()
+        .find(|resource| resource["name"] == "main")
+        .context("declared state store")?;
+    assert_eq!(store["role"], "stateStore");
+    assert_eq!(store["kind"], "drasi.state-store/rocksdb");
+    let logs = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let logs = server
+                .get(&format!("{BASE}/reactions/printer/logs"))
+                .await?;
+            if logs.as_array().is_some_and(|logs| !logs.is_empty()) {
+                return Ok::<_, anyhow::Error>(logs);
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .context("reaction wrote no component logs")??;
+    for log in logs.as_array().context("logs")? {
+        assert_eq!(log["role"], "reaction");
+        assert_eq!(log["kind"], "drasi.reaction/log");
+        assert!(log.get("componentType").is_none());
+    }
+    server.stop().await
 }
 
 /// The change `response` reports is the journal's entry for its revision.
@@ -145,15 +242,15 @@ async fn round_trip(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn each_component_type_round_trips_in_its_definition_format() -> Result<()> {
+async fn each_role_round_trips_in_its_definition_format() -> Result<()> {
     let (_directory, server) = start().await?;
 
     round_trip(
         &server,
         "sources",
         "sources",
-        "name: extra\nkind: drasi.standard/mock\ndescription: more ticks\nconfig: {dataType: {type: counter}, intervalMs: 100}",
-        "kind: drasi.standard/mock\nconfig: {dataType: {type: counter}, intervalMs: 200}",
+        "name: extra\nkind: drasi.source/mock\ndescription: more ticks\nconfig: {dataType: {type: counter}, intervalMs: 100}",
+        "kind: drasi.source/mock\nconfig: {dataType: {type: counter}, intervalMs: 200}",
         "config: {intervalMs: 300}",
         |source, step| match step {
             "created" => {
@@ -173,7 +270,7 @@ async fn each_component_type_round_trips_in_its_definition_format() -> Result<()
     .await?;
 
     let query = |condition: &str| {
-        format!("kind: drasi.query/indexed\nbootstrap: none\ninputs: [ticks]\nconfig: {{query: 'MATCH (c:Counter) WHERE {condition} RETURN c.value AS value'}}")
+        format!("kind: drasi.continuous-model/query\nbootstrap: none\ninputs: [ticks]\nconfig: {{query: 'MATCH (c:Counter) WHERE {condition} RETURN c.value AS value'}}")
     };
     round_trip(
         &server,
@@ -200,8 +297,8 @@ async fn each_component_type_round_trips_in_its_definition_format() -> Result<()
         &server,
         "reactions",
         "reactions",
-        "name: second-printer\nkind: drasi.standard/log\ninputs: [all-ticks]",
-        "kind: drasi.standard/log\ninputs: [all-ticks]\ndescription: replaced",
+        "name: second-printer\nkind: drasi.reaction/log\ninputs: [all-ticks]",
+        "kind: drasi.reaction/log\ninputs: [all-ticks]\ndescription: replaced",
         "autoStart: false",
         |reaction, step| {
             assert_eq!(reaction["inputs"], json!(["all-ticks"]));
@@ -216,8 +313,8 @@ async fn each_component_type_round_trips_in_its_definition_format() -> Result<()
         &server,
         "bootstrap-providers",
         "bootstrapProviders",
-        "name: seed\nkind: drasi.standard/mock-bootstrap",
-        "kind: drasi.standard/mock-bootstrap\ndescription: replaced",
+        "name: seed\nkind: drasi.bootstrap-provider/mock",
+        "kind: drasi.bootstrap-provider/mock\ndescription: replaced",
         "description: patched",
         |provider, step| match step {
             "created" => assert!(provider.get("description").is_none()),
@@ -271,7 +368,7 @@ async fn edits_are_merges_with_idempotency_revisions_and_located_errors() -> Res
     let (_directory, server) = start().await?;
     let reactions = format!("{BASE}/reactions");
 
-    let body = "name: audit\nkind: drasi.standard/log\ninputs: [all-ticks]";
+    let body = "name: audit\nkind: drasi.reaction/log\ninputs: [all-ticks]";
     let first = server
         .send(
             Method::POST,
@@ -296,7 +393,7 @@ async fn edits_are_merges_with_idempotency_revisions_and_located_errors() -> Res
         .request(
             Method::POST,
             &reactions,
-            Some("name: ticks\nkind: drasi.standard/log\ninputs: [all-ticks]"),
+            Some("name: ticks\nkind: drasi.reaction/log\ninputs: [all-ticks]"),
         )
         .await?;
     assert_eq!(status, StatusCode::CONFLICT, "names are unique: {clash}");
@@ -333,7 +430,7 @@ async fn edits_are_merges_with_idempotency_revisions_and_located_errors() -> Res
         .request(
             Method::POST,
             &format!("{BASE}/sources"),
-            Some("name: broken\nkind: drasi.standard/mock\nconfg: {}"),
+            Some("name: broken\nkind: drasi.source/mock\nconfg: {}"),
         )
         .await?;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{invalid}");
@@ -345,7 +442,7 @@ async fn edits_are_merges_with_idempotency_revisions_and_located_errors() -> Res
         .request(
             Method::PUT,
             &format!("{BASE}/continuous-models/all-ticks"),
-            Some("kind: drasi.query/indexed\nbootstrap: none\ninputs: [nowhere]\nconfig: {query: 'MATCH (c:Counter) RETURN c'}"),
+            Some("kind: drasi.continuous-model/query\nbootstrap: none\ninputs: [nowhere]\nconfig: {query: 'MATCH (c:Counter) RETURN c'}"),
         )
         .await?;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{invalid}");
@@ -363,7 +460,7 @@ async fn edits_are_merges_with_idempotency_revisions_and_located_errors() -> Res
         .request(
             Method::POST,
             &format!("{BASE}/continuous-models"),
-            Some("name: not-a-model\nkind: drasi.standard/log\ninputs: [ticks]"),
+            Some("name: not-a-model\nkind: drasi.reaction/log\ninputs: [ticks]"),
         )
         .await?;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{invalid}");
@@ -394,7 +491,7 @@ async fn an_incompatible_component_is_refused_at_its_fields_with_its_rules() -> 
         .request(
             Method::POST,
             &format!("{BASE}/continuous-models"),
-            Some("name: kept\nkind: drasi.query/indexed\nbootstrap: none\nstorage: main\ninputs: [ticks]\nconfig: {query: 'MATCH (c:Counter) RETURN c.value AS value'}"),
+            Some("name: kept\nkind: drasi.continuous-model/query\nbootstrap: none\nstateStore: main\ninputs: [ticks]\nconfig: {query: 'MATCH (c:Counter) RETURN c.value AS value'}"),
         )
         .await?;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
@@ -417,7 +514,7 @@ async fn an_incompatible_component_is_refused_at_its_fields_with_its_rules() -> 
             ("continuousModels.kept.inputs[0].from", "M1.a"),
             // Its data in `main` would not be found again: the instance's
             // configuration is in memory and the query has no `id`.
-            ("continuousModels.kept.storage", "M1.i"),
+            ("continuousModels.kept.stateStore", "M1.i"),
         ],
         "{refused}"
     );
@@ -434,7 +531,7 @@ async fn removing_a_component_with_durable_data_asks_for_no_data_decision() -> R
             &format!("{BASE}/continuous-models"),
             // Its data in `main` is found again after a restart: it has an
             // `id` of its own and reads `ticks` through a persistent channel.
-            "name: kept\nid: 3f0c6d52-8a51-4c4e-9a43-6c1d2b7e9f10\nkind: drasi.query/indexed\nbootstrap: none\nstorage: main\ninputs: [{from: ticks, pipe: {kind: qos, storage: main, capacity: 1024}}]\nconfig: {query: 'MATCH (c:Counter) RETURN c.value AS value'}",
+            "name: kept\nid: 3f0c6d52-8a51-4c4e-9a43-6c1d2b7e9f10\nkind: drasi.continuous-model/query\nbootstrap: none\nstateStore: main\ninputs: [{from: ticks, pipe: {kind: qos, stateStore: main, capacity: 1024}}]\nconfig: {query: 'MATCH (c:Counter) RETURN c.value AS value'}",
         )
         .await?;
     tokio::time::timeout(Duration::from_secs(30), async {
@@ -508,7 +605,7 @@ async fn data_pushed_through_the_server_reaches_an_http_source() -> Result<()> {
     assert!(
         body["message"]
             .as_str()
-            .is_some_and(|message| message.contains("drasi.network/http-source")),
+            .is_some_and(|message| message.contains("drasi.source/http")),
         "{body}"
     );
     server.stop().await
@@ -543,7 +640,7 @@ async fn every_collection_has_lifecycle_events_and_logs() -> Result<()> {
         .send(
             Method::POST,
             &format!("{BASE}/bootstrap-providers"),
-            "name: seed\nkind: drasi.standard/mock-bootstrap",
+            "name: seed\nkind: drasi.bootstrap-provider/mock",
         )
         .await?;
     let model = format!("{BASE}/continuous-models/all-ticks");
@@ -563,9 +660,13 @@ async fn every_collection_has_lifecycle_events_and_logs() -> Result<()> {
         .await?;
     let events = server.get(&format!("{model}/events")).await?;
     assert!(
-        events.as_array().context("events")?.iter().any(
-            |event| event["status"] == "Stopped" && event["componentType"] == "continuousQuery"
-        ),
+        events
+            .as_array()
+            .context("events")?
+            .iter()
+            .any(|event| event["status"] == "Stopped"
+                && event["role"] == "continuousModel"
+                && event["kind"] == "drasi.continuous-model/query"),
         "{events}"
     );
     assert!(server.get(&format!("{model}/logs")).await?.is_array());
@@ -735,7 +836,7 @@ async fn a_live_view_is_relayed_from_the_servers_own_reaction() -> Result<()> {
             Method::POST,
             &format!("{BASE}/reactions"),
             Some(&format!(
-                "name: copy\nkind: drasi.network/sse-reaction\ninputs: [all-ticks]\nconfig: {{host: 127.0.0.1, port: {}, authToken: '${{secret:{}/{}}}'}}",
+                "name: copy\nkind: drasi.reaction/sse\ninputs: [all-ticks]\nconfig: {{host: 127.0.0.1, port: {}, authToken: '${{secret:{}/{}}}'}}",
                 free_port()?,
                 crate::live_view::LIVE_VIEW_SECRETS,
                 crate::live_view::LIVE_VIEW_TOKEN
@@ -832,7 +933,7 @@ async fn a_component_edit_can_replace_or_restart_the_component() -> Result<()> {
         .get(&format!("{reactions}/printer?exact=true"))
         .await?;
     let id = printer["id"].as_str().context("id")?.to_string();
-    let body = "kind: drasi.standard/log\ninputs: [all-ticks]";
+    let body = "kind: drasi.reaction/log\ninputs: [all-ticks]";
 
     // The same entry with `replace` recreates the component: the change has
     // no operation and the directive by ID.

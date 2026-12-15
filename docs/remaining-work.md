@@ -35,7 +35,6 @@ evidence, what remains, and **Done when** (a testable end state).
 
 - [SW-43](#sw-43) Drop rule IDs from the Server, the Web UI and the VS Code extension (decision D2).
 - [SW-44](#sw-44) camelCase values in what the Server publishes (decision D4).
-- [SW-62](#sw-62) The plugin and component taxonomy: build against the renamed kernel, and `role` and `kind` in the Server's responses (decided 14 December 2026).
 - [SW-05](#sw-05) A replayed request is found by scanning the journal, and its body is never compared.
 - [SW-45](#sw-45) The Server accepts a configuration key file that others can read.
 - [SW-15](#sw-15) CI, the Docker image and releases cannot build or run this branch.
@@ -74,7 +73,7 @@ file). It is drasi-core work.
 
 | Work area | Entries |
 |---|---|
-| Decided changes | [SW-43](#sw-43), [SW-44](#sw-44), [SW-62](#sw-62) |
+| Decided changes | [SW-43](#sw-43), [SW-44](#sw-44) |
 | Correctness and security | [SW-05](#sw-05), [SW-45](#sw-45) |
 | Server API and DrasiLib | [SW-46](#sw-46), [SW-47](#sw-47), [SW-48](#sw-48), [SW-42](#sw-42), [SW-20](#sw-20), [SW-16](#sw-16) |
 | Persisted instances | [SW-03](#sw-03), [SW-04](#sw-04), [SW-08](#sw-08) |
@@ -155,52 +154,6 @@ remove the object form, per SW-63).
 **Done when:** a test serializes every response and setting type the Server
 publishes and finds no PascalCase enum value; `GET /changes` after an edit
 shows only camelCase values.
-
-<a id="sw-62"></a>
-
-### Follow the plugin and component taxonomy (SW-62)
-
-**Kind:** gap (user decision, 14 December 2026: the taxonomy proposal).
-**Area:** Server API, definitions, examples, Web UI, VS Code extension.
-**Priority:** High. **Effort:** Large, after drasi-core.
-
-**What is wrong.** The taxonomy is decided, and drasi-core's kernel
-implements it: `taxonomy-kernel-handover.md` in the root of drasi-core has a
-table for each change. The Server does not build against that kernel, and
-its API, examples and tools use the earlier names.
-
-- **The Server does not compile.** `ComponentSemanticKind` is removed (8
-  files under `src/`, 32 uses). A component reports a role and a kind, and a
-  Continuous Query is a flag on its descriptor. `src/` also reads
-  `source_type` and `semantic_kind`.
-- **Kinds** are written `<publisher>.<role>/<name>`, for example
-  `drasi.source/postgres-changes`. Files that write the earlier
-  `drasi.<family>/<name>` form: 74 under `examples/`, 18 under `dev-tools/`,
-  12 under `src/`, 5 under `ui/`, 4 under `tests/`, 2 each under `config/`
-  and `solutions/`, and `README.md`, `DOCKER.md`, `CLAUDE.md` and one file
-  under `docs/`.
-- **State stores.** A definition's `storage` section and field are
-  `stateStores` and `stateStore` (3 files under `src/`).
-- **Published plugins.** A plugin's `metadata.json` has `package` and
-  `name`, and a host built from the kernel does not read a plugin published
-  before that. The plugins the Server installs must be published again
-  (drasi-core [CW-173](../../drasi-core/lib/docs/computation-graph-remaining-work.md#cw-173)).
-
-**What remains.**
-
-- Build against the kernel, renaming as the handover's tables list.
-- `/status` and `/runtime` carry `role` and `kind` on every component and
-  resource. This is the proposal's answer to the question this entry held
-  before.
-- `GET /plugins/kinds` groups by the eight roles.
-- The examples, `config/`, `solutions/`, the Web UI, the VS Code extension
-  and the documents use the new kinds and `stateStores`.
-
-**Done when:** the Server builds and its tests pass against the kernel;
-`/status` and `/runtime` return `role` and `kind` for each component and
-resource, with tests; `GET /plugins/kinds` returns the eight roles; and no
-file in the repository writes a `drasi.<family>/<name>` kind or a `storage`
-section.
 
 ## Correctness and security
 
@@ -588,7 +541,7 @@ Medium. Review 4 DL4, D2, D3, D4 and D5.
 
 - The middleware registry is copied:
   `src/instance_host.rs:26` (`middleware_registry`) equals
-  `drasi_continuous_query::default_middleware_registry`
+  `drasi_continuous_model_query::default_middleware_registry`
   (`drasi-core/components/continuous-models/query/src/lib.rs:75`). Keep one,
   in drasi-core (for example `drasi_middleware::registry()`).
 - Two identical `reqwest` clients: `src/api/v1/handlers/source_push.rs:28-46`
@@ -665,7 +618,7 @@ Small. Review 4 C5, C7 and N3, and the guidance review.
 - Error codes nothing returns (`src/api/shared/error.rs:39-100`): the twelve
   `{SOURCE,CONTINUOUS_MODEL,REACTION}_{CREATE,START,STOP,DELETE}_FAILED`,
   `COMPUTATION_NOT_FOUND`, `COMPUTATION_OPERATION_FAILED`,
-  `MANAGED_CONFIGURATION_REQUIRED`, `PLUGIN_INVALID_CATEGORY`;
+  `MANAGED_CONFIGURATION_REQUIRED`;
   `drasi_error_to_status` (`:415`) is used only by tests.
 - Unused dependencies (`git grep` finds no use in `src/` or `tests/`):
   `drasi-instance-host`, `tokio-stream`, `handlebars`, `regex`, `jsonschema`,

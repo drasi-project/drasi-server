@@ -55,7 +55,7 @@ pub struct PluginInfoDto {
 #[derive(serde::Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginKindDto {
-    pub category: String,
+    pub role: String,
     pub kind: String,
     pub config_version: String,
 }
@@ -159,7 +159,7 @@ pub struct PluginKindsResponse {
     pub reactions: Vec<KindDto>,
     pub bootstrap_providers: Vec<KindDto>,
     pub services: Vec<KindDto>,
-    pub storage: Vec<KindDto>,
+    pub state_stores: Vec<KindDto>,
     pub secret_stores: Vec<KindDto>,
     pub identity_providers: Vec<KindDto>,
 }
@@ -224,24 +224,15 @@ pub async fn get_plugin(
 pub async fn list_kinds(
     Extension(orchestrator): Extension<Arc<PluginOrchestrator>>,
 ) -> Result<Json<PluginKindsResponse>, ErrorResponse> {
-    use drasi_host_sdk::PluginCategory;
-    use drasi_lib::graph::ComponentRole;
+    use drasi_contracts::Role;
     let registry = orchestrator.registry().read().await;
-    let roles: std::collections::BTreeMap<String, ComponentRole> = registry
-        .plugins()
-        .flat_map(|plugin| plugin.factories().iter())
-        .map(|factory| {
-            let metadata = factory.metadata();
-            (metadata.implementation.name.to_string(), metadata.role)
-        })
-        .collect();
     let lists_error = |error: anyhow::Error| {
         ErrorResponse::new(
             error_codes::INTERNAL_ERROR,
             "The kinds' capabilities could not be read",
         )
         .with_details(ErrorDetail {
-            component_type: None,
+            role: None,
             component_id: None,
             technical_details: Some(format!("{error:#}")),
         })
@@ -269,27 +260,23 @@ pub async fn list_kinds(
     }
     let mut response = PluginKindsResponse::default();
     for entry in registry.kinds() {
-        let provider = !matches!(
-            entry.category,
-            PluginCategory::Component | PluginCategory::BootstrapProvider
+        let provider = matches!(
+            entry.role,
+            Role::StateStore | Role::SecretStore | Role::IdentityProvider
         );
         let capabilities = lists
             .get(&(provider, entry.kind.clone()))
             .cloned()
             .unwrap_or_default();
-        let section = match entry.category {
-            PluginCategory::Component => match roles.get(&entry.kind) {
-                Some(ComponentRole::Source) => &mut response.sources,
-                Some(ComponentRole::ContinuousModel) => &mut response.continuous_models,
-                Some(ComponentRole::Reaction) => &mut response.reactions,
-                Some(ComponentRole::BootstrapProvider) => &mut response.bootstrap_providers,
-                Some(ComponentRole::Service) => &mut response.services,
-                None => continue,
-            },
-            PluginCategory::BootstrapProvider => &mut response.bootstrap_providers,
-            PluginCategory::Index => &mut response.storage,
-            PluginCategory::SecretStore => &mut response.secret_stores,
-            PluginCategory::Identity => &mut response.identity_providers,
+        let section = match entry.role {
+            Role::Source => &mut response.sources,
+            Role::ContinuousModel => &mut response.continuous_models,
+            Role::Reaction => &mut response.reactions,
+            Role::BootstrapProvider => &mut response.bootstrap_providers,
+            Role::Service => &mut response.services,
+            Role::StateStore => &mut response.state_stores,
+            Role::SecretStore => &mut response.secret_stores,
+            Role::IdentityProvider => &mut response.identity_providers,
         };
         section.push(KindDto {
             kind: entry.kind,
@@ -429,7 +416,7 @@ fn plugin_operation_error(
 ) -> ErrorResponse {
     log::error!("{message}: {error}");
     ErrorResponse::new(code, message).with_details(ErrorDetail {
-        component_type: Some("plugin".to_string()),
+        role: Some("plugin".to_string()),
         component_id: None,
         technical_details: Some(error.to_string()),
     })
@@ -451,7 +438,7 @@ fn plugin_work_error(code: &str, message: &str, error: anyhow::Error) -> ErrorRe
     path = "/api/v1/plugins/kinds/{kind}/schema",
     tag = "Plugins",
     params(
-        ("kind" = String, Path, description = "Component factory kind, for example drasi.query/indexed")
+        ("kind" = String, Path, description = "Component factory kind, for example drasi.continuous-model/query")
     ),
     responses(
         (status = 200, description = "Config schema of each registered version"),
@@ -499,7 +486,7 @@ pub struct LoadPluginRequest {
 /// Request body for POST /api/v1/plugins/install.
 #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 pub struct InstallPluginRequest {
-    /// Plugin reference, e.g. "source/postgres".
+    /// Plugin reference, e.g. "plugin/source-postgres".
     #[serde(rename = "ref")]
     pub plugin_ref: String,
     /// OCI registry URL, e.g. "ghcr.io/drasi-project".
@@ -524,7 +511,7 @@ fn default_search_query() -> String {
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RegistryPluginDto {
-    /// Short plugin reference, e.g. "source/postgres".
+    /// Short plugin reference, e.g. "plugin/source-postgres".
     pub reference: String,
     /// Full reference (OCI URL or file:// path).
     pub full_reference: String,
@@ -701,14 +688,34 @@ mod tests {
                 })
                 .map(|(section, _)| section.as_str())
         };
-        assert_eq!(section("drasi.standard/mock"), Some("sources"));
-        assert_eq!(section("drasi.query/indexed"), Some("continuousModels"));
-        assert_eq!(section("drasi.standard/log"), Some("reactions"));
+        assert_eq!(section("drasi.source/mock"), Some("sources"));
         assert_eq!(
-            section("drasi.standard/mock-bootstrap"),
+            section("drasi.continuous-model/query"),
+            Some("continuousModels")
+        );
+        assert_eq!(section("drasi.reaction/log"), Some("reactions"));
+        assert_eq!(
+            section("drasi.bootstrap-provider/mock"),
             Some("bootstrapProviders")
         );
-        assert_eq!(section("drasi.rocksdb/indexes"), Some("storage"));
+        assert_eq!(section("drasi.state-store/rocksdb"), Some("stateStores"));
+        assert_eq!(
+            body.as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            [
+                "bootstrapProviders",
+                "continuousModels",
+                "identityProviders",
+                "reactions",
+                "secretStores",
+                "services",
+                "sources",
+                "stateStores",
+            ]
+        );
         assert!(body["sources"][0].get("role").is_none());
     }
 
@@ -755,7 +762,7 @@ mod tests {
         let cases: [(&str, &str, [Vec<&str>; 4]); 4] = [
             (
                 "continuousModels",
-                "drasi.query/indexed",
+                "drasi.continuous-model/query",
                 [
                     vec!["connection startingState at output:out"],
                     vec![
@@ -770,6 +777,8 @@ mod tests {
                     vec![
                         "connection restartableOutput at anyInput",
                         "binding persistence at slot:processing",
+                        "binding indexedState at slot:indexes",
+                        "binding indexedState at slot:processing",
                         // Persistent data needs stable component IDs (law).
                         "scope stableComponentIds at component",
                     ],
@@ -777,7 +786,7 @@ mod tests {
             ),
             (
                 "sources",
-                "drasi.network/http-source",
+                "drasi.source/http",
                 [
                     vec!["connection outputIdentity(volatile) at anyOutput"],
                     vec![
@@ -791,10 +800,13 @@ mod tests {
                 ],
             ),
             (
-                "storage",
-                "drasi.rocksdb/indexes",
+                "stateStores",
+                "drasi.state-store/rocksdb",
                 [
-                    vec![],
+                    vec![
+                        "binding indexedState at component",
+                        "binding keyValueState at component",
+                    ],
                     vec!["binding persistence at component"],
                     vec![],
                     vec![
@@ -805,7 +817,7 @@ mod tests {
             ),
             (
                 "sources",
-                "drasi.standard/mock",
+                "drasi.source/mock",
                 [vec![], vec![], vec![], vec![]],
             ),
         ];
@@ -813,8 +825,13 @@ mod tests {
             assert_eq!(lists(section, kind), expected, "{kind}");
         }
         assert_eq!(
-            lists("reactions", "drasi.standard/log"),
-            [none.clone(), none.clone(), none.clone(), none]
+            lists("reactions", "drasi.reaction/log"),
+            [
+                none.clone(),
+                none.clone(),
+                none,
+                vec!["binding keyValueState at slot:input_progress".to_owned()]
+            ]
         );
     }
 }

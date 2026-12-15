@@ -15,7 +15,7 @@ instances:
         id: order-exception-system
       sources:
         orders-db:
-          kind: drasi.postgres/changes
+          kind: drasi.source/postgres-changes
           bootstrap:
             provider: orders-db-bootstrap
           config:
@@ -47,7 +47,7 @@ instances:
             user: ${env:DRASI_PG_ORDERS_DB_USER}
       bootstrapProviders:
         orders-db-bootstrap:
-          kind: drasi.postgres/snapshot
+          kind: drasi.bootstrap-provider/postgres-snapshot
           config:
             database: ${env:DRASI_PG_ORDERS_DB_DATABASE}
             host: ${env:DRASI_PG_ORDERS_DB_HOST}
@@ -67,7 +67,7 @@ instances:
             user: ${env:DRASI_PG_ORDERS_DB_USER}
       continuousModels:
         high-value-orders:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [orders-db]
           config:
             query: |
@@ -79,7 +79,7 @@ instances:
                      o.created_at AS CreatedAt,
                      'HIGH_VALUE_REVIEW' AS ExceptionType
         stuck-orders:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [orders-db]
           config:
             query: |
@@ -90,7 +90,7 @@ instances:
                      o.created_at AS CreatedAt,
                      'STUCK_ORDER' AS ExceptionType
         payment-failures:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [orders-db]
           config:
             query: |
@@ -103,7 +103,7 @@ instances:
                      p.error_message AS ErrorMessage,
                      'PAYMENT_FAILED' AS ExceptionType
         inventory-shortage:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [orders-db]
           config:
             query: |
@@ -115,7 +115,7 @@ instances:
                      inv.stock_quantity AS AvailableStock,
                      'INVENTORY_SHORTAGE' AS ExceptionType
         pending-orders:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [orders-db]
           config:
             query: |
@@ -126,7 +126,7 @@ instances:
                      o.total_amount AS Amount,
                      o.created_at AS CreatedAt
         order-stats:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [orders-db]
           config:
             query: |
@@ -136,7 +136,7 @@ instances:
                      sum(o.total_amount) AS TotalAmount
       reactions:
         exception-logger:
-          kind: drasi.standard/log
+          kind: drasi.reaction/log
           inputs: [high-value-orders, stuck-orders, payment-failures, inventory-shortage]
           config:
             routes:
@@ -153,7 +153,7 @@ instances:
                 added:
                   template: '[EXCEPTION] STUCK ORDER: Order {{after.OrderId}} in {{after.Status}} since {{after.CreatedAt}} - {{after.ExceptionType}}'
         ops-dashboard:
-          kind: drasi.network/sse-reaction
+          kind: drasi.reaction/sse
           inputs:
           - high-value-orders
           - stuck-orders
@@ -192,7 +192,7 @@ instances:
                   template: '{"event": "exception", "type": "{{after.ExceptionType}}", "orderId": "{{after.OrderId}}", "status": "{{after.Status}}", "createdAt": "{{after.CreatedAt}}"}'
             ssePath: /orders
         exception-alerts:
-          kind: drasi.network/http-reaction
+          kind: drasi.reaction/http
           inputs: [payment-failures, inventory-shortage]
           config:
             baseUrl: ${env:ALERT_WEBHOOK_URL:-http://localhost:3000}

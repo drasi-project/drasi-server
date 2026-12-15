@@ -17,9 +17,9 @@ import { Source, NewSource, Query, Reaction, QueryResult, DataEvent, ConnectionS
 import { DrasiSSEClient, toResultChange } from './SSEClient';
 
 /** The playground's query kind: an indexed continuous query. */
-const QUERY_KIND = 'drasi.query/indexed';
+const QUERY_KIND = 'drasi.continuous-model/query';
 /** The playground streams each query through its own SSE reaction. */
-const SSE_REACTION_KIND = 'drasi.network/sse-reaction';
+const SSE_REACTION_KIND = 'drasi.reaction/sse';
 
 interface Entry {
   name: string;

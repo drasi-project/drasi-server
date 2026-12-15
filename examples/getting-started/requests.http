@@ -80,7 +80,7 @@ Content-Type: application/json
 
 {
     "name": "hello-world-senders",
-    "kind": "drasi.query/indexed",
+    "kind": "drasi.continuous-model/query",
     "inputs": ["postgres-messages"],
     "config": {
         "query": "MATCH (m:message) WHERE m.message = 'Hello World' RETURN m.messageid AS Id, m.from AS Sender"
@@ -124,7 +124,7 @@ Content-Type: application/json
 
 {
     "name": "log-senders",
-    "kind": "drasi.standard/log",
+    "kind": "drasi.reaction/log",
     "inputs": ["hello-world-senders"]
 }
 

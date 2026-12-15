@@ -18,7 +18,7 @@ use std::fs;
 
 use drasi_server::plugin_lockfile::PluginLockfile;
 use drasi_server::plugin_operations::{
-    is_plugin_binary, is_wildcard_pattern, plugin_kind_from_filename, wildcard_match,
+    is_plugin_binary, is_wildcard_pattern, plugin_reference_from_filename, wildcard_match,
 };
 
 use crate::cli_styles;
@@ -38,58 +38,29 @@ pub fn remove(reference: &str, plugins_dir: &std::path::Path) -> Result<()> {
 
     let is_wildcard = is_wildcard_pattern(reference);
     let mut removed_filenames: Vec<String> = Vec::new();
-
-    if is_wildcard {
-        // Wildcard remove: match against filename, lockfile key-like kind (source/postgres),
-        // and derived kind from filename.
-        for entry in fs::read_dir(plugins_dir)?.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if !is_plugin_binary(&name) {
-                continue;
-            }
-            let kind_match = plugin_kind_from_filename(&name)
-                .as_deref()
-                .is_some_and(|kind| wildcard_match(reference, kind));
-            if wildcard_match(reference, &name) || kind_match {
-                let path = plugins_dir.join(&name);
-                fs::remove_file(&path)?;
-                println!("{}", cli_styles::success(&format!("Removed {name}")));
-                removed_filenames.push(name);
-            }
+    let installed = PluginLockfile::read(plugins_dir).ok().flatten();
+    let matches = |value: &str| {
+        if is_wildcard {
+            wildcard_match(reference, value)
+        } else {
+            reference == value
         }
-    } else {
-        // Try exact filename first
-        let target = plugins_dir.join(reference);
-        if target.exists() {
-            fs::remove_file(&target)?;
-            let removed_name = target
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| reference.to_string());
-            println!("{}", cli_styles::success(&format!("Removed {reference}")));
-            removed_filenames.push(removed_name);
+    };
+    for entry in fs::read_dir(plugins_dir)?.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !is_plugin_binary(&name) {
+            continue;
         }
-
-        // Try matching by type/kind pattern (e.g., "source/postgres")
-        if removed_filenames.is_empty() {
-            if let Some((ptype, kind)) = reference.split_once('/') {
-                let base = format!("drasi_{}_{}", ptype, kind.replace('-', "_"));
-                let patterns = [
-                    format!("lib{base}.so"),
-                    format!("{base}.dll"),
-                    format!("lib{base}.dylib"),
-                ];
-
-                for pattern in &patterns {
-                    let path = plugins_dir.join(pattern);
-                    if path.exists() {
-                        fs::remove_file(&path)?;
-                        println!("{}", cli_styles::success(&format!("Removed {pattern}")));
-                        removed_filenames.push(pattern.clone());
-                        break;
-                    }
-                }
-            }
+        let named = plugin_reference_from_filename(&name).is_some_and(|name| matches(&name));
+        let locked = installed.as_ref().is_some_and(|lockfile| {
+            lockfile
+                .iter()
+                .any(|(key, entry)| entry.filename == name && matches(key))
+        });
+        if matches(&name) || named || locked {
+            fs::remove_file(entry.path())?;
+            println!("{}", cli_styles::success(&format!("Removed {name}")));
+            removed_filenames.push(name);
         }
     }
 
@@ -108,13 +79,13 @@ pub fn remove(reference: &str, plugins_dir: &std::path::Path) -> Result<()> {
         let mut keys_to_remove: HashSet<String> = lockfile
             .iter()
             .filter_map(|(key, entry)| {
-                let kind_match = plugin_kind_from_filename(&entry.filename)
+                let reference_match = plugin_reference_from_filename(&entry.filename)
                     .as_deref()
                     .is_some_and(|kind| wildcard_match(reference, kind));
                 let wildcard_entry_match = is_wildcard
                     && (wildcard_match(reference, key)
                         || wildcard_match(reference, &entry.filename)
-                        || kind_match);
+                        || reference_match);
                 let direct_key_match = !is_wildcard && key == reference;
                 if removed_set.contains(entry.filename.as_str())
                     || direct_key_match
@@ -151,31 +122,88 @@ pub fn remove(reference: &str, plugins_dir: &std::path::Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use drasi_server::plugin_operations::{plugin_kind_from_filename, wildcard_match};
+    use drasi_server::plugin_operations::{plugin_reference_from_filename, wildcard_match};
 
     #[test]
-    fn test_plugin_kind_from_filename() {
+    fn test_plugin_reference_from_filename() {
         assert_eq!(
-            plugin_kind_from_filename("libdrasi_source_postgres.so").as_deref(),
-            Some("source/postgres")
+            plugin_reference_from_filename("libdrasi_source_postgres.so").as_deref(),
+            Some("plugin/source-postgres")
         );
         assert_eq!(
-            plugin_kind_from_filename("drasi_reaction_log.dll").as_deref(),
-            Some("reaction/log")
+            plugin_reference_from_filename("drasi_reaction_log.dll").as_deref(),
+            Some("plugin/reaction-log")
         );
         assert_eq!(
-            plugin_kind_from_filename("libdrasi_bootstrap_postgres.dylib").as_deref(),
-            Some("bootstrap/postgres")
+            plugin_reference_from_filename("libdrasi_bootstrap_provider_postgres.dylib").as_deref(),
+            Some("plugin/bootstrap-provider-postgres")
         );
-        assert!(plugin_kind_from_filename("not-a-plugin.txt").is_none());
+        assert!(plugin_reference_from_filename("not-a-plugin.txt").is_none());
     }
 
     #[test]
     fn test_wildcard_match() {
-        assert!(wildcard_match("source/*", "source/postgres"));
-        assert!(wildcard_match("*/postgres", "source/postgres"));
+        assert!(wildcard_match("plugin/source-*", "plugin/source-postgres"));
+        assert!(wildcard_match(
+            "plugin/*-postgres",
+            "plugin/source-postgres"
+        ));
         assert!(wildcard_match("libdrasi_*", "libdrasi_source_postgres.so"));
-        assert!(wildcard_match("source/postgre?", "source/postgres"));
-        assert!(!wildcard_match("reaction/*", "source/postgres"));
+        assert!(wildcard_match(
+            "plugin/source-postgre?",
+            "plugin/source-postgres"
+        ));
+        assert!(!wildcard_match(
+            "plugin/reaction-*",
+            "plugin/source-postgres"
+        ));
+    }
+
+    #[test]
+    fn removes_current_plugin_references_without_inferring_a_role() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        for (reference, filename) in [
+            ("plugin/mock", "libdrasi_mock.dylib"),
+            (
+                "plugin/bootstrap-provider-postgres",
+                "libdrasi_bootstrap_provider_postgres.dylib",
+            ),
+            (
+                "plugin/continuous-model-query",
+                "libdrasi_continuous_model_query.dylib",
+            ),
+            (
+                "plugin/state-store-garnet",
+                "libdrasi_state_store_garnet.dylib",
+            ),
+        ] {
+            std::fs::write(directory.path().join(filename), b"plugin")?;
+            super::remove(reference, directory.path())?;
+            assert!(!directory.path().join(filename).exists());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn wildcard_removes_only_the_named_plugin_family() -> anyhow::Result<()> {
+        let directory = tempfile::tempdir()?;
+        for filename in [
+            "libdrasi_bootstrap_provider_http.dylib",
+            "libdrasi_bootstrap_provider_postgres.dylib",
+            "libdrasi_mock.dylib",
+        ] {
+            std::fs::write(directory.path().join(filename), b"plugin")?;
+        }
+        super::remove("plugin/bootstrap-provider-*", directory.path())?;
+        assert!(!directory
+            .path()
+            .join("libdrasi_bootstrap_provider_http.dylib")
+            .exists());
+        assert!(!directory
+            .path()
+            .join("libdrasi_bootstrap_provider_postgres.dylib")
+            .exists());
+        assert!(directory.path().join("libdrasi_mock.dylib").exists());
+        Ok(())
     }
 }

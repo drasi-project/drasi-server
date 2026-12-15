@@ -23,9 +23,9 @@ instances:
       version: 1
       instance:
         id: server-mssql
-      storage:
+      stateStores:
         main:
-          kind: drasi.rocksdb/indexes
+          kind: drasi.state-store/rocksdb
           config:
             path: ./data/server-mssql/state
       defaults:
@@ -33,7 +33,7 @@ instances:
         bootstrapPipeCapacity: 8
       sources:
         items:
-          kind: drasi.mssql/changes
+          kind: drasi.source/mssql-changes
           bootstrap:
             provider: items-bootstrap
           config:
@@ -48,26 +48,26 @@ instances:
             barrierTable: ${env-json:DRASI_MSSQL_BARRIER_TABLE}
       bootstrapProviders:
         items-bootstrap:
-          kind: drasi.mssql/coordinated-bootstrap
+          kind: drasi.bootstrap-provider/mssql-coordinated
       continuousModels:
         all:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [items]
           config:
             query: MATCH (n:Items)  RETURN n.id AS id,n.value AS value
             outboxCapacity: 32
         high:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [items]
           config:
             query: MATCH (n:Items) WHERE n.value >= 20 RETURN n.id AS id,n.value AS value
             outboxCapacity: 32
       reactions:
         effect:
-          kind: drasi.mssql/storedproc
+          kind: drasi.reaction/mssql-storedproc
           inputs: [all]
           bootstrap: none
-          storage: main
+          stateStore: main
           delivery:
             maxStreams: 2
             receiptsPerStream: 64

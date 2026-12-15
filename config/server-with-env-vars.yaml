@@ -45,7 +45,7 @@ instances:
         id: drasi-server-1
       sources:
         my-postgres-db:
-          kind: drasi.postgres/changes
+          kind: drasi.source/postgres-changes
           bootstrap:
             provider: my-postgres-db-bootstrap
           config:
@@ -59,7 +59,7 @@ instances:
             sslMode: prefer
             publication: ${env:DB_PUBLICATION}
         webhook-receiver:
-          kind: drasi.network/http-source
+          kind: drasi.source/http
           config:
             # Plugins refuse an unauthenticated listener on any address but
             # loopback; set authToken (or allowUnauthenticated: true) to change it.
@@ -67,11 +67,11 @@ instances:
             port: ${env:WEBHOOK_PORT:-9000}
       bootstrapProviders:
         # A snapshot of the tables read through an ordinary connection. The
-        # coordinated provider (drasi.postgres/coordinated-changes-bootstrap)
+        # coordinated provider (drasi.bootstrap-provider/postgres-coordinated-changes)
         # would hand over without a gap, but needs `coordinatedSnapshot: true`
         # and `persistent: true` on the source, with durable query storage.
         my-postgres-db-bootstrap:
-          kind: drasi.postgres/snapshot
+          kind: drasi.bootstrap-provider/postgres-snapshot
           config:
             host: ${env:DB_HOST}
             port: ${env:DB_PORT:-5432}
@@ -85,7 +85,7 @@ instances:
             tables: [Order]
       continuousModels:
         high-value-orders:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [my-postgres-db]
           config:
             query: |
@@ -94,10 +94,10 @@ instances:
               RETURN o.id AS order_id, o.total AS total, o.customer AS customer
       reactions:
         log-high-value-orders:
-          kind: drasi.standard/log
+          kind: drasi.reaction/log
           inputs: [high-value-orders]
         notify-high-value-orders:
-          kind: drasi.network/http-reaction
+          kind: drasi.reaction/http
           inputs: [high-value-orders]
           config:
             baseUrl: ${env:WEBHOOK_URL}
@@ -109,7 +109,7 @@ instances:
                     method: POST
                     template: '{"orderId": "{{after.order_id}}", "total": {{after.total}}}'
         sse-high-value-orders:
-          kind: drasi.network/sse-reaction
+          kind: drasi.reaction/sse
           inputs: [high-value-orders]
           config:
             # The SSE plugin refuses an unauthenticated listener on any address

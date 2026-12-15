@@ -22,8 +22,8 @@ function requireRunning(component: Record<string, unknown>, resourceId?: string)
  */
 export type NativeOutput = { readonly id: string; readonly component: string; readonly port: string };
 
-const OUTPUT_ROLES = ['source', 'continuousModel', 'continuousQuery'];
-const SSE_REACTION_KIND = 'drasi.network/sse-reaction';
+const OUTPUT_ROLES = ['source', 'continuousModel'];
+const SSE_REACTION_KIND = 'drasi.reaction/sse';
 
 function data(value: unknown): Record<string, unknown> {
   if (!record(value) || value.success !== true || !record(value.data)) throw new DrasiError('INVALID_PAYLOAD');

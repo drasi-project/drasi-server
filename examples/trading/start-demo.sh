@@ -254,8 +254,8 @@ else:
 required_plugins = {
     f"{prefix}drasi_{kind}.{extension}"
     for kind in ("source_http", "source_postgres",
-                 "bootstrap_http", "bootstrap_postgres",
-                 "continuous_query", "reaction_sse")
+                 "bootstrap_provider_http", "bootstrap_provider_postgres",
+                 "continuous_model_query", "reaction_sse")
 }
 if set(manifest.get("plugins", {})) != required_plugins:
     errors.append("manifest must contain exactly the required trading plugin set")

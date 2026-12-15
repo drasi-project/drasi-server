@@ -47,7 +47,7 @@ fn client() -> Result<&'static reqwest::Client, ErrorResponse> {
 
 fn unavailable(message: &str, details: String) -> ErrorResponse {
     ErrorResponse::new(error_codes::UPSTREAM_UNAVAILABLE, message).with_details(ErrorDetail {
-        component_type: Some("reaction".into()),
+        role: Some("reaction".into()),
         component_id: Some(crate::live_view::LIVE_VIEW_REACTION.into()),
         technical_details: Some(details),
     })

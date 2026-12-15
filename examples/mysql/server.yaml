@@ -20,15 +20,15 @@ instances:
       version: 1
       instance:
         id: mysql
-      storage:
+      stateStores:
         main:
-          kind: drasi.rocksdb/indexes
+          kind: drasi.state-store/rocksdb
           config:
             path: ./data/mysql/state
       sources:
         mysql-source:
-          kind: drasi.mysql/transactions
-          storage: main
+          kind: drasi.source/mysql-transactions
+          stateStore: main
           bootstrap:
             provider: mysql-source-bootstrap
           config:
@@ -43,25 +43,25 @@ instances:
             user: ${env-json:DRASI_MYSQL_USER}
       bootstrapProviders:
         mysql-source-bootstrap:
-          kind: drasi.mysql/coordinated-bootstrap
+          kind: drasi.bootstrap-provider/mysql-coordinated
       continuousModels:
         all-items:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [mysql-source]
           config:
             query: MATCH (n:items) RETURN n.id AS id,n.value AS value
             outboxCapacity: 32
         selected-items:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [mysql-source]
           config:
             query: MATCH (n:items) WHERE n.id >= 2 RETURN n.id AS id,n.value AS value
             outboxCapacity: 32
       reactions:
         mysql-procedures:
-          kind: drasi.mysql/storedproc
+          kind: drasi.reaction/mysql-storedproc
           inputs: [all-items, selected-items]
-          storage: main
+          stateStore: main
           delivery: {maxStreams: 2, receiptsPerStream: 64}
           config:
             database: ${env-json:DRASI_MYSQL_REACTION_DATABASE}

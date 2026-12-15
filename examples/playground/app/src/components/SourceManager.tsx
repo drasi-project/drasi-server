@@ -17,7 +17,7 @@ import { useSources } from '@/hooks/useDrasi';
 import { Source } from '@/types';
 
 /** The playground's sources receive data through Server's push proxy. */
-const HTTP_SOURCE_KIND = 'drasi.network/http-source';
+const HTTP_SOURCE_KIND = 'drasi.source/http';
 /**
  * Data arrives through Server's push proxy, so the sources listen on loopback;
  * the plugin refuses an unauthenticated listener on any other address.

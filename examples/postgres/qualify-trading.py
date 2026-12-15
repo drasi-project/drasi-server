@@ -22,9 +22,9 @@ from qualify import EXAMPLES, Qualification, identifier, port
 class Trading(Qualification):
     def __init__(self, args):
         super().__init__(args, [
-            "drasi_source_postgres", "drasi_bootstrap_postgres",
-            "drasi_continuous_query",
-            "drasi_source_http", "drasi_bootstrap_http", "drasi_reaction_sse",
+            "drasi_source_postgres", "drasi_bootstrap_provider_postgres",
+            "drasi_continuous_model_query",
+            "drasi_source_http", "drasi_bootstrap_provider_http", "drasi_reaction_sse",
         ])
         self.api_process = None
         self.api_log = None
@@ -136,11 +136,11 @@ class Trading(Qualification):
         status, definition = self.response(f"/api/v1/instances/{self.instance}/definition")
         assert status == 200, definition
         sources = {name: entry["kind"] for name, entry in definition["data"]["sources"].items()}
-        assert sources == {"price-feed": "drasi.network/http-source",
-                           "postgres-stocks": "drasi.postgres/changes",
-                           "postgres-broker": "drasi.postgres/changes"}, sources
+        assert sources == {"price-feed": "drasi.source/http",
+                           "postgres-stocks": "drasi.source/postgres-changes",
+                           "postgres-broker": "drasi.source/postgres-changes"}, sources
         queries = [name for name, entry in definition["data"]["continuousModels"].items()
-                   if entry["kind"] == "drasi.query/indexed"]
+                   if entry["kind"] == "drasi.continuous-model/query"]
         assert len(queries) == 11, queries
         assert sorted(definition["data"]["reactions"]["sse-stream"]["inputs"]) == sorted(queries)
         status, initial_runtime = self.response(f"/api/v1/instances/{self.instance}/runtime")

@@ -11,9 +11,10 @@ autoInstallPlugins: false
 verifyPlugins: true
 
 plugins:
-  - ref: source/postgres:0.2.12
-  - ref: bootstrap/postgres:0.2.15
-  - ref: reaction/log:0.2.9
+  - ref: plugin/continuous-model-query
+  - ref: plugin/source-postgres:0.2.12
+  - ref: plugin/bootstrap-provider-postgres:0.2.15
+  - ref: plugin/reaction-log:0.2.9
 
 # Each instance is described by its graph definition.
 instances:
@@ -23,7 +24,7 @@ instances:
         id: integration-test-server
       sources:
         postgres-messages:
-          kind: drasi.postgres/changes
+          kind: drasi.source/postgres-changes
           bootstrap:
             provider: postgres-messages-bootstrap
           config:
@@ -49,7 +50,7 @@ instances:
             user: ${env:DRASI_PG_POSTGRES_MESSAGES_USER}
       bootstrapProviders:
         postgres-messages-bootstrap:
-          kind: drasi.postgres/snapshot
+          kind: drasi.bootstrap-provider/postgres-snapshot
           config:
             database: ${env:DRASI_PG_POSTGRES_MESSAGES_DATABASE}
             host: ${env:DRASI_PG_POSTGRES_MESSAGES_HOST}
@@ -63,21 +64,21 @@ instances:
             user: ${env:DRASI_PG_POSTGRES_MESSAGES_USER}
       continuousModels:
         hello-world-from:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [postgres-messages]
           config:
             query: |
               MATCH (m:message {message: 'Hello World'})
               RETURN m.messageid AS MessageId, m.from AS MessageFrom
         message-count:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [postgres-messages]
           config:
             query: |
               MATCH (m:message)
               RETURN m.message AS Message, count(m) AS Frequency
         inactive-people:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [postgres-messages]
           config:
             query: |
@@ -91,7 +92,7 @@ instances:
               RETURN MessageFrom, LastMessageTimestamp
       reactions:
         log-all-queries:
-          kind: drasi.standard/log
+          kind: drasi.reaction/log
           inputs: [hello-world-from, message-count, inactive-people]
           config:
             defaultTemplate:
@@ -102,7 +103,7 @@ instances:
               updated:
                 template: '[{{query_name}}] ~ {{before}} -> {{after}}'
         sse-stream:
-          kind: drasi.network/sse-reaction
+          kind: drasi.reaction/sse
           inputs: [hello-world-from, message-count, inactive-people]
           config:
             heartbeatIntervalMs: 30000

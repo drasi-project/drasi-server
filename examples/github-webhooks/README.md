@@ -305,7 +305,7 @@ Forward processed events to another service (e.g., Slack, Discord):
 ```yaml
       reactions:
         slack-notifications:
-          kind: drasi.network/http-reaction
+          kind: drasi.reaction/http
           inputs: [open-pull-requests]
           config:
             baseUrl: ${env:SLACK_WEBHOOK_URL}

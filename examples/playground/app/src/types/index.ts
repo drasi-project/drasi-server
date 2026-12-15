@@ -46,7 +46,7 @@ export interface Join {
   }>;
 }
 
-/** A Continuous Query (`drasi.query/indexed`) as the playground shows it. */
+/** A Continuous Query (`drasi.continuous-model/query`) as the playground shows it. */
 export interface Query {
   id: string;
   query: string;

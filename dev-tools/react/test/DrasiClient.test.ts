@@ -57,7 +57,7 @@ describe('connect-only DrasiClient', () => {
     expect(factory.instances).toHaveLength(1);
     expect(factory.instances[0].url).toBe(refs.reaction.endpoint);
     expect(client.isInitialized()).toBe(true);
-    expect(await client.getQueryEntry('stocks')).toMatchObject({ name: 'stocks', kind: 'drasi.query/indexed', inputs: [] });
+    expect(await client.getQueryEntry('stocks')).toMatchObject({ name: 'stocks', kind: 'drasi.continuous-model/query', inputs: [] });
     expect(await client.getQueryResults('stocks')).toEqual([{ id: 'A', value: '10', price: 10 }]);
     expect(client.getServerUiUrl()).toBe(`${refs.serverUrl}/ui?instance=${encodeURIComponent(refs.instanceId)}`);
     expect(server.fetch.mock.calls.length).toBeGreaterThan(3);
@@ -172,9 +172,9 @@ describe('connect-only DrasiClient', () => {
     new Response('<html>Not found</html>', { status: 404 }),
     failure(404),
     new Response('bad json'),
-    json({ kind: 'drasi.query/indexed', config: { query: 'MATCH (n) RETURN n' } }),
+    json({ kind: 'drasi.continuous-model/query', config: { query: 'MATCH (n) RETURN n' } }),
     json({ name: 'stocks', status: 'Mystery' }),
-    json({ name: 'stocks', kind: 'drasi.query/indexed', config: { query: 7 }, inputs: [] }),
+    json({ name: 'stocks', kind: 'drasi.continuous-model/query', config: { query: 7 }, inputs: [] }),
     new Response(JSON.stringify({ success: false, data: [] })),
   ])('rejects unsupported bodies/opaque 404s rather than inventing absence', async response => {
     const { client, server } = setup();
@@ -184,7 +184,7 @@ describe('connect-only DrasiClient', () => {
 
   it.each(['wrong-kind', 'missing-membership'])('rejects incompatible reaction %s', async mode => {
     const { client, server } = setup();
-    if (mode === 'wrong-kind') server.reaction.kind = 'drasi.standard/log';
+    if (mode === 'wrong-kind') server.reaction.kind = 'drasi.reaction/log';
     else server.reaction.inputs = [];
     await expect(client.initialize()).rejects.toMatchObject({ code: 'INCOMPATIBLE_RESOURCE', resourceId: 'stream' });
   });

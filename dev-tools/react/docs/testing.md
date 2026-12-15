@@ -85,7 +85,8 @@ historical P6/P7 passes are not current proof or human AT approval.
 
 The read contract is the Server's definition API: component entries and
 `{name}/status`, recorded in `test/fixtures/server-v1-definition/contract.json`
-from a local Server and plugins built at the revisions it names.
+from a local Server and plugins built at the revisions it names, then explicitly
+normalized to the current role/kind identity fields as its provenance records.
 Protocol capabilities, not a guessed version string, determine acceptance.
 A malformed entry or status, wrong resource identity, a reaction that is not
 the SSE kind or does not read a subscribed query fail with typed errors. No older

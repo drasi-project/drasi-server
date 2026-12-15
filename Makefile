@@ -205,7 +205,7 @@ test-observability-baseline: prepare-build
 test-all: export DRASI_SERVER_TEST_PLUGINS_DIR ?= $(CURDIR)/target/debug/plugins
 test-all: export DRASI_NATIVE_PLUGIN_DIR ?= $(CURDIR)/target/debug/plugins
 test-all: export DRASI_NATIVE_TEST_PLUGINS ?= $(CURDIR)/target/debug/plugins
-test-all: export DRASI_NATIVE_RECOVERY_PLUGIN ?= $(CURDIR)/target/debug/plugins/examples/$(PLUGIN_LIB_PREFIX)native_recovery.$(PLUGIN_LIB_EXT)
+test-all: export DRASI_NATIVE_RECOVERY_PLUGIN ?= $(CURDIR)/target/debug/plugins/examples/$(PLUGIN_LIB_PREFIX)recovery_fixture.$(PLUGIN_LIB_EXT)
 test-all: prepare-build
 	@mode="$$(python3 scripts/plugin_origin.py mode)" && \
 	case "$$mode" in \
@@ -248,10 +248,10 @@ build-local-test-plugins:
 	case "$$target_dir" in /*) ;; *) target_dir="$(CURDIR)/$$target_dir";; esac; \
 	cd "$$core_root"; \
 	cargo build --locked --lib --target-dir "$$target_dir" \
-		-p drasi-source-mock -p drasi-reaction-log -p drasi-reaction-http -p drasi-continuous-query \
-		--features drasi-source-mock/dynamic-plugin,drasi-reaction-log/dynamic-plugin,drasi-reaction-http/dynamic-plugin,drasi-continuous-query/dynamic-plugin; \
+		-p drasi-mock -p drasi-reaction-log -p drasi-reaction-http -p drasi-continuous-model-query \
+		--features drasi-mock/dynamic-plugin,drasi-reaction-log/dynamic-plugin,drasi-reaction-http/dynamic-plugin,drasi-continuous-model-query/dynamic-plugin; \
 	mkdir -p "$$plugins_dir"; \
-	for plugin in drasi_source_mock drasi_reaction_log drasi_reaction_http drasi_continuous_query; do \
+	for plugin in drasi_mock drasi_reaction_log drasi_reaction_http drasi_continuous_model_query; do \
 		cp "$$target_dir/debug/$(PLUGIN_LIB_PREFIX)$$plugin.$(PLUGIN_LIB_EXT)" "$$plugins_dir/"; \
 	done
 	@echo "=== Test plugins ready in target/debug/plugins/ ==="
@@ -272,20 +272,16 @@ build-local-plugins-debug:
 	core_root="$$(python3 scripts/plugin_origin.py local-workspace)"; \
 	$(MAKE) -C "$$core_root" build-plugins; \
 	cargo build --locked --manifest-path "$$core_root/Cargo.toml" --target-dir "$$core_root/target" \
-		-p drasi-host-sdk --example native_recovery; \
+		-p drasi-host-sdk --example recovery_fixture; \
 	cargo build --locked --manifest-path "$$core_root/Cargo.toml" --target-dir "$$core_root/target" \
-		--lib -p drasi-reaction-snapshot-test; \
-	cp "$$core_root/target/debug/$(PLUGIN_LIB_PREFIX)drasi_reaction_snapshot_test.$(PLUGIN_LIB_EXT)" \
-		"$$core_root/target/debug/plugins/"; \
-	cargo build --locked --manifest-path "$$core_root/Cargo.toml" --target-dir "$$core_root/target" \
-		--lib -p drasi-continuous-query \
-		--features drasi-continuous-query/dynamic-plugin,drasi-continuous-query/middleware-jq; \
-	cp "$$core_root/target/debug/$(PLUGIN_LIB_PREFIX)drasi_continuous_query.$(PLUGIN_LIB_EXT)" \
+		--lib -p drasi-continuous-model-query \
+		--features drasi-continuous-model-query/dynamic-plugin,drasi-continuous-model-query/middleware-jq; \
+	cp "$$core_root/target/debug/$(PLUGIN_LIB_PREFIX)drasi_continuous_model_query.$(PLUGIN_LIB_EXT)" \
 		"$$core_root/target/debug/plugins/"; \
 	mkdir -p target/debug/plugins/examples; \
 	cp "$$core_root"/target/debug/plugins/$(PLUGIN_LIB_PREFIX)drasi_*.$(PLUGIN_LIB_EXT) target/debug/plugins/
 	@core_root="$$(python3 scripts/plugin_origin.py local-workspace)" && \
-	cp "$$core_root/target/debug/examples/$(PLUGIN_LIB_PREFIX)native_recovery.$(PLUGIN_LIB_EXT)" \
+	cp "$$core_root/target/debug/examples/$(PLUGIN_LIB_PREFIX)recovery_fixture.$(PLUGIN_LIB_EXT)" \
 		target/debug/plugins/examples/
 	@echo "=== Local plugins ready in target/debug/plugins/ ==="
 

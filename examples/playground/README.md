@@ -167,16 +167,16 @@ The playground interacts with Drasi Server through these endpoints:
 - `GET /api/v1/instances/playground-server/runtime` - Every component's status
 - `GET /api/v1/instances/playground-server/sources` - List the source entries
 - `POST /api/v1/instances/playground-server/sources` - Add a source entry
-  (`{name, kind: "drasi.network/http-source", config: {...}}`)
+  (`{name, kind: "drasi.source/http", config: {...}}`)
 - `DELETE /api/v1/instances/playground-server/sources/{name}` - Remove a source
 - `POST /api/v1/instances/playground-server/sources/{name}/push` - Inject data
   (Server forwards it to the HTTP source)
 - `GET /api/v1/instances/playground-server/continuous-models` - List the continuous models (here, the queries)
 - `POST /api/v1/instances/playground-server/continuous-models` - Add a query
-  (`{name, kind: "drasi.query/indexed", inputs: [...], config: {query}}`)
+  (`{name, kind: "drasi.continuous-model/query", inputs: [...], config: {query}}`)
 - `DELETE /api/v1/instances/playground-server/continuous-models/{name}` - Remove a query
 - `POST /api/v1/instances/playground-server/reactions` - Add a query's SSE reaction
-  (`{name: "sse-<query>", kind: "drasi.network/sse-reaction", inputs: [query],
+  (`{name: "sse-<query>", kind: "drasi.reaction/sse", inputs: [query],
   config: {host: "127.0.0.1", port, ssePath: "/events", heartbeatIntervalMs, corsAllowedOrigins}}`)
 - `DELETE /api/v1/instances/playground-server/reactions/{name}` - Remove a reaction
   (the app removes a query's reaction before the query, because the reaction reads it)

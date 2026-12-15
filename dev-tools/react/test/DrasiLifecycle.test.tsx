@@ -36,7 +36,7 @@ function fixture() {
     if (segments[7] === 'status') return json(componentStatus(id));
     if (kind === 'continuous-models') return json(queryEntry(id, { description: instance }));
     return json({
-      name: id, kind: 'drasi.network/sse-reaction', inputs: ['stocks', 'other'],
+      name: id, kind: 'drasi.reaction/sse', inputs: ['stocks', 'other'],
       config: { host: '127.0.0.1', port: 9999, ssePath: '/events' },
     });
   });

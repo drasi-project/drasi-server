@@ -17,14 +17,14 @@ function instance() {
         instanceId: 'move-a-wall', running: true,
         components: [
           { name: 'wall-ui', role: 'reaction', status: 'Running' },
-          ...queryIds.map(id => ({ name: id, role: 'continuousQuery', status: 'Running' })),
+          ...queryIds.map(id => ({ name: id, role: 'continuousModel', continuousQuery: true, status: 'Running' })),
         ] as Array<{ name: string; role: string; status?: string }>,
       },
     },
     reaction: {
       success: true,
       data: {
-        name: 'wall-ui', kind: 'drasi.network/sse-reaction',
+        name: 'wall-ui', kind: 'drasi.reaction/sse',
         inputs: [...queryIds] as unknown[], config: { host: '127.0.0.1', port: 8422, ssePath: '/events' },
       },
     },
@@ -51,7 +51,7 @@ describe('native SSE graph validation', () => {
     for (const change of [
       (value: ReturnType<typeof instance>) => { value.runtime.data.components.shift(); },
       (value: ReturnType<typeof instance>) => { value.runtime.data.components.pop(); },
-      (value: ReturnType<typeof instance>) => { value.reaction.data.kind = 'drasi.standard/log'; },
+      (value: ReturnType<typeof instance>) => { value.reaction.data.kind = 'drasi.reaction/log'; },
       (value: ReturnType<typeof instance>) => { value.reaction.data.name = 'other'; },
       (value: ReturnType<typeof instance>) => { value.runtime.data.components[0].status = 'Error'; },
       (value: ReturnType<typeof instance>) => { value.runtime.data.components[1].status = 'Stopped'; },

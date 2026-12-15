@@ -42,7 +42,7 @@ const OP_STYLES: Record<Operation, string> = {
   delete: "bg-drasi-error/20 text-drasi-error border-drasi-error/40",
 };
 
-/** Sends one `drasi.network/http-source` event through the Server's push route. */
+/** Sends one `drasi.source/http` event through the Server's push route. */
 export default function SourcePushPanel({
   sourceId,
   instanceId,

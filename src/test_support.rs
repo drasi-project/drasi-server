@@ -21,8 +21,8 @@ pub(crate) fn plugins() -> PluginRegistry {
     let mut plugins = PluginRegistry::new();
     crate::plugin_registry::register_core_plugins(&mut plugins).expect("core plugins");
     for definition in [
-        drasi_continuous_query::plugin(),
-        drasi_source_mock::plugin(),
+        drasi_continuous_model_query::plugin(),
+        drasi_mock::plugin(),
         drasi_source_http::plugin(),
         drasi_reaction_log::plugin(),
         drasi_reaction_sse::plugin(),
@@ -83,7 +83,7 @@ pub(crate) fn with_input_query(
     query: &str,
 ) -> (DrasiLibBuilder, InputSlot) {
     let definition = format!(
-        "version: 1\nsources:\n  input: {{kind: application}}\ncontinuousModels:\n  items:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [input]\n    config:\n      query: {}\n",
+        "version: 1\nsources:\n  input: {{kind: drasi.source/application}}\ncontinuousModels:\n  items:\n    kind: drasi.continuous-model/query\n    bootstrap: none\n    inputs: [input]\n    config:\n      query: {}\n",
         serde_json::to_string(query).expect("query text")
     );
     let slot = InputSlot::default();
@@ -108,7 +108,7 @@ pub(crate) fn with_input(
     let slot = InputSlot::default();
     let constructed = slot.clone();
     let builder = builder
-        .with_definition_yaml("version: 1\nsources:\n  input: {kind: application}\n")
+        .with_definition_yaml("version: 1\nsources:\n  input: {kind: drasi.source/application}\n")
         .with_application_component("input", move |context: ApplicationContext| {
             calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let (source, handle) =

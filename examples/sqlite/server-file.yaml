@@ -30,7 +30,7 @@ instances:
         bootstrapPipeCapacity: 8
       sources:
         source:
-          kind: drasi.sqlite/changes
+          kind: drasi.source/sqlite-changes
           bootstrap:
             provider: source-bootstrap
           config:
@@ -49,7 +49,7 @@ instances:
             pageSize: 64
       bootstrapProviders:
         source-bootstrap:
-          kind: drasi.sqlite/snapshot
+          kind: drasi.bootstrap-provider/sqlite-snapshot
           config:
             path: ${param:SQLITE_DATABASE}
             tables: [items]
@@ -60,13 +60,13 @@ instances:
             shutdownTimeoutMs: 5000
       continuousModels:
         first:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [source]
           config:
             query: MATCH (n:items) RETURN n.id AS id,n.value AS value
             outboxCapacity: 32
         second:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [source]
           config:
             query: MATCH (n:items) RETURN n.id AS id,n.value AS value

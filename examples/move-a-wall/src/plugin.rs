@@ -12,10 +12,10 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 /// The kind of the scene source.
-pub const SCENE: &str = "move-a-wall/scene";
+pub const SCENE: &str = "move-a-wall.source/scene";
 
 /// The demo's only plugin component: the volatile scene source. Geometry is
-/// computed by the Continuous Geometry (`drasi.standard/geometry`).
+/// computed by the Continuous Geometry (`drasi.continuous-model/geometry`).
 struct SceneFactory;
 impl Factory for SceneFactory {
     /// Declares nothing: the scene numbers its changes again in every

@@ -1248,7 +1248,6 @@ mod tests {
         let scope = TelemetryScope::graph("native", "trace-test")?.component(
             ComponentId::try_new("00000000-0000-4000-8000-000000000238")?,
             ComponentRole::Service,
-            ComponentSemanticKind::Service,
         );
         let binding = graph.telemetry().plugin_binding(scope, 1, "test", None)?;
         let native = CompletedSpan {
@@ -1322,7 +1321,6 @@ mod tests {
             TelemetryScope::graph("fractional", "fractional")?.component(
                 ComponentId::try_new("00000000-0000-4000-8000-000000000238")?,
                 ComponentRole::Service,
-                ComponentSemanticKind::Service,
             ),
             1,
             "test",

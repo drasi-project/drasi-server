@@ -21,11 +21,12 @@
 use utoipa::OpenApi;
 
 use crate::api::models::{
-    ComponentEventDto, ComponentStatusDto, ComponentTypeDto, LogLevelDto, LogMessageDto,
+    ComponentEventDto, ComponentRoleDto, ComponentStatusDto, LogLevelDto, LogMessageDto,
 };
 use crate::api::shared::{
     ApiResponseSchema, ApiVersionsResponse, AppliedChange, ErrorDetail, ErrorResponse,
-    HealthResponse, InstanceLinks, InstanceListItem, InstanceRuntimeInfo, StatusResponse,
+    HealthResponse, InstanceLinks, InstanceListItem, InstanceRuntimeInfo, ResourceRuntimeInfo,
+    StatusResponse,
 };
 use crate::config::{DrasiLibInstanceConfig, DrasiServerConfig};
 
@@ -131,6 +132,7 @@ use crate::config::{DrasiLibInstanceConfig, DrasiServerConfig};
             AppliedChange,
             InstanceListItem,
             InstanceRuntimeInfo,
+            ResourceRuntimeInfo,
             InstanceLinks,
             super::handlers::CloneInstanceRequest,
             super::handlers::ApplyModeParam,
@@ -140,7 +142,7 @@ use crate::config::{DrasiLibInstanceConfig, DrasiServerConfig};
             ApiVersionsResponse,
             ErrorResponse,
             ErrorDetail,
-            ComponentTypeDto,
+            ComponentRoleDto,
             ComponentStatusDto,
             LogLevelDto,
             ComponentEventDto,

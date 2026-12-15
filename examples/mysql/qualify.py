@@ -22,8 +22,8 @@ import yaml
 EXAMPLE = Path(__file__).resolve().parent
 LIBRARIES = (
     "drasi_source_mysql",
-    "drasi_bootstrap_mysql",
-    "drasi_continuous_query",
+    "drasi_bootstrap_provider_mysql",
+    "drasi_continuous_model_query",
     "drasi_reaction_storedproc_mysql",
     "drasi_reaction_sse",
 )
@@ -168,7 +168,7 @@ class Qualification:
         config.update({"host": "127.0.0.1", "port": self.api_port, "enableUi": False})
         # This run reads the queries' results through an SSE reaction of its own.
         config["instances"][0]["definition"]["reactions"]["qualification-results"] = {
-            "kind": "drasi.network/sse-reaction", "inputs": ["all-items", "selected-items"],
+            "kind": "drasi.reaction/sse", "inputs": ["all-items", "selected-items"],
             "config": {"host": "127.0.0.1", "port": self.results_port},
         }
         self.config = self.evidence / "server.json"

@@ -235,16 +235,16 @@ mod tests {
 
     #[test]
     fn matches_glob_prefix_wildcard() {
-        assert!(matches_glob("libdrasi_*", "libdrasi_source_mock.so"));
+        assert!(matches_glob("libdrasi_*", "libdrasi_mock.so"));
         assert!(matches_glob("libdrasi_*", "libdrasi_reaction_log.so"));
         assert!(matches_glob("libdrasi_*", "libdrasi_secret-store_file.so"));
-        assert!(matches_glob("drasi_*", "drasi_source_mock.dll"));
+        assert!(matches_glob("drasi_*", "drasi_mock.dll"));
     }
 
     #[test]
     fn matches_glob_prefix_wildcard_no_false_positives() {
-        assert!(!matches_glob("libdrasi_*", "notdrasi_source_mock.so"));
-        assert!(!matches_glob("drasi_*", "libdrasi_source_mock.so"));
+        assert!(!matches_glob("libdrasi_*", "notdrasi_mock.so"));
+        assert!(!matches_glob("drasi_*", "libdrasi_mock.so"));
     }
 
     #[test]
@@ -284,22 +284,22 @@ mod tests {
     fn plugin_file_patterns_cover_all_known_types() {
         let known_files = [
             // underscored type names — Linux
-            "libdrasi_source_mock.so",
+            "libdrasi_mock.so",
             "libdrasi_reaction_log.so",
-            "libdrasi_bootstrap_postgres.so",
+            "libdrasi_bootstrap_provider_postgres.so",
             "libdrasi_secret_store_file.so",
             "libdrasi_identity_provider_oidc.so",
             // hyphenated type names (OCI registry convention)
             "libdrasi_secret-store_file.so",
             // macOS variants
-            "libdrasi_source_mock.dylib",
+            "libdrasi_mock.dylib",
             "libdrasi_reaction_log.dylib",
             "libdrasi_secret-store_file.dylib",
-            "drasi_source_mock.dylib",
+            "drasi_mock.dylib",
             // Windows / no lib prefix
-            "drasi_source_mock.dll",
+            "drasi_mock.dll",
             "drasi_reaction_log.dll",
-            "drasi_bootstrap_postgres.dll",
+            "drasi_bootstrap_provider_postgres.dll",
             "drasi_secret_store_file.dll",
             "drasi_identity_provider_oidc.dll",
         ];
@@ -319,7 +319,7 @@ mod tests {
         let p = dir.path();
 
         // A drasi plugin — should be matched and NOT counted as skipped.
-        std::fs::write(p.join("libdrasi_source_mock.so"), b"").unwrap();
+        std::fs::write(p.join("libdrasi_mock.so"), b"").unwrap();
         // A non-drasi shared library — should be counted as skipped.
         std::fs::write(p.join("libsomething_else.so"), b"").unwrap();
         // A non-library file — should be ignored entirely.
@@ -338,7 +338,7 @@ mod tests {
     fn count_unmatched_shared_libs_returns_zero_when_all_match() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path();
-        std::fs::write(p.join("libdrasi_source_mock.so"), b"").unwrap();
+        std::fs::write(p.join("libdrasi_mock.so"), b"").unwrap();
         std::fs::write(p.join("libdrasi_reaction_log.so"), b"").unwrap();
 
         let skipped = count_unmatched_shared_libs(p, PLUGIN_FILE_PATTERNS);

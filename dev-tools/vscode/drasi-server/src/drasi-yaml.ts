@@ -4,7 +4,7 @@ const DRASI_API_PREFIX = 'drasi.io/';
 
 /** The top-level keys of a graph definition. */
 export const DEFINITION_KEYS = [
-  'version', 'parameters', 'instance', 'defaults', 'storage', 'secretStores', 'identityProviders',
+  'version', 'parameters', 'instance', 'defaults', 'stateStores', 'secretStores', 'identityProviders',
   'sources', 'bootstrapProviders', 'continuousModels', 'reactions', 'services',
 ];
 

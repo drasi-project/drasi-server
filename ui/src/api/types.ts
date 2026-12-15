@@ -9,11 +9,10 @@ export type ComponentStatus =
   | "Added"
   | "Removed";
 
-/** The kind of component an event or log message is about. */
-export type ComponentType =
+/** The graph role of a component, including queries as continuous models. */
+export type ComponentRole =
   | "source"
   | "continuousModel"
-  | "continuousQuery"
   | "reaction"
   | "service"
   | "bootstrapProvider";
@@ -21,7 +20,8 @@ export type ComponentType =
 /** A lifecycle event; `componentId` is the component's UUID. */
 export interface ComponentEvent {
   componentId: string;
-  componentType: ComponentType;
+  role: ComponentRole;
+  kind: string | null;
   status: ComponentStatus;
   timestamp: string;
   message?: string;
@@ -32,7 +32,8 @@ export interface LogMessage {
   level: "Trace" | "Debug" | "Info" | "Warn" | "Error";
   message: string;
   componentId?: string;
-  componentType?: ComponentType;
+  role?: ComponentRole;
+  kind?: string | null;
 }
 
 export interface InstanceInfo {

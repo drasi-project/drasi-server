@@ -4,10 +4,10 @@ This directory contains the comprehensive test suite for Drasi Server, including
 
 ## Quick Start
 
-The native ABI integration suite requires real, separately built plugin libraries.
-Source/reaction/bootstrap fixtures must match SDK ABI 0.19.0; native computation
-plugins independently use ABI 0.1.0. Metadata assertions require the selected
-SDK version, not a relabeled older binary. Build and stage the matched local
+The integration suite requires real, separately built plugin libraries.
+Plugins must match the SDK and plugin ABI reported by `drasi-server --version`.
+Metadata assertions require the selected SDK version, not a relabeled older binary.
+Build and stage the matched local
 plugins, recovery example and jq-enabled query factory through the supported gate:
 
 ```bash
@@ -15,8 +15,8 @@ plugins, recovery example and jq-enabled query factory through the supported gat
 make test-all
 ```
 
-The local debug preparation also rebuilds the Core snapshot-test reaction fixture;
-it must not silently reuse a previously staged binary after Core changes.
+The local debug preparation uses Core's current `recovery_fixture` example.
+The removed `drasi-reaction-snapshot-test` package is not a build prerequisite.
 
 Focused destructive-removal qualification uses the same matched preparation:
 
@@ -56,7 +56,7 @@ library exposes a bootstrap factory without a dummy processing component.
 ```bash
 make build-local-plugins-debug
 DRASI_SERVER_TEST_PLUGINS_DIR="$PWD/target/debug/plugins" \
-DRASI_NATIVE_RECOVERY_PLUGIN="$PWD/target/debug/plugins/examples/libnative_recovery.dylib" \
+DRASI_NATIVE_RECOVERY_PLUGIN="$PWD/target/debug/plugins/examples/librecovery_fixture.dylib" \
   cargo test --locked --test native_computation_test
 ```
 
@@ -278,7 +278,7 @@ All `.rs` files in this directory are integration tests that run automatically w
 
 | File | Tests | Description |
 |------|------:|-------------|
-| `persist_index_test.rs` | 13 | RocksDB persistent index provider creation and integration |
+| `persist_index_test.rs` | 13 | RocksDB persistent state store creation and integration |
 | `state_store_test.rs` | 14 | REDB state store provider - serialization, multi-instance configs |
 | `redis_helpers_test.rs` | 8 | Redis helper utilities - CloudEvent building, platform integration |
 

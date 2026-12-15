@@ -32,7 +32,7 @@ function RoomTable({ queryId, title }: { queryId: string; title: string }) {
 
 createRoot(document.getElementById('root')!).render(
   <DrasiProvider {...connectionOptions(window.location.origin)}>
-    <Shell title="Cold storage: live table">
+    <Shell title="Cold stateStore: live table">
       <p>Real, pre-created queries in instance <code>cold-chain</code>. Two same-shaped views share one stream.</p>
       <Connection />
       <div className="example-grid">

@@ -99,7 +99,7 @@ impl DrasiServerBuilder {
     }
 
     /// Supply the constructor of the primary instance's application
-    /// component `name` (`kind: application` in its definition).
+    /// component `name` (`kind: drasi.source/application` in its definition).
     pub fn with_application_component(
         mut self,
         name: &str,

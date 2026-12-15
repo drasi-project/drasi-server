@@ -32,10 +32,11 @@ host: "0.0.0.0"
 port: 8080
 logLevel: info
 persistConfig: false
-autoInstallPlugins: true
+autoInstallPlugins: false
 plugins:
-  - ref: source/mock
-  - ref: reaction/log
+  - ref: plugin/continuous-model-query
+  - ref: plugin/mock
+  - ref: plugin/reaction-log
 
 # Each instance is described by its graph definition.
 instances:
@@ -45,21 +46,21 @@ instances:
         id: query-demo-server
       sources:
         sensor-data:
-          kind: drasi.standard/mock
+          kind: drasi.source/mock
           config:
             dataType:
               type: sensorReading
             intervalMs: 2000
       continuousModels:
         all-data:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [sensor-data]
           config:
             query: |
               MATCH (n)
               RETURN n
         high-values:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [sensor-data]
           config:
             query: |
@@ -67,7 +68,7 @@ instances:
               WHERE s.temperature > 25
               RETURN s.sensor_id AS SensorId, s.temperature AS Temperature, s.timestamp AS Timestamp
         value-summary:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [sensor-data]
           config:
             query: |
@@ -75,7 +76,7 @@ instances:
               RETURN count(s) AS TotalSensors, avg(s.temperature) AS AverageTemperature
       reactions:
         query-results-logger:
-          kind: drasi.standard/log
+          kind: drasi.reaction/log
           inputs: [all-data, high-values, value-summary]
           config:
             routes:

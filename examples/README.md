@@ -122,7 +122,7 @@ Continuous Policy and Continuous Optimizer and nine UI queries, in one definitio
 Each configuration lists the instances the Server hosts. Each instance is one
 graph definition (`definition`, written inline): its sources, bootstrap
 providers, continuous models (Continuous Queries are continuous models of kind
-`drasi.query/indexed`), reactions and stores, each naming its plugin by `kind`.
+`drasi.continuous-model/query`), reactions and stores, each naming its plugin by `kind`.
 The plugins a definition names must be installed in the plugins directory.
 
 - [configs/](configs/) - Small configurations, one feature each.

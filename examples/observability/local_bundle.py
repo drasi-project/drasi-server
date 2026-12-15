@@ -22,9 +22,9 @@ SERVER = SERVER_TARGET / "debug/drasi-server"
 RECEIPT_FORMAT = 2
 # Query bootstrap is disabled in both scenarios, so no bootstrap library is bundled.
 SCENARIOS = {
-    "http": ("drasi-source-http", "drasi-continuous-query", "drasi-reaction-log"),
+    "http": ("drasi-source-http", "drasi-continuous-model-query", "drasi-reaction-log"),
     "postgres": (
-        "drasi-source-postgres", "drasi-continuous-query", "drasi-reaction-log",
+        "drasi-source-postgres", "drasi-continuous-model-query", "drasi-reaction-log",
     ),
 }
 REBUILD = "Run: bash examples/observability/demo.sh build-plugins"

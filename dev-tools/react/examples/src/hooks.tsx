@@ -33,7 +33,7 @@ function RoomCards({ queryId, title }: { queryId: string; title: string }) {
 
 createRoot(document.getElementById('root')!).render(
   <DrasiProvider {...connectionOptions(window.location.origin)}>
-    <Shell title="Cold storage: hooks only">
+    <Shell title="Cold stateStore: hooks only">
       <p>Custom semantic HTML, no package presentation controls or stylesheet. These are the same real pre-created resources.</p>
       <Connection />
       {rooms.map(room => <RoomCards key={room.queryId} {...room} />)}

@@ -27,7 +27,7 @@ use crate::plugin_lockfile::{
 use crate::plugin_operations::PluginOperations;
 use anyhow::{bail, Context, Result};
 use drasi_host_sdk::loader::{
-    plugin_kind_from_filename, scan_plugin_metadata, PluginMetadataSummary,
+    plugin_reference_from_filename, scan_plugin_metadata, PluginMetadataSummary,
 };
 use drasi_host_sdk::registry::{
     CosignVerifier, DownloadResult, OciRegistryClient, PluginResolver, RegistryConfig,
@@ -261,7 +261,7 @@ pub fn plugin_compatibility_errors(dir: &Path) -> Vec<(PathBuf, String)> {
         };
         let filename = entry.file_name();
         let filename = filename.to_string_lossy();
-        if plugin_kind_from_filename(&filename).is_none() {
+        if plugin_reference_from_filename(&filename).is_none() {
             continue;
         }
 
@@ -824,7 +824,7 @@ mod tests {
             plugin_registry: Some(registry.path().to_string_lossy().into_owned()),
             auto_install_plugins: true,
             plugins: vec![PluginDependency {
-                reference: "reaction/sse".to_string(),
+                reference: "plugin/reaction-sse".to_string(),
             }],
             ..Default::default()
         };
@@ -835,6 +835,6 @@ mod tests {
         let message = error.to_string();
 
         assert!(message.contains("failed to install required plugin(s) from local directory"));
-        assert!(message.contains("reaction/sse"));
+        assert!(message.contains("plugin/reaction-sse"));
     }
 }

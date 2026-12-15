@@ -10,7 +10,7 @@ use axum::{
     response::Response,
 };
 use drasi_lib::{
-    graph::{ComponentId, ComponentRole, ComponentSemanticKind},
+    graph::{ComponentId, ComponentRole},
     observability::{
         MetricKind, MetricRegistrationContext, MetricUnit, PluginMetricDefinition,
         RegisteredMetric, TelemetryError, TelemetryProfile, TelemetryScope, TelemetrySettings,
@@ -1506,7 +1506,6 @@ fn register(
         .component(
             ComponentId::try_new("064e948e-04b4-40d2-8dcd-32740a66e91f").unwrap(),
             ComponentRole::Source,
-            ComponentSemanticKind::Source,
         );
     context.plugin(
         &TelemetryProfile::Debug.resolve(),
@@ -1672,8 +1671,8 @@ fn histogram_export_preserves_seconds_counts_and_all_approved_bounds() {
             .lines()
             .filter(|line| line.starts_with(&prefix))
             .map(|line| {
-                line.split("le=\"")
-                    .nth(1)
+                line.split(['{', ','])
+                    .find_map(|label| label.strip_prefix("le=\""))
                     .unwrap()
                     .split('"')
                     .next()

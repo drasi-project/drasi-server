@@ -41,12 +41,13 @@ port: 8080
 logLevel: info
 persistConfig: false
 
-autoInstallPlugins: true
+autoInstallPlugins: false
 plugins:
-  - ref: source/mock
-  - ref: reaction/log
-  - ref: reaction/http-adaptive
-  - ref: reaction/grpc-adaptive
+  - ref: plugin/continuous-model-query
+  - ref: plugin/mock
+  - ref: plugin/reaction-log
+  - ref: plugin/reaction-http
+  - ref: plugin/reaction-grpc
 
 # Each instance is described by its graph definition.
 instances:
@@ -56,21 +57,21 @@ instances:
         id: adaptive-batching-demo
       sources:
         high-volume-stream:
-          kind: drasi.standard/mock
+          kind: drasi.source/mock
           config:
             dataType:
               type: generic
             intervalMs: 100
       continuousModels:
         all-events:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [high-volume-stream]
           config:
             query: |
               MATCH (e:Event)
               RETURN e.id AS EventId, e.type AS Type, e.data AS Data
         event-stats:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [high-volume-stream]
           config:
             query: |
@@ -78,7 +79,7 @@ instances:
               RETURN count(e) AS TotalEvents
       reactions:
         adaptive-http:
-          kind: drasi.network/http-reaction
+          kind: drasi.reaction/http
           inputs: [all-events]
           config:
             baseUrl: ${env:WEBHOOK_URL:-http://localhost:3000}
@@ -98,7 +99,7 @@ instances:
               maxBatchSize: 500
               maxWaitMs: 2000
         adaptive-grpc:
-          kind: drasi.network/grpc-reaction
+          kind: drasi.reaction/grpc
           inputs: [all-events]
           config:
             endpoint: ${env:GRPC_ENDPOINT:-grpc://localhost:50052}
@@ -109,7 +110,7 @@ instances:
               maxBatchSize: 200
               maxWaitMs: 1000
         batch-debug:
-          kind: drasi.standard/log
+          kind: drasi.reaction/log
           inputs: [event-stats]
           config:
             defaultTemplate:

@@ -87,7 +87,7 @@ instances:
       version: 1
       sources:
         my-db:
-          kind: drasi.postgres/changes
+          kind: drasi.source/postgres-changes
           config:
             host: ${env:DB_HOST}
             port: ${env:DB_PORT:-5432}

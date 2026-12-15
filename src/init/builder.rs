@@ -32,14 +32,14 @@ instance:
   id: placeholder
 sources:
   sensors:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType:
         type: sensorReading
       intervalMs: 3000
 continuousModels:
   all-sensors:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [sensors]
     config:
       query: |
@@ -47,7 +47,7 @@ continuousModels:
         RETURN s.sensor_id AS SensorId, s.temperature AS Temperature
 reactions:
   console-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [all-sensors]
 "#,
     )?;

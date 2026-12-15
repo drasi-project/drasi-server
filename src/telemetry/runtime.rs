@@ -508,7 +508,7 @@ mod tests {
             "capture admitted after its last public waiter disappeared",
             "initializer",
             component(),
-            drasi_lib::ComponentSemanticKind::Source,
+            drasi_lib::ComponentRole::Source,
         )));
         before_return.release();
         timeout(WAIT, async {
@@ -518,11 +518,8 @@ mod tests {
         })
         .await?;
         assert!(logging.is_closed(), "cleanup released its unjoined capture");
-        let key = ComponentLogKey::new(
-            "initializer",
-            drasi_lib::ComponentSemanticKind::Source,
-            component(),
-        );
+        let key =
+            ComponentLogKey::new("initializer", drasi_lib::ComponentRole::Source, component());
         assert!(logging
             .registry()
             .get_history_by_key(&key)

@@ -30,7 +30,7 @@ const components: Component[] = [
   {
     id: 'scene', kind: 'native', label: 'NATIVE SOURCE', title: 'Scene store',
     summary: 'One authoritative set of inputs.', x: 410, y: 210,
-    implementation: 'scene · move-a-wall/scene',
+    implementation: 'scene · move-a-wall.source/scene',
     detail: 'A small in-memory store owns carts, journeys, destinations and obstacles. It validates commands, rejects stale revisions and publishes only changed typed nodes plus a SceneStatus node with the revision and last command.',
     input: 'HTTP commands, including obstacle-only and path-only edits.',
     output: 'out → Cart/Journey/Destination/Obstacle and SceneStatus graph changes; inserts, updates and sparse deletes.',
@@ -39,7 +39,7 @@ const components: Component[] = [
   {
     id: 'context', kind: 'query', label: '2 CONTINUOUS QUERIES', title: 'Footprint queries',
     summary: 'Shape the inputs for geometry.', x: 670, y: 210,
-    implementation: 'journey-footprints · obstacle-footprints · drasi.query/indexed',
+    implementation: 'journey-footprints · obstacle-footprints · drasi.continuous-model/query',
     detail: 'Real Cypher queries select active journeys joined to their active cart (path, radius, clearance) and active obstacle polygons. Each row is one geometry input record.',
     input: 'in ← scene.out (graph changes).',
     output: 'out → geometry.in (graph changes carrying JourneyFootprint / ObstacleFootprint Result nodes), and the wall-ui reaction.',
@@ -48,8 +48,8 @@ const components: Component[] = [
   {
     id: 'geometry', kind: 'native', label: 'CONTINUOUS GEOMETRY', title: 'Geometry',
     summary: 'Compute and diff obstructions.', x: 930, y: 210,
-    implementation: 'geometry · drasi.standard/geometry · Rust geo',
-    detail: 'The Continuous Geometry (drasi.standard/geometry), configured in server.yaml: a withinDistance relation between journey line strings and obstacle polygons, with threshold = the journey row\'s radius + clearance. It keeps every footprint and re-evaluates only pairs that a change touches. Contact counts as obstruction.',
+    implementation: 'geometry · drasi.continuous-model/geometry · Rust geo',
+    detail: 'The Continuous Geometry (drasi.continuous-model/geometry), configured in server.yaml: a withinDistance relation between journey line strings and obstacle polygons, with threshold = the journey row\'s radius + clearance. It keeps every footprint and re-evaluates only pairs that a change touches. Contact counts as obstruction.',
     input: 'in ← journey-footprints.out and obstacle-footprints.out (graph changes carrying Result nodes).',
     output: 'out → Obstruction graph changes: inserts, updates and deletes per journey/obstacle pair.',
     note: 'Numerical tolerance: 1e-7. Stable IDs: journey/obstacle. Moving the obstacle away emits a deletion. No simulation timer.',
@@ -57,7 +57,7 @@ const components: Component[] = [
   {
     id: 'impact', kind: 'query', label: 'CONTINUOUS QUERY', title: 'Affected journeys',
     summary: 'Turn a cause into useful context.', x: 1190, y: 210,
-    implementation: 'affected-journeys · drasi.query/indexed',
+    implementation: 'affected-journeys · drasi.continuous-model/query',
     detail: 'Synthetic joins connect each obstruction to its cart, planned journey, destination and obstacle. This query, not the UI, assembles the human-readable impact.',
     input: 'in ← geometry.out and scene.out (graph changes).',
     output: 'out → wall-ui; named cart, task, destination and cause.',
@@ -93,7 +93,7 @@ const components: Component[] = [
   {
     id: 'sse', kind: 'delivery', label: 'REACTION', title: 'SSE reaction',
     summary: 'wall-ui · live result changes.', x: 670, y: 580,
-    implementation: 'wall-ui · drasi.network/sse-reaction · port 8422',
+    implementation: 'wall-ui · drasi.reaction/sse · port 8422',
     detail: 'The wall-ui reaction reads all six queries (its inputs). It sends each change as a graph-change frame naming its query, and serves each query’s current rows as ADD changes at /snapshot/:query.',
     input: 'inputs ← out from all six continuous queries through bounded graph pipes.',
     output: 'Server-sent events on /events; snapshots on /snapshot/:query.',

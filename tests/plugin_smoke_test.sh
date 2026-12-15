@@ -47,6 +47,7 @@ SKIPPED=0
 SKIP_BUILD=false
 SERVER_PID=""
 TEMP_CONFIG=""
+SMOKE_WORK_DIR=""
 
 usage() {
     echo "Usage: $0 [OPTIONS]"
@@ -75,8 +76,8 @@ cleanup() {
         kill "$SERVER_PID" 2>/dev/null || true
         wait "$SERVER_PID" 2>/dev/null || true
     fi
-    if [[ -n "$TEMP_CONFIG" ]] && [[ -f "$TEMP_CONFIG" ]]; then
-        rm -f "$TEMP_CONFIG"
+    if [[ -n "$SMOKE_WORK_DIR" ]] && [[ -d "$SMOKE_WORK_DIR" ]]; then
+        rm -rf "$SMOKE_WORK_DIR"
     fi
 }
 trap cleanup EXIT
@@ -126,11 +127,7 @@ test_create_source() {
     TOTAL=$((TOTAL + 1))
     local url="http://localhost:${port}/api/v1/instances/${instance_id}/sources"
     local body
-    if [[ -n "$config" ]]; then
-        body="{\"kind\":\"${kind}\",\"id\":\"${id}\",\"autoStart\":false,${config}}"
-    else
-        body="{\"kind\":\"${kind}\",\"id\":\"${id}\",\"autoStart\":false}"
-    fi
+    body="{\"kind\":\"drasi.source/${kind}\",\"name\":\"${id}\",\"autoStart\":false,\"config\":{${config}}}"
 
     printf "  %-45s" "source/${kind} (${id})"
     local http_code
@@ -165,15 +162,12 @@ test_create_reaction() {
     local kind=$3
     local id=$4
     local config=$5
+    local delivery=${6:-null}
 
     TOTAL=$((TOTAL + 1))
     local url="http://localhost:${port}/api/v1/instances/${instance_id}/reactions"
     local body
-    if [[ -n "$config" ]]; then
-        body="{\"kind\":\"${kind}\",\"id\":\"${id}\",\"queries\":[],\"autoStart\":false,${config}}"
-    else
-        body="{\"kind\":\"${kind}\",\"id\":\"${id}\",\"queries\":[],\"autoStart\":false}"
-    fi
+    body="{\"kind\":\"drasi.reaction/${kind}\",\"name\":\"${id}\",\"inputs\":[\"smoke-query\"],\"autoStart\":false,\"delivery\":${delivery},\"config\":{${config}}}"
 
     printf "  %-45s" "reaction/${kind} (${id})"
     local http_code
@@ -201,6 +195,28 @@ test_create_reaction() {
     fi
 }
 
+test_create_query() {
+    local port=$1
+    local instance_id=$2
+    TOTAL=$((TOTAL + 1))
+    printf "  %-45s" "continuous-model/query (smoke-query)"
+    local http_code
+    http_code=$(curl -s -o "$RESPONSE_FILE" -w "%{http_code}" \
+        -X POST "http://localhost:${port}/api/v1/instances/${instance_id}/continuous-models" \
+        -H "Content-Type: application/json" \
+        -d '{"kind":"drasi.continuous-model/query","name":"smoke-query","inputs":["smoke-mock"],"bootstrap":"none","stateStore":"memory","autoStart":false,"config":{"query":"MATCH (n) RETURN n"}}' \
+        2>/dev/null) || http_code="000"
+    if assert_alive && [[ "$http_code" == "201" ]]; then
+        echo -e "${GREEN}OK${NC} (HTTP ${http_code})"
+        PASSED=$((PASSED + 1))
+    else
+        echo -e "${RED}FAIL${NC} (HTTP ${http_code})"
+        cat "$RESPONSE_FILE"
+        echo ""
+        FAILED=$((FAILED + 1))
+    fi
+}
+
 # Run all plugin creation tests against a running server
 run_plugin_tests() {
     local port=$1
@@ -213,16 +229,20 @@ run_plugin_tests() {
         "\"dataType\":{\"type\":\"generic\"},\"intervalMs\":60000"
 
     test_create_source "$port" "$instance_id" "http" "smoke-http" \
-        "\"host\":\"localhost\",\"port\":19999"
+        "\"host\":\"127.0.0.1\",\"port\":19999"
 
     test_create_source "$port" "$instance_id" "grpc" "smoke-grpc" \
-        "\"endpoint\":\"http://localhost:19999\""
+        "\"host\":\"127.0.0.1\",\"port\":19998"
 
-    test_create_source "$port" "$instance_id" "postgres" "smoke-pg-src" \
-        "\"database\":\"testdb\",\"user\":\"testuser\""
+    test_create_source "$port" "$instance_id" "postgres-changes" "smoke-pg-src" \
+        "\"database\":\"testdb\",\"user\":\"testuser\",\"publication\":\"smoke_publication\""
 
-    test_create_source "$port" "$instance_id" "mssql" "smoke-mssql-src" \
-        "\"database\":\"testdb\",\"user\":\"testuser\""
+    test_create_source "$port" "$instance_id" "mssql-changes" "smoke-mssql-src" \
+        "\"host\":\"127.0.0.1\",\"database\":\"testdb\",\"user\":\"testuser\",\"password\":\"\${env:DRASI_PLUGIN_SMOKE_PASSWORD}\""
+
+    echo ""
+    echo "--- Continuous Models ---"
+    test_create_query "$port" "$instance_id"
 
     echo ""
     echo "--- Reactions ---"
@@ -237,25 +257,28 @@ run_plugin_tests() {
         "\"baseUrl\":\"http://localhost:19999\",\"adaptive\":{},\"batchEndpoint\":\"/batch\""
 
     test_create_reaction "$port" "$instance_id" "grpc" "smoke-grpc-react" \
-        "\"endpoint\":\"localhost:19999\""
+        "\"endpoint\":\"http://localhost:19999\""
 
     test_create_reaction "$port" "$instance_id" "grpc" "smoke-grpc-adaptive" \
-        "\"endpoint\":\"http://localhost:19999\",\"batching\":{\"mode\":\"adaptive\"}"
+        "\"endpoint\":\"http://localhost:19999\",\"adaptive\":{}"
 
     test_create_reaction "$port" "$instance_id" "sse" "smoke-sse" \
         ""
 
     test_create_reaction "$port" "$instance_id" "profiler" "smoke-profiler" \
-        "\"windowSize\":100,\"reportIntervalSecs\":10"
+        "\"windowSize\":100,\"reportIntervalMs\":10000"
 
-    test_create_reaction "$port" "$instance_id" "storedproc-postgres" "smoke-sp-pg" \
-        "\"user\":\"testuser\",\"password\":\"testpass\",\"database\":\"testdb\",\"defaultTemplate\":{\"added\":{\"template\":\"SELECT 1\"}}"
+    test_create_reaction "$port" "$instance_id" "postgres-storedproc" "smoke-sp-pg" \
+        "\"host\":\"127.0.0.1\",\"user\":\"testuser\",\"password\":\"\${env:DRASI_PLUGIN_SMOKE_PASSWORD}\",\"database\":\"testdb\",\"deliveryGuarantee\":\"atLeastOnce\",\"defaultTemplate\":{\"added\":{\"template\":\"SELECT 1\"}}" \
+        '{"maxStreams":2,"receiptsPerStream":64}'
 
-    test_create_reaction "$port" "$instance_id" "storedproc-mysql" "smoke-sp-mysql" \
-        "\"user\":\"testuser\",\"password\":\"testpass\",\"database\":\"testdb\",\"defaultTemplate\":{\"added\":{\"template\":\"SELECT 1\"}}"
+    test_create_reaction "$port" "$instance_id" "mysql-storedproc" "smoke-sp-mysql" \
+        "\"host\":\"127.0.0.1\",\"user\":\"testuser\",\"password\":\"\${env:DRASI_PLUGIN_SMOKE_PASSWORD}\",\"database\":\"testdb\",\"deliveryGuarantee\":\"atLeastOnce\",\"defaultTemplate\":{\"added\":{\"template\":\"SELECT 1\"}}" \
+        '{"maxStreams":2,"receiptsPerStream":64}'
 
-    test_create_reaction "$port" "$instance_id" "storedproc-mssql" "smoke-sp-mssql" \
-        "\"user\":\"testuser\",\"password\":\"testpass\",\"database\":\"testdb\",\"defaultTemplate\":{\"added\":{\"template\":\"SELECT 1\"}}"
+    test_create_reaction "$port" "$instance_id" "mssql-storedproc" "smoke-sp-mssql" \
+        "\"host\":\"127.0.0.1\",\"user\":\"testuser\",\"password\":\"\${env:DRASI_PLUGIN_SMOKE_PASSWORD}\",\"database\":\"testdb\",\"deliveryGuarantee\":\"atLeastOnce\",\"defaultTemplate\":{\"added\":{\"template\":\"SELECT 1\"}}" \
+        '{"maxStreams":2,"receiptsPerStream":64}'
 
     echo ""
     echo "--- Final Health Check ---"
@@ -293,7 +316,8 @@ test_build_mode() {
 
     # Create a minimal config
     local temporary
-    temporary=$(mktemp -d "${TMPDIR:-/tmp}/drasi-smoke.XXXXXX")
+    temporary=$(python3 -c 'from pathlib import Path; import uuid; p = Path("target") / ("plugin-smoke-" + uuid.uuid4().hex); p.mkdir(parents=True); print(p.resolve())')
+    SMOKE_WORK_DIR="$temporary"
     TEMP_CONFIG="$temporary/server.yaml"
     RESPONSE_FILE="$temporary/response.json"
     local staged_plugins="${DRASI_SERVER_TEST_PLUGINS_DIR:-$PROJECT_DIR/target/debug/plugins}"
@@ -305,10 +329,10 @@ test_build_mode() {
     esac
     mkdir "$temporary/plugins"
     # The smoke cases need this bundle, not every unrelated library in staging.
-    for package in source_mock source_http source_grpc source_postgres source_mssql \
+    for package in mock source_http source_grpc source_postgres source_mssql \
         reaction_log reaction_http reaction_grpc reaction_sse reaction_profiler \
         reaction_storedproc_postgres reaction_storedproc_mysql reaction_storedproc_mssql \
-        continuous_query; do
+        continuous_model_query; do
         local library="${library_prefix}drasi_${package}.${library_extension}"
         if [[ ! -f "$staged_plugins/$library" ]]; then
             echo "Missing required matching smoke plugin: $staged_plugins/$library" >&2
@@ -327,10 +351,22 @@ persistConfig: false
 autoInstallPlugins: false
 enableUi: false
 instances:
-  - id: "${instance_id}"
-    sources: []
-    queries: []
-    reactions: []
+  - configurationStore:
+      kind: redb
+      path: "$temporary/configuration.redb"
+      keyFile: "$temporary/configuration.key"
+    definition:
+      version: 1
+      instance:
+        id: "${instance_id}"
+      stateStores:
+        main:
+          kind: drasi.state-store/rocksdb
+          config:
+            path: "$temporary/state"
+      defaults:
+        stateStore: main
+        autoStart: false
 EOF
 
     echo "Starting server on port ${port}..."
@@ -339,7 +375,7 @@ EOF
     local server_log
     server_log="$temporary/server.log"
     echo "Smoke evidence: $temporary"
-    "$binary" --config "$TEMP_CONFIG" --port "$port" \
+    DRASI_PLUGIN_SMOKE_PASSWORD="smoke-test-only" "$binary" --config "$TEMP_CONFIG" --port "$port" \
         --plugins-dir "$temporary/plugins" \
         --skip-verification >"$server_log" 2>&1 &
     SERVER_PID=$!
@@ -408,7 +444,7 @@ echo -e "${CYAN}╔════════════════════�
 echo -e "${CYAN}║     Drasi Plugin Smoke Test Suite        ║${NC}"
 echo -e "${CYAN}╚══════════════════════════════════════════╝${NC}"
 
-DYNAMIC_BINARY="target/debug/drasi-server"
+DYNAMIC_BINARY="${DRASI_SERVER_BIN:-${CARGO_TARGET_DIR:-target}/debug/drasi-server}"
 if ! $SKIP_BUILD; then
     echo -e "\n${CYAN}Building dynamic binary + plugins...${NC}"
     make build-local-plugins-debug && cargo build --locked

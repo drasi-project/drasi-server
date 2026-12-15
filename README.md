@@ -35,8 +35,8 @@ observe and operate the running components.
 ### Step 1: Install the plugins
 
 A definition names each component's plugin by its kind. This quick start uses
-the mock source (`drasi.standard/mock`), the query plugin
-(`drasi.query/indexed`) and the log reaction (`drasi.standard/log`). Build them
+the mock source (`drasi.source/mock`), the query plugin
+(`drasi.continuous-model/query`) and the log reaction (`drasi.reaction/log`). Build them
 from the sibling `drasi-core` checkout:
 
 ```bash
@@ -60,7 +60,7 @@ instances:
         id: main
       sources:
         sensor-feed:
-          kind: drasi.standard/mock
+          kind: drasi.source/mock
           config:
             dataType:
               type: sensorReading
@@ -68,13 +68,13 @@ instances:
             intervalMs: 3000
       continuousModels:
         high-temp:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [sensor-feed]
           config:
             query: MATCH (s:SensorReading) WHERE s.temperature > 25 RETURN s.sensor_id AS id, s.temperature AS temperature
       reactions:
         temp-logger:
-          kind: drasi.standard/log
+          kind: drasi.reaction/log
           inputs: [high-temp]
 ```
 
@@ -106,7 +106,7 @@ curl -N http://localhost:8080/api/v1/instances/main/events
 
 Query results reach you only through reactions: `temp-logger` writes each
 change of `high-temp` to the Server's log. To read them in a browser or a
-program, add a `drasi.network/sse-reaction` with `high-temp` in its `inputs`
+program, add a `drasi.reaction/sse` with `high-temp` in its `inputs`
 and connect to its event stream (`/events`) and snapshot (`/snapshot/high-temp`)
 routes; see
 [examples/configs/03-reactions/sse-browser-streaming.yaml](examples/configs/03-reactions/sse-browser-streaming.yaml).
@@ -333,10 +333,10 @@ working directory.
 
 ### Plugins the Server links
 
-The RocksDB index provider (`drasi.rocksdb/indexes`) is linked into the Server,
-so a definition's `storage` can name it without a plugin library. Every other
+The RocksDB state store (`drasi.state-store/rocksdb`) is linked into the Server,
+so a definition's `stateStores` can name it without a plugin library. Every other
 kind comes from a loaded plugin. Application components and stores
-(`kind: application`) need a program that supplies them; the Server supplies
+(`kind: drasi.<role>/application`) need a program that supplies them; the Server supplies
 none, so a definition that declares one is refused.
 
 ### Multiple instances
@@ -350,11 +350,11 @@ instances:
         THRESHOLD: {default: 1000}
       sources:
         orders:
-          kind: drasi.standard/mock
+          kind: drasi.source/mock
           config: {dataType: {type: generic}, intervalMs: 1000}
       continuousModels:
         large-orders:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [orders]
           config:
             query: MATCH (g:Generic) WHERE g.value > ${param:THRESHOLD} RETURN g.value AS value
@@ -365,7 +365,7 @@ instances:
       instance: {id: monitoring}
       sources:
         heartbeat:
-          kind: drasi.standard/mock
+          kind: drasi.source/mock
           config: {dataType: {type: counter}, intervalMs: 5000}
 ```
 
@@ -509,11 +509,19 @@ actual join; it never grants another provider a fresh flush budget.
 
 ### Plugins Configuration
 
+On this recovery branch, build native libraries from the sibling Core checkout
+with `make build-local-plugins-debug` and start with
+`--plugins-dir target/debug/plugins --skip-verification` for those trusted local
+builds only. Path dependencies do not rebuild plugins.
+The historical registry pin files predate the current `package`/`name` metadata
+contract; their installer refuses them instead of fetching incompatible binaries.
+Registry use requires republished plugins and newly verified pins.
+
 The `plugins` section declares plugin dependencies that can be installed with `drasi-server plugin install --from-config`. Each entry specifies a plugin reference that supports three URI formats:
 
 | Format | Example | Description |
 |--------|---------|-------------|
-| OCI reference | `source/postgres:0.1.8` | Pull from OCI registry (default) |
+| OCI reference | `plugin/source-postgres:VERSION` | Pull a current, republished plugin from OCI |
 | File URI | `file:///opt/drasi/libdrasi_source_custom.so` | Copy from local filesystem |
 | HTTP URL | `https://releases.example.com/plugin.so` | Download via HTTP |
 
@@ -525,8 +533,8 @@ pluginRegistry: ghcr.io/drasi-project
 
 plugins:
   # OCI registry plugins (resolved from pluginRegistry)
-  - ref: source/postgres:0.1.8
-  - ref: reaction/sse
+  - ref: plugin/source-postgres:VERSION
+  - ref: plugin/reaction-sse
 
   # Local file
   - ref: file:///opt/drasi/libdrasi_source_custom.so
@@ -562,13 +570,13 @@ Install a plugin from an OCI registry, local file, or HTTP URL.
 
 ```bash
 # From OCI registry (default)
-drasi-server plugin install source/postgres:0.1.8
-drasi-server plugin install source/postgres              # latest compatible version
+drasi-server plugin install plugin/source-postgres:VERSION
+drasi-server plugin install plugin/source-postgres              # latest compatible version
 drasi-server plugin install ghcr.io/acme/custom-source:1.0.0
 
 # From OCI registry using wildcard patterns (quote to prevent shell expansion)
-drasi-server plugin install "source/*"
-drasi-server plugin install "*/postgres"
+drasi-server plugin install "plugin/source-*"
+drasi-server plugin install "plugin/*-postgres"
 
 # From local file
 drasi-server plugin install file:///opt/drasi/libdrasi_source_custom.so
@@ -602,10 +610,10 @@ Upgrade installed plugins to newer compatible versions from the OCI registry.
 
 ```bash
 # Upgrade a specific plugin
-drasi-server plugin upgrade source/postgres
+drasi-server plugin upgrade plugin/source-postgres
 
 # Upgrade to a specific version
-drasi-server plugin upgrade source/postgres:0.2.0
+drasi-server plugin upgrade plugin/source-postgres:0.2.0
 
 # Upgrade all installed plugins
 drasi-server plugin upgrade --all
@@ -622,7 +630,7 @@ drasi-server plugin upgrade --all --dry-run
 **Output:**
 ```
 Checking for upgrades...
-  source/postgres — upgrading 0.1.8 → 0.2.0
+  plugin/source-postgres — upgrading 0.1.8 → 0.2.0
   reaction/log — up to date (0.1.7)
   file:///opt/custom.so — skipped (non-OCI source)
 
@@ -642,8 +650,8 @@ drasi-server plugin list
 Search for available versions of a plugin in the registry.
 
 ```bash
-drasi-server plugin search source/postgres
-drasi-server plugin search reaction/sse --registry ghcr.io/my-org
+drasi-server plugin search plugin/source-postgres
+drasi-server plugin search plugin/reaction-sse --registry ghcr.io/my-org
 ```
 
 ##### `plugin remove`
@@ -651,12 +659,12 @@ drasi-server plugin search reaction/sse --registry ghcr.io/my-org
 Remove one or more installed plugins.
 
 ```bash
-drasi-server plugin remove source/postgres
+drasi-server plugin remove plugin/source-postgres
 drasi-server plugin remove libdrasi_source_postgres.so
 
 # Remove with wildcard patterns (quote to prevent shell expansion)
-drasi-server plugin remove "source/*"
-drasi-server plugin remove "*/postgres"
+drasi-server plugin remove "plugin/source-*"
+drasi-server plugin remove "plugin/*-postgres"
 ```
 
 ##### `plugin install-all`
@@ -699,14 +707,14 @@ created, read, changed and removed on its own:
 | Collection | Definition section |
 |---|---|
 | `sources` | `sources` |
-| `continuous-models` | `continuousModels`, Continuous Queries (`drasi.query/indexed`) included |
+| `continuous-models` | `continuousModels`, Continuous Queries (`drasi.continuous-model/query`) included |
 | `reactions` | `reactions` |
 | `bootstrap-providers` | `bootstrapProviders` |
 | `services` | `services` |
 
 A component's body is its definition entry with its `name`: the same keys
 (`kind`, `version`, `description`, `config`, `inputs`, `bootstrap`,
-`storage`, ...) as under its section of a definition, so a component written
+`stateStore`, ...) as under its section of a definition, so a component written
 in a definition file is also the body you send, and a `GET` returns what you
 can `PUT` back. Names are unique across all component types; a path selects a
 component by name or UUID.
@@ -719,7 +727,7 @@ component by name or UUID.
 | `PUT /api/v1/instances/{id}/{collection}/{name}` | the whole entry (`name` optional) | Replaces the entry; a field it omits takes its default. Creates it (`201`) when absent. |
 | `PATCH /api/v1/instances/{id}/{collection}/{name}` | a JSON merge patch of the entry | Updates only the keys given; `null` removes one |
 | `DELETE /api/v1/instances/{id}/{collection}/{name}` | | Removes the component; returns the revision and the change |
-| `GET /api/v1/instances/{id}/{collection}/{name}/status` | | `{name, id, role, status, errorMessage}` |
+| `GET /api/v1/instances/{id}/{collection}/{name}/status` | | `{name, id, role, kind, continuousQuery?, status, errorMessage}` |
 
 Every create, replace, update and removal is a configuration change: DrasiLib
 merges the one entry into the instance's definition (a removal applies the
@@ -750,7 +758,7 @@ curl -X POST http://localhost:8080/api/v1/instances/main/continuous-models \
   -H 'Content-Type: application/yaml' \
   --data-binary @- <<'YAML'
 name: all-sensors
-kind: drasi.query/indexed
+kind: drasi.continuous-model/query
 inputs: [sensor-feed]
 config:
   query: MATCH (s:SensorReading) RETURN s.sensor_id AS id
@@ -780,9 +788,15 @@ runs while its instance runs, and its `start` and `stop` answer `501`
 | `GET /api/v1/instances/{id}/{collection}/{name}/events/stream` | Lifecycle events (SSE) |
 | `GET /api/v1/instances/{id}/{collection}/{name}/logs` | Logs (`?limit=`) |
 | `GET /api/v1/instances/{id}/{collection}/{name}/logs/stream` | Logs (SSE) |
-| `POST /api/v1/instances/{id}/sources/{name}/push` | Forward one event, or a JSON array of events, to a `drasi.network/http-source` listener. The source needs a fixed `port` and no TLS; only W3C trace headers are forwarded, so a source that requires a bearer token is pushed to directly. |
+| `POST /api/v1/instances/{id}/sources/{name}/push` | Forward one event, or a JSON array of events, to a `drasi.source/http` listener. The source needs a fixed `port` and no TLS; only W3C trace headers are forwarded, so a source that requires a bearer token is pushed to directly. |
 | `GET /api/v1/instances/{id}/events` | Every component's lifecycle events (SSE) |
-| `GET /api/v1/instances/{id}/runtime` | Whether the instance runs, its revision, whether it converged, and each component's status |
+| `GET /api/v1/instances/{id}/runtime` | Whether the instance runs, its revision, whether it converged, each component's status with `role` and `kind`, and declared `resources` with `name`, `role` and `kind` |
+
+A Continuous Query has `role: "continuousModel"` and
+`kind: "drasi.continuous-model/query"`; `continuousQuery: true` appears only
+when its runtime descriptor declares query behavior. Non-query continuous models
+never acquire that flag just because they share the role. Component events and
+logs likewise carry `role` and `kind`, not `componentType`.
 
 ### The whole definition
 
@@ -801,7 +815,7 @@ runs while its instance runs, and its `start` and `stop` answer `501`
 |----------|-------------|
 | `GET /api/v1/plugins` | Loaded plugins |
 | `GET /api/v1/plugins/{pluginId}` | One plugin |
-| `GET /api/v1/plugins/kinds` | Every registered kind, grouped by the definition section its entries are written in (`sources`, `continuousModels`, `reactions`, `bootstrapProviders`, `services`, `storage`, `secretStores`, `identityProviders`), each with its four `capabilities` lists: what every instance `provides` and `requires`, and what one `mayProvide` or `mayRequire` depending on its configuration (for example `persistence`, `stableComponentIds`) |
+| `GET /api/v1/plugins/kinds` | Every registered kind, grouped by the eight role sections (`sources`, `continuousModels`, `reactions`, `bootstrapProviders`, `services`, `stateStores`, `secretStores`, `identityProviders`), each with its four `capabilities` lists, including state stores' `indexedState` and `keyValueState` services |
 | `GET /api/v1/plugins/kinds/{kind}/schema` | The `config` schema of a component kind, per version |
 | `POST /api/v1/plugins/load` | Load a library from the plugins directory |
 | `POST /api/v1/plugins/install` | Install a plugin from a registry and load it |
@@ -826,7 +840,7 @@ component, each problem at its location:
   "issues": [
     { "location": "sources.orders.confg", "message": "unknown field `confg` ..." },
     {
-      "location": "continuousModels.totals.storage",
+      "location": "continuousModels.totals.stateStore",
       "message": "`totals` keeps data in `main`, which provides `persistence`, and requires `stableComponentIds` [M1.i]; ...",
       "rule": "M1.i"
     }

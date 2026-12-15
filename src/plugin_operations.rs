@@ -556,7 +556,7 @@ impl PluginOperations {
 /// A unified plugin search result that works for both local and OCI sources.
 #[derive(Debug, Clone)]
 pub struct PluginSearchResultUnified {
-    /// Short plugin reference (e.g., "source/postgres").
+    /// Short plugin reference (e.g., "plugin/source-postgres").
     pub reference: String,
     /// Full reference (OCI URL or file:// path).
     pub full_reference: String,
@@ -606,7 +606,7 @@ pub fn is_wildcard_pattern(reference: &str) -> bool {
 }
 
 // Re-export host-sdk naming helpers for convenience
-pub use drasi_host_sdk::loader::{is_plugin_binary, plugin_kind_from_filename};
+pub use drasi_host_sdk::loader::{is_plugin_binary, plugin_reference_from_filename};
 
 /// Information about an installed plugin file on disk.
 #[derive(Debug, Clone)]

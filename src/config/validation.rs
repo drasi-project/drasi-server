@@ -161,28 +161,28 @@ mod tests {
 
     const PERSISTENT_QUERY: &str = r#"
 version: 1
-storage:
-  main: {kind: drasi.rocksdb/indexes, config: {path: ./data}}
+stateStores:
+  main: {kind: drasi.state-store/rocksdb, config: {path: ./data}}
 sources:
-  ticks: {kind: drasi.standard/mock, config: {dataType: {type: counter}}}
+  ticks: {kind: drasi.source/mock, config: {dataType: {type: counter}}}
 continuousModels:
   kept:
-    kind: drasi.query/indexed
-    storage: main
-    inputs: [{from: ticks, pipe: {kind: qos, storage: main, capacity: 64}}]
+    kind: drasi.continuous-model/query
+    stateStore: main
+    inputs: [{from: ticks, pipe: {kind: qos, stateStore: main, capacity: 64}}]
     config: {query: 'MATCH (c:Counter) RETURN c.value AS value'}
 "#;
 
     const TEMPORARY_STORE: &str = r#"
 version: 1
-storage:
-  scratch: {kind: drasi.rocksdb/indexes, temporary: true}
+stateStores:
+  scratch: {kind: drasi.state-store/rocksdb, temporary: true}
 sources:
-  ticks: {kind: drasi.standard/mock, config: {dataType: {type: counter}}}
+  ticks: {kind: drasi.source/mock, config: {dataType: {type: counter}}}
 continuousModels:
   counted:
-    kind: drasi.query/indexed
-    storage: scratch
+    kind: drasi.continuous-model/query
+    stateStore: scratch
     inputs: [ticks]
     config: {query: 'MATCH (c:Counter) RETURN count(c) AS count'}
 "#;
@@ -204,19 +204,19 @@ continuousModels:
             (
                 none.clone(),
                 PERSISTENT_QUERY,
-                Some(("continuousModels.kept.storage", "M1.i")),
+                Some(("continuousModels.kept.stateStore", "M1.i")),
             ),
             (
                 unpredictable,
                 PERSISTENT_QUERY,
-                Some(("continuousModels.kept.storage", "M1.i")),
+                Some(("continuousModels.kept.stateStore", "M1.i")),
             ),
             (store, PERSISTENT_QUERY, None),
             (predictable, PERSISTENT_QUERY, None),
             (
                 none,
                 TEMPORARY_STORE,
-                Some(("storage.scratch.temporary", "M1.m")),
+                Some(("stateStores.scratch.temporary", "M1.m")),
             ),
             (directory, TEMPORARY_STORE, None),
         ];
@@ -247,7 +247,10 @@ continuousModels:
     fn a_description_names_each_rule_once() {
         let error = DefinitionError {
             issues: vec![
-                DefinitionIssue::new("continuousModels.q.storage", "`q` keeps data [M1.i]; ..."),
+                DefinitionIssue::new(
+                    "continuousModels.q.stateStore",
+                    "`q` keeps data [M1.i]; ...",
+                ),
                 DefinitionIssue {
                     location: "reactions.r.inputs[0].from".into(),
                     message: "`r` cannot read `q`".into(),
@@ -259,7 +262,7 @@ continuousModels:
         assert_eq!(
             describe(&error),
             "invalid graph definition (3 problems):\n  \
-             - continuousModels.q.storage: `q` keeps data [M1.i]; ...\n  \
+             - continuousModels.q.stateStore: `q` keeps data [M1.i]; ...\n  \
              - reactions.r.inputs[0].from: `r` cannot read `q` [R3]\n  \
              - sources.s.kind: unknown kind"
         );
@@ -271,7 +274,7 @@ continuousModels:
     fn the_servers_own_names_are_refused() {
         let report = check(
             serde_json::json!({}),
-            "version: 1\nsources:\n  drasi-server.mine: {kind: drasi.standard/mock, config: {dataType: {type: counter}}}\n",
+            "version: 1\nsources:\n  drasi-server.mine: {kind: drasi.source/mock, config: {dataType: {type: counter}}}\n",
         );
         let error = report.error.unwrap_or_default();
         assert!(

@@ -4,15 +4,15 @@
 current ARM64 Podman host. Do not treat this example as production-qualified.**
 
 `server.yaml` holds the instance's graph definition: one CDC source (`items`,
-`drasi.mssql/changes`, with its bootstrap provider `items-bootstrap`,
-`drasi.mssql/coordinated-bootstrap`) feeding two independent continuous
+`drasi.source/mssql-changes`, with its bootstrap provider `items-bootstrap`,
+`drasi.bootstrap-provider/mssql-coordinated`) feeding two independent continuous
 queries, and an awaited stored-procedure reaction (`effect`,
-`drasi.mssql/storedproc`) that reads `all`.
+`drasi.reaction/mssql-storedproc`) that reads `all`.
 
 Build the SQL Server source, bootstrap and stored-procedure reaction libraries
 from the matching `drasi-core` checkout with `dynamic-plugin`
-(`drasi-source-mssql`, `drasi-bootstrap-mssql`, `drasi-reaction-storedproc-mssql`,
-plus `drasi-continuous-query`), then start the Server with that file.
+(`drasi-source-mssql`, `drasi-bootstrap-provider-mssql`, `drasi-reaction-storedproc-mssql`,
+plus `drasi-continuous-model-query`), then start the Server with that file.
 
 Each deployment setting is a JSON environment reference, not a credential in
 the definition: `DRASI_MSSQL_<SETTING>` for the source (`HOST`, `PORT`,
@@ -48,7 +48,7 @@ The real Host fixture is
 `drasi-core/components/host-sdk/tests/mssql_components`; it fails rather
 than skipping when a real SQL Server cannot start. See the
 [source](../../../drasi-core/components/sources/mssql/README.md),
-[bootstrap](../../../drasi-core/components/bootstrap/mssql/README.md) and
+[bootstrap](../../../drasi-core/components/bootstrap-providers/mssql/README.md) and
 [reaction](../../../drasi-core/components/reactions/storedproc-mssql/README.md)
 READMEs for capability and qualification limits.
 

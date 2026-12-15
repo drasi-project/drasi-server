@@ -46,7 +46,7 @@ wildcard bind hosts, empty/dot identifiers and duplicate query IDs are rejected.
 | `instanceId: string` | Required explicit instance, never discovered. |
 | `outputIds: readonly string[]` | Required output references; no definitions. The default Server validation requires each to be an existing running Continuous Query; an application-owned client overrides `validateResources` to accept source or continuous model outputs of a native graph. |
 | `reaction: ReactionReference` | Required existing SSE reaction and browser URL. |
-| `resultAdapter?: ResultAdapter` | Defaults to `nativeGraphResultAdapter`, the `drasi.network/sse-reaction` reaction's own frames. Select `sse034ResultAdapter`, `createLegacyResultAdapter(...)` or a validating custom adapter for templated or legacy payloads; their rows are keyed by your `getKey`, not by identity. |
+| `resultAdapter?: ResultAdapter` | Defaults to `nativeGraphResultAdapter`, the `drasi.reaction/sse` reaction's own frames. Select `sse034ResultAdapter`, `createLegacyResultAdapter(...)` or a validating custom adapter for templated or legacy payloads; their rows are keyed by your `getKey`, not by identity. |
 | `graphSnapshots?: { url(outputId): string }` | Where each snapshot is read. Defaults to the reaction's `/snapshot/:outputId` route at the origin of `reaction.endpoint`; set it when a proxy serves the snapshot elsewhere. The Server serves no query results: snapshots come from the reaction. |
 | `reconciliation?: ResultReconciliationOptions` | `maxPendingChanges: 10000`; a positive safe integer bounding changes observed during a pending snapshot, **not** result-set size. |
 | `fetch?: typeof fetch` | Defaults to global native fetch; GETs only. |

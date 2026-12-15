@@ -15,7 +15,7 @@ instances:
         id: postgres-cdc-demo
       sources:
         app-database:
-          kind: drasi.postgres/changes
+          kind: drasi.source/postgres-changes
           bootstrap:
             provider: app-database-bootstrap
           config:
@@ -45,7 +45,7 @@ instances:
             user: ${env:DRASI_PG_APP_DATABASE_USER}
       bootstrapProviders:
         app-database-bootstrap:
-          kind: drasi.postgres/snapshot
+          kind: drasi.bootstrap-provider/postgres-snapshot
           config:
             database: ${env:DRASI_PG_APP_DATABASE_DATABASE}
             host: ${env:DRASI_PG_APP_DATABASE_HOST}
@@ -63,14 +63,14 @@ instances:
             user: ${env:DRASI_PG_APP_DATABASE_USER}
       continuousModels:
         user-changes:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [app-database]
           config:
             query: |
               MATCH (u:users)
               RETURN u.id AS UserId, u.email AS Email, u.created_at AS CreatedAt
         high-value-orders:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [app-database]
           config:
             query: |
@@ -78,7 +78,7 @@ instances:
               WHERE o.total > 100
               RETURN o.order_id AS OrderId, o.customer_id AS CustomerId, o.total AS Total
         low-inventory:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [app-database]
           config:
             query: |
@@ -87,7 +87,7 @@ instances:
               RETURN p.sku AS SKU, p.name AS ProductName, p.quantity AS Quantity
       reactions:
         cdc-logger:
-          kind: drasi.standard/log
+          kind: drasi.reaction/log
           inputs: [user-changes, high-value-orders, low-inventory]
           config:
             routes:

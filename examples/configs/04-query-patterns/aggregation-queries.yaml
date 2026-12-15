@@ -33,10 +33,11 @@ host: "0.0.0.0"
 port: 8080
 logLevel: info
 persistConfig: false
-autoInstallPlugins: true
+autoInstallPlugins: false
 plugins:
-  - ref: source/mock
-  - ref: reaction/log
+  - ref: plugin/continuous-model-query
+  - ref: plugin/mock
+  - ref: plugin/reaction-log
 
 # Each instance is described by its graph definition.
 instances:
@@ -46,21 +47,21 @@ instances:
         id: aggregation-demo
       sources:
         data-source:
-          kind: drasi.standard/mock
+          kind: drasi.source/mock
           config:
             dataType:
               type: generic
             intervalMs: 1500
       continuousModels:
         total-count:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [data-source]
           config:
             query: |
               MATCH (g:Generic)
               RETURN count(g) AS TotalCount
         value-stats:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [data-source]
           config:
             query: |
@@ -69,7 +70,7 @@ instances:
                      avg(g.value) AS AverageValue,
                      count(g) AS RecordCount
         value-extremes:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [data-source]
           config:
             query: |
@@ -77,7 +78,7 @@ instances:
               RETURN min(g.value) AS MinValue,
                      max(g.value) AS MaxValue
         positive-stats:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [data-source]
           config:
             query: |
@@ -87,7 +88,7 @@ instances:
                      sum(g.value) AS PositiveSum,
                      avg(g.value) AS PositiveAvg
         negative-stats:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [data-source]
           config:
             query: |
@@ -97,7 +98,7 @@ instances:
                      sum(g.value) AS NegativeSum
       reactions:
         aggregation-results:
-          kind: drasi.standard/log
+          kind: drasi.reaction/log
           inputs: [total-count, value-stats, value-extremes, positive-stats, negative-stats]
           config:
             routes:

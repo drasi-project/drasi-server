@@ -490,7 +490,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-continuous-geometry"
+name = "drasi-continuous-model-geometry"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -502,7 +502,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-continuous-query"
+name = "drasi-continuous-model-query"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -626,6 +626,7 @@ dependencies = [
  "drasi-core",
  "drasi-core-types",
  "drasi-lib",
+ "drasi-middleware",
  "drasi-plugin-abi",
  "drasi-plugin-sdk",
  "drasi-query-common",
@@ -1706,8 +1707,8 @@ dependencies = [
  "async-trait",
  "axum 0.7.9",
  "chrono",
- "drasi-continuous-geometry",
- "drasi-continuous-query",
+ "drasi-continuous-model-geometry",
+ "drasi-continuous-model-query",
  "drasi-core",
  "drasi-host-sdk",
  "drasi-lib",

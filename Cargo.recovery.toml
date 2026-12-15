@@ -50,7 +50,7 @@ drasi-core = { git = "https://github.com/drasi-project/drasi-core.git", branch =
 drasi-middleware = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery", features = ["all"] }
 
 # Index plugins
-drasi-index-rocksdb = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-state-store-rocksdb = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 
 # Configuration store
 drasi-config-store-redb = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
@@ -126,18 +126,18 @@ tokio = { version = "1.53.3", features = ["test-util"] }
 # Test-only: tests read query results through DrasiLib's test-support helpers.
 drasi-lib = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery", features = ["otel-context", "test-support"] }
 # Test-only: plugins linked statically into test hosts.
-drasi-continuous-query = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
-drasi-source-mock = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-continuous-model-query = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-mock = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-source-http = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-reaction-log = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-reaction-sse = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 # Test-only: every other plugin an example definition can name, so that the
 # examples compile against the plugins' own schemas.
-drasi-bootstrap-http = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
-drasi-bootstrap-mssql = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
-drasi-bootstrap-mysql = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
-drasi-bootstrap-postgres = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
-drasi-bootstrap-sqlite = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-bootstrap-provider-http = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-bootstrap-provider-mssql = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-bootstrap-provider-mysql = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-bootstrap-provider-postgres = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-bootstrap-provider-sqlite = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-reaction-bridge = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-reaction-capture = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-reaction-grpc = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
@@ -155,12 +155,12 @@ drasi-source-mysql = { git = "https://github.com/drasi-project/drasi-core.git", 
 drasi-source-otel = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-source-postgres = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-source-sqlite = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
-drasi-continuous-arithmetic = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
-drasi-continuous-geometry = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
-drasi-continuous-middleware = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
-drasi-continuous-optimizer = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
-drasi-continuous-policy = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
-drasi-continuous-view = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-continuous-model-arithmetic = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-continuous-model-geometry = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-continuous-model-middleware = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-continuous-model-optimizer = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-continuous-model-policy = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+drasi-continuous-model-view = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 libloading = "=0.8.9"
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "testing"] }
 # Testing utilities

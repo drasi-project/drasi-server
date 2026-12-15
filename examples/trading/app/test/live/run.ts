@@ -76,7 +76,7 @@ const pluginPins: Record<string, { filename: string; file_hash: string; version:
 assert.equal(Object.keys(pluginPins).length, 5);
 const checkoutDependencies = native ? JSON.parse(command(python, [
   '-c',
-  'import json, sys, tomllib; lock=tomllib.load(open(sys.argv[1], "rb")); print(json.dumps({p["name"]:p["version"] for p in lock["package"] if p["name"] in ["drasi-server","drasi-lib","drasi-core","drasi-query-ast","drasi-query-cypher","drasi-query-gql","drasi-index-rocksdb","drasi-plugin-sdk","drasi-host-sdk","drasi-ffi-primitives"]}))',
+  'import json, sys, tomllib; lock=tomllib.load(open(sys.argv[1], "rb")); print(json.dumps({p["name"]:p["version"] for p in lock["package"] if p["name"] in ["drasi-server","drasi-lib","drasi-core","drasi-query-ast","drasi-query-cypher","drasi-query-gql","drasi-state-store-rocksdb","drasi-plugin-sdk","drasi-host-sdk","drasi-ffi-primitives"]}))',
   process.env.P1_SERVER_CARGO_LOCK!,
 ])) : undefined;
 const checkoutVersion = checkoutBinary ? command(checkoutBinary, ['--version']) : undefined;

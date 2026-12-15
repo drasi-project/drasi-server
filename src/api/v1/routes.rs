@@ -84,7 +84,7 @@ pub(crate) async fn management_admission(
             "Accepted management work did not return a response",
         )
         .with_details(crate::api::shared::error::ErrorDetail {
-            component_type: None,
+            role: None,
             component_id: None,
             technical_details: Some(error.to_string()),
         })

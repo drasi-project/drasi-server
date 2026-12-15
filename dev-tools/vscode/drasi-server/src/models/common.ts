@@ -46,10 +46,8 @@ export interface ConfigurationChange {
   [field: string]: unknown;
 }
 
-export type ComponentType = 'source' | 'continuousModel' | 'continuousQuery' | 'reaction';
-
-export type ComponentLogType = ComponentType
-  | 'bootstrapProvider' | 'identityProvider' | 'service';
+export type ComponentRole = 'source' | 'continuousModel' | 'reaction'
+  | 'bootstrapProvider' | 'service';
 
 export type ComponentStatus =
   | 'Stopped'
@@ -65,7 +63,8 @@ export type LogLevel = 'Trace' | 'Debug' | 'Info' | 'Warn' | 'Error';
 
 export interface ComponentEvent {
   componentId: string;
-  componentType: ComponentType;
+  role: ComponentRole;
+  kind: string | null;
   status: ComponentStatus;
   timestamp: string;
   message?: string;
@@ -76,5 +75,6 @@ export interface LogMessage {
   level: LogLevel;
   message: string;
   componentId: string;
-  componentType: ComponentLogType;
+  role: ComponentRole;
+  kind: string | null;
 }

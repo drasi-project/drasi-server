@@ -21,7 +21,7 @@ the component's `name` and its graph-definition entry, and
 | --- | --- |
 | `Component<T>` | `{ name: string, id?: string, status?: ComponentStatus, errorMessage?: string, entry: T }`; the entry and the status must be the requested component's. `status` is absent while the graph has not built the component. |
 | `ComponentStatus` | `'Starting' \| 'Running' \| 'Stopping' \| 'Stopped' \| 'Error' \| 'Reconfiguring' \| 'Added' \| 'Removed'`. |
-| `ComponentEntry` | `name: string`, `kind: string`, optional `version`, `id`, `description` strings, `config` (a JSON object, the plugin's settings), `inputs: readonly InputEntry[]`, `autoStart: boolean`. Other entry fields (`storage`, `bootstrap`, ...) are kept as JSON. |
+| `ComponentEntry` | `name: string`, `kind: string`, optional `version`, `id`, `description` strings, `config` (a JSON object, the plugin's settings), `inputs: readonly InputEntry[]`, `autoStart: boolean`. Other entry fields (`stateStore`, `bootstrap`, ...) are kept as JSON. |
 | `QueryEntry` | A `ComponentEntry` whose `config.query` is the query text. |
 | `ReactionEntry` | A `ComponentEntry`; its `config` belongs to the reaction's plugin. |
 | `InputEntry` / `InputSettings` | A producer's name (`name`, or `name.port` for one of its ports), or `{ from: string, port?, toPort?, as?, initialState?, config? }`. For a query, `config` holds the input's `nodes`, `relations` and `pipeline`. Input order is kept. |
@@ -32,7 +32,7 @@ component; an application or operator does that with the Server's component
 endpoints or a definition. Entry properties are readonly in declarations; do
 not mutate them to try to change server resources. Plugin settings are exposed
 for inspection, not interpreted by this client, except that validation needs
-the reaction's kind to be `drasi.network/sse-reaction` and its `inputs` to
+the reaction's kind to be `drasi.reaction/sse` and its `inputs` to
 read each subscribed query. Required fields, statuses, input shapes and
 snapshot object rows are checked at runtime from `unknown`. Malformed or
 incompatible bodies fail visibly with `INVALID_PAYLOAD`; missing reads throw
@@ -43,10 +43,11 @@ The client never follows response links and refuses REST redirects into
 another path/origin. The UI helper returns
 `${serverUrl}/ui?instance={encodedInstanceId}`.
 
-`test/fixtures/server-v1-definition/contract.json` contains **actual response
-bodies** of a local Server: a query's entry and status, an SSE reaction's
-entry and status and the reaction's snapshot of the query, with the Server and drasi-core
-revisions they were captured from. Tests consume those records and separately
+`test/fixtures/server-v1-definition/contract.json` contains response bodies
+originally captured from a local Server: a query's entry and status, an SSE
+reaction's entry and status and its snapshot of the query. Its provenance records
+the original revisions and the subsequent normalization of component identity
+fields to the current role/kind taxonomy. Tests consume those records and separately
 mutate them to exercise malformed, unauthorized and cross-instance cases. See
 [verified compatibility](testing.md#verified-compatibility).
 

@@ -34,11 +34,12 @@ port: ${SERVER_PORT:-8080}
 logLevel: "${LOG_LEVEL:-info}"
 persistConfig: false
 
-autoInstallPlugins: true
+autoInstallPlugins: false
 plugins:
-  - ref: source/http
-  - ref: reaction/log
-  - ref: reaction/sse
+  - ref: plugin/continuous-model-query
+  - ref: plugin/source-http
+  - ref: plugin/reaction-log
+  - ref: plugin/reaction-sse
 
 # =============================================================================
 # Sources
@@ -54,7 +55,7 @@ instances:
         id: github-webhooks-server
       sources:
         github-webhooks:
-          kind: drasi.network/http-source
+          kind: drasi.source/http
           config:
             # GitHub (or a tunnel on another host) must reach this listener;
             # its one route requires a valid HMAC signature, which the plugin
@@ -127,7 +128,7 @@ instances:
                       url: '{{payload.issue.html_url}}'
       continuousModels:
         recent-pushes:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [github-webhooks]
           config:
             query: |
@@ -136,7 +137,7 @@ instances:
                      p.branch AS Branch, p.pusher AS Pusher,
                      p.message AS CommitMessage
         open-pull-requests:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [github-webhooks]
           config:
             query: |
@@ -147,7 +148,7 @@ instances:
                      pr.author AS Author, pr.head_branch AS HeadBranch,
                      pr.base_branch AS BaseBranch
         issues-opened:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [github-webhooks]
           config:
             query: |
@@ -158,7 +159,7 @@ instances:
                      i.author AS Author, i.url AS URL
       reactions:
         log-github-activity:
-          kind: drasi.standard/log
+          kind: drasi.reaction/log
           inputs: [recent-pushes, open-pull-requests, issues-opened]
           config:
             defaultTemplate:
@@ -179,7 +180,7 @@ instances:
                 added:
                   template: '[ISSUE] #{{after.IssueNumber}} opened by {{after.Author}} in {{after.Repository}}: {{after.Title}}'
         sse-github-events:
-          kind: drasi.network/sse-reaction
+          kind: drasi.reaction/sse
           inputs: [recent-pushes, open-pull-requests, issues-opened]
           config:
             # The SSE plugin refuses an unauthenticated listener on any

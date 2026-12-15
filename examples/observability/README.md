@@ -125,24 +125,24 @@ instances:
         id: "<run-id>"
       sources:
         observations:           # input arrives here
-          kind: drasi.network/http-source
+          kind: drasi.source/http
           config:
             host: "127.0.0.1"
             port: 18090
       continuousModels:
         observed-values:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [observations]
           config:
             query: "MATCH (n:Reading) RETURN n.value AS value"
         high-readings:          # only readings above 30
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [observations]
           config:
             query: "MATCH (n:Reading) WHERE n.value > 30 RETURN n.value AS value"
       reactions:
         observed-log:           # prints every query result change
-          kind: drasi.standard/log
+          kind: drasi.reaction/log
           inputs: [observed-values, high-readings]
 
 telemetry:
@@ -254,7 +254,7 @@ query, and the per-query panels show one line for each query.
 | Source events dispatched | Events per second that the source handed to the pipeline: one per change and query, so with two queries about twice the input rate | `drasi_source_events_dispatched` |
 | Query events processed | Changes per second that each query finished processing | `drasi_query_events_processed` |
 | Query results emitted | Changes per second to each query's result, by `change_kind`: `add` (a new row), `update` (a changed row) or `delete` (a removed row) | `drasi_query_results_emitted` |
-| Reaction results and deliveries | Results per second delivered to the reaction, from both queries | `drasi_component_inputs_processed` for the pipeline's reaction (`component_kind="reaction"`, `completion="handled"`), and `drasi_reaction_results_processed` |
+| Reaction results and deliveries | Results per second delivered to the reaction, from both queries | `drasi_component_inputs_processed` for the pipeline's reaction (`component_role="reaction"`, `completion="handled"`), and `drasi_reaction_results_processed` |
 | Query engine duration | How long the query engine took to evaluate one change, as p50 and p95 for each query | `drasi_query_engine_duration` histogram, in seconds |
 | Queue depth: pending | Changes waiting in each queue right now | `drasi_queue_depth` |
 | Queue depth: peak | The most changes each queue has held since it was created | `drasi_queue_depth_max` |
@@ -377,7 +377,7 @@ are UUIDs that Server assigns, not the names in the configuration.
 
 Names come from two extra series:
 
-- `drasi_component_info{component_id, component_kind, component_name}` is 1 for
+- `drasi_component_info{component_id, component_role, component_kind, component_name}` is 1 for
   each component's current name. A name a component no longer has, after a
   rename or removal, stays at 0, so select current names with `== 1`.
 - `drasi_queue_edge_info{queue_id, from_component_id, to_component_id}` is 1
@@ -393,7 +393,7 @@ sum by (instance_id, graph_id, component_name) (
   * on (instance_id, graph_id, query_id) group_left (component_name)
     label_replace(
       max by (instance_id, graph_id, component_id, component_name) (
-        drasi_component_info{component_kind="query"} == 1),
+        drasi_component_info{component_role="continuousModel",component_kind="drasi.continuous-model/query"} == 1),
       "query_id", "$1", "component_id", "(.*)")
 )
 ```
@@ -798,7 +798,7 @@ or credentials) and starts no span of its own; invalid headers are dropped
 without rejecting the change. This example's HTTP source is an ordinary
 (non-native) plugin, and context does not cross that plugin boundary, so the
 change still starts a new trace rather than joining yours. Native
-`drasi.network` HTTP and gRPC sources do carry incoming context into the
+The `drasi.source/http` and `drasi.source/grpc` sources carry incoming context into the
 pipeline.
 
 ### A PostgreSQL CDC source: `live-postgres`
@@ -932,7 +932,7 @@ Server and exactly the three plugins that one scenario needs, with their
 source, including uncommitted edits:
 
 - `drasi-source-http` (or `drasi-source-postgres`)
-- `drasi-continuous-query`
+- `drasi-continuous-model-query`
 - `drasi-reaction-log`
 
 Query bootstrap is off, so no bootstrap plugin is needed. Stop any running

@@ -109,7 +109,7 @@ entries the factories declare, and stores the result. The Host SDK's resolver
 (`HostManagementResources`) turns each entry into a live resource. The Server
 writes no wiring and keeps no compiler of its own (`src/instance_host.rs`).
 
-The RocksDB index provider (`drasi.rocksdb/indexes`) is linked into the Server
+The RocksDB state store (`drasi.state-store/rocksdb`) is linked into the Server
 and registered with the registry before the plugins directory is loaded.
 
 An instance's configuration changes only through DrasiLib: an apply, a merge, a

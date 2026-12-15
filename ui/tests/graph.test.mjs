@@ -5,17 +5,17 @@ import { buildFlowGraph, canvasComponentType, graphComponents } from "../src/uti
 const definition = {
   version: 1,
   sources: {
-    orders: { kind: "drasi.standard/mock" },
+    orders: { kind: "drasi.source/mock" },
   },
   bootstrapProviders: {
-    seed: { kind: "drasi.standard/mock-bootstrap" },
+    seed: { kind: "drasi.bootstrap-provider/mock" },
   },
   continuousModels: {
-    late: { kind: "drasi.query/indexed", inputs: ["orders"], bootstrap: { provider: "seed" }, config: { query: "MATCH (o) RETURN o" } },
-    merged: { kind: "drasi.lib/source-time-merge", inputs: ["late.out", { from: "orders", as: "raw" }] },
+    late: { kind: "drasi.continuous-model/query", inputs: ["orders"], bootstrap: { provider: "seed" }, config: { query: "MATCH (o) RETURN o" } },
+    merged: { kind: "drasi.continuous-model/source-time-merge", inputs: ["late.out", { from: "orders", as: "raw" }] },
   },
   reactions: {
-    notify: { kind: "drasi.standard/log", inputs: ["late"], controlInputs: ["merged"] },
+    notify: { kind: "drasi.reaction/log", inputs: ["late"], controlInputs: ["merged"] },
   },
 };
 
@@ -23,7 +23,7 @@ const runtime = {
   instanceId: "shop", running: true, revision: 3, converged: true,
   components: [
     { name: "orders", id: "u1", role: "source", status: "Running" },
-    { name: "late", id: "u2", role: "continuousQuery", status: "Error", errorMessage: "boom" },
+    { name: "late", id: "u2", role: "continuousModel", continuousQuery: true, status: "Error", errorMessage: "boom" },
     { name: "notify", id: "u3", role: "reaction", status: "Stopped" },
   ],
 };

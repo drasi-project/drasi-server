@@ -50,7 +50,7 @@ drasi-core = { path = "../drasi-core/core" }
 drasi-middleware = { path = "../drasi-core/middleware", features = ["all"] }
 
 # Index plugins
-drasi-index-rocksdb = { path = "../drasi-core/components/indexes/rocksdb" }
+drasi-state-store-rocksdb = { path = "../drasi-core/components/state-stores/rocksdb" }
 
 # Configuration store
 drasi-config-store-redb = { path = "../drasi-core/components/config_stores/redb" }
@@ -126,18 +126,18 @@ tokio = { version = "1.53.3", features = ["test-util"] }
 # Test-only: tests read query results through DrasiLib's test-support helpers.
 drasi-lib = { path = "../drasi-core/lib", features = ["otel-context", "test-support"] }
 # Test-only: plugins linked statically into test hosts.
-drasi-continuous-query = { path = "../drasi-core/components/continuous-models/query" }
-drasi-source-mock = { path = "../drasi-core/components/sources/mock" }
+drasi-continuous-model-query = { path = "../drasi-core/components/continuous-models/query" }
+drasi-mock = { path = "../drasi-core/components/mock" }
 drasi-source-http = { path = "../drasi-core/components/sources/http" }
 drasi-reaction-log = { path = "../drasi-core/components/reactions/log" }
 drasi-reaction-sse = { path = "../drasi-core/components/reactions/sse" }
 # Test-only: every other plugin an example definition can name, so that the
 # examples compile against the plugins' own schemas.
-drasi-bootstrap-http = { path = "../drasi-core/components/bootstrap/http" }
-drasi-bootstrap-mssql = { path = "../drasi-core/components/bootstrap/mssql" }
-drasi-bootstrap-mysql = { path = "../drasi-core/components/bootstrap/mysql" }
-drasi-bootstrap-postgres = { path = "../drasi-core/components/bootstrap/postgres" }
-drasi-bootstrap-sqlite = { path = "../drasi-core/components/bootstrap/sqlite" }
+drasi-bootstrap-provider-http = { path = "../drasi-core/components/bootstrap-providers/http" }
+drasi-bootstrap-provider-mssql = { path = "../drasi-core/components/bootstrap-providers/mssql" }
+drasi-bootstrap-provider-mysql = { path = "../drasi-core/components/bootstrap-providers/mysql" }
+drasi-bootstrap-provider-postgres = { path = "../drasi-core/components/bootstrap-providers/postgres" }
+drasi-bootstrap-provider-sqlite = { path = "../drasi-core/components/bootstrap-providers/sqlite" }
 drasi-reaction-bridge = { path = "../drasi-core/components/reactions/bridge" }
 drasi-reaction-capture = { path = "../drasi-core/components/reactions/capture" }
 drasi-reaction-grpc = { path = "../drasi-core/components/reactions/grpc" }
@@ -155,12 +155,12 @@ drasi-source-mysql = { path = "../drasi-core/components/sources/mysql" }
 drasi-source-otel = { path = "../drasi-core/components/sources/otel" }
 drasi-source-postgres = { path = "../drasi-core/components/sources/postgres" }
 drasi-source-sqlite = { path = "../drasi-core/components/sources/sqlite" }
-drasi-continuous-arithmetic = { path = "../drasi-core/components/continuous-models/arithmetic" }
-drasi-continuous-geometry = { path = "../drasi-core/components/continuous-models/geometry" }
-drasi-continuous-middleware = { path = "../drasi-core/components/continuous-models/middleware" }
-drasi-continuous-optimizer = { path = "../drasi-core/components/continuous-models/optimizer" }
-drasi-continuous-policy = { path = "../drasi-core/components/continuous-models/policy" }
-drasi-continuous-view = { path = "../drasi-core/components/continuous-models/view" }
+drasi-continuous-model-arithmetic = { path = "../drasi-core/components/continuous-models/arithmetic" }
+drasi-continuous-model-geometry = { path = "../drasi-core/components/continuous-models/geometry" }
+drasi-continuous-model-middleware = { path = "../drasi-core/components/continuous-models/middleware" }
+drasi-continuous-model-optimizer = { path = "../drasi-core/components/continuous-models/optimizer" }
+drasi-continuous-model-policy = { path = "../drasi-core/components/continuous-models/policy" }
+drasi-continuous-model-view = { path = "../drasi-core/components/continuous-models/view" }
 libloading = "=0.8.9"
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "testing"] }
 # Testing utilities

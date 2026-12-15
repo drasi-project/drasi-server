@@ -68,12 +68,12 @@ class ObservabilityBundleTests(unittest.TestCase):
     def test_scenarios_replace_mock_and_use_separate_bundles(self):
         http = bundle.plugin_names("http")
         postgres = bundle.plugin_names("postgres")
-        self.assertFalse(any("source_mock" in name for name in http + postgres))
+        self.assertFalse(any("drasi_mock" in name for name in http + postgres))
         self.assertTrue(any("drasi_source_http" in name for name in http))
         self.assertTrue(any("drasi_source_postgres" in name for name in postgres))
         self.assertFalse(any("bootstrap" in name for name in postgres))
         for names in (http, postgres):
-            self.assertTrue(any("continuous_query" in name for name in names))
+            self.assertTrue(any("continuous_model_query" in name for name in names))
             self.assertTrue(any("reaction_log" in name for name in names))
         self.assertNotEqual(bundle.bundle_dir("http"), bundle.bundle_dir("postgres"))
         for scenario in ("http", "postgres"):

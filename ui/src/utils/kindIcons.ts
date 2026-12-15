@@ -1,7 +1,7 @@
 import { Database, FileText, FlaskConical, Gauge, Globe, Radio, Rss, Zap } from "lucide-react";
 import type { ElementType } from "react";
 
-/** An icon for a kind, from the family its name names (`drasi.network/http-source` → HTTP). */
+/** An icon for a kind, from the family its name names (`drasi.source/http` → HTTP). */
 export function sourceIcon(kind: string): ElementType {
   if (/postgres|mysql|mssql|sqlite/.test(kind)) return Database;
   if (/http/.test(kind)) return Globe;
@@ -19,7 +19,7 @@ export function reactionIcon(kind: string): ElementType {
   return Zap;
 }
 
-/** The short name of a kind, after its family: `drasi.network/http-source` → `http-source`. */
+/** The short name of a kind, after its family: `drasi.source/http` → `http-source`. */
 export function shortKind(kind: string): string {
   return kind.slice(kind.lastIndexOf("/") + 1);
 }

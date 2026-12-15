@@ -1,7 +1,7 @@
 # PostgreSQL examples
 
-These examples read PostgreSQL through one `drasi.postgres/changes` source per
-database, which names a `drasi.postgres/snapshot` bootstrap provider for the
+These examples read PostgreSQL through one `drasi.source/postgres-changes` source per
+database, which names a `drasi.bootstrap-provider/postgres-snapshot` bootstrap provider for the
 queries' initial rows. Their configurations are graph definitions:
 
 | Example | Configuration |
@@ -25,10 +25,10 @@ cargo build --locked --bin drasi-server
   cd ../drasi-core
   cargo build --locked --lib --features dynamic-plugin \
     -p drasi-source-postgres \
-    -p drasi-bootstrap-postgres \
+    -p drasi-bootstrap-provider-postgres \
     -p drasi-source-http \
-    -p drasi-bootstrap-http \
-    -p drasi-continuous-query \
+    -p drasi-bootstrap-provider-http \
+    -p drasi-continuous-model-query \
     -p drasi-reaction-log -p drasi-reaction-http -p drasi-reaction-sse
 )
 ```
@@ -75,7 +75,7 @@ reset, recreate, drop or assume managed ownership of the configured slot.
 Trading keeps its queries in `../trading/app/src/services/queries.ts`. The
 Server starts the instance from `../trading/server/trading-sources-only.yaml`,
 a graph definition with the PostgreSQL and HTTP sources and their bootstrap
-providers. At startup the app merges its `drasi.query/indexed` queries and its
+providers. At startup the app merges its `drasi.continuous-model/query` queries and its
 SSE reaction into that definition with one
 `PUT /api/v1/instances/{instanceId}/definition?mode=merge&expectedRevision=N`
 request. It does not create one PostgreSQL source per query. Existing entries
@@ -83,7 +83,7 @@ with the same names must match the app's; otherwise setup fails and writes
 nothing.
 
 Bootstrap providers are named definition entries: one per source
-(`drasi.postgres/snapshot` or `drasi.network/http-bootstrap`, named
+(`drasi.bootstrap-provider/postgres-snapshot` or `drasi.bootstrap-provider/http`, named
 `<source>-bootstrap`) that the source names in its `bootstrap.provider`. A query
 with both PostgreSQL and HTTP inputs bootstraps from both sources.
 
@@ -131,7 +131,7 @@ and set `CARGO_TARGET_DIR` or `DRASI_NATIVE_PLUGIN_DIR`.
 
 The GPU Cluster Lab (in the sibling Drasi Core checkout,
 [`examples/lib/gpu-cluster-lab`](../../../drasi-core/examples/lib/gpu-cluster-lab/))
-reads whole PostgreSQL transactions through `drasi.postgres/transactions` and a
+reads whole PostgreSQL transactions through `drasi.source/postgres-transactions` and a
 managed replication slot; its launcher's `./demo check --postgres-input` checks
 that path. These row examples do not substitute for whole-transaction delivery. Native
 schema-discovery integration remains separate work, and cold reconstruction with

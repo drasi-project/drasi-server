@@ -227,19 +227,19 @@ The automated proof cleans only its own fresh resources.
 
 ### PostgreSQL Source
 
-`postgres-messages` (`drasi.postgres/changes`) reads the configured replication
+`postgres-messages` (`drasi.source/postgres-changes`) reads the configured replication
 slot using logical replication and feeds all three queries. Its bootstrap
-provider `postgres-messages-bootstrap` (`drasi.postgres/snapshot`, named by
+provider `postgres-messages-bootstrap` (`drasi.bootstrap-provider/postgres-snapshot`, named by
 the source's `bootstrap.provider`) reads the table's existing rows with the
 same connection settings, so each query starts from the table's current
 contents. (A snapshot coordinated with the slot, `coordinatedSnapshot: true`
-with `drasi.postgres/coordinated-changes-bootstrap`, needs a slot the source
+with `drasi.bootstrap-provider/postgres-coordinated-changes`, needs a slot the source
 manages; this example's slot is created by its setup script.)
 
 ```yaml
 sources:
   postgres-messages:
-    kind: drasi.postgres/changes
+    kind: drasi.source/postgres-changes
     bootstrap:
       provider: postgres-messages-bootstrap
     config:
@@ -251,7 +251,7 @@ sources:
       # ... connection, slot and publication settings
 bootstrapProviders:
   postgres-messages-bootstrap:
-    kind: drasi.postgres/snapshot
+    kind: drasi.bootstrap-provider/postgres-snapshot
     config:
       host: ${env:DRASI_PG_POSTGRES_MESSAGES_HOST}
       tables: [message]
@@ -267,13 +267,13 @@ Key features:
 
 ### Continuous Queries
 
-Queries are Continuous Queries (`drasi.query/indexed`) that read the source (`inputs`)
+Queries are Continuous Queries (`drasi.continuous-model/query`) that read the source (`inputs`)
 and update continuously when its data changes:
 
 ```yaml
 continuousModels:
   hello-world-from:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [postgres-messages]
     config:
       query: |
@@ -327,7 +327,7 @@ Prints query results to the console with templates:
 ```yaml
 reactions:
   log-all-queries:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [hello-world-from, message-count, inactive-people]
     config:
       defaultTemplate:
@@ -345,7 +345,7 @@ Streams results to browser via Server-Sent Events:
 
 ```yaml
   sse-stream:
-    kind: drasi.network/sse-reaction
+    kind: drasi.reaction/sse
     inputs: [hello-world-from, message-count, inactive-people]
     config:
       host: ${env:SSE_HOST:-127.0.0.1}
@@ -503,7 +503,7 @@ After completing this tutorial, explore:
    has, and `GET /api/v1/instances/{id}/definition/schema` each kind's settings.
 
 3. **Multiple Sources**: Add sources of other kinds, such as
-   `drasi.network/http-source`, which receives changes pushed to it.
+   `drasi.source/http`, which receives changes pushed to it.
 
 4. **Other Examples**:
    - [Trading Demo](../trading/) - Multi-source with React UI

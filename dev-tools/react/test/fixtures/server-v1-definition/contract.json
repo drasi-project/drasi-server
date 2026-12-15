@@ -3,7 +3,7 @@
   "capturedAt": "2026-12-13T09:12:35.196580Z",
   "serverRevision": "a64c15643ef2ee3b75cca7c73955172adc599c15",
   "coreRevision": "543dce7cd0509a5b1423e7c5f30eec3471acca4c",
-  "note": "Responses of a local Server whose instance `demo` has a mock source `sensors`, the query `readings` and the SSE reaction `sse-stream` reading it, with plugins built from the same drasi-core revision. `snapshot` is the SSE reaction's `/snapshot/readings` response (the Server serves no query results); the Server revision with its uncommitted continuous-model rename (stage R3)."
+  "note": "Responses originally captured from a local Server whose instance `demo` has a mock source `sensors`, the query `readings` and the SSE reaction `sse-stream` reading it, with plugins built from the same drasi-core revision. Component identities have since been normalized to the current role/kind taxonomy and Continuous Query flag; these normalized fields are not claimed to have been emitted by the historical binary. `snapshot` is the SSE reaction's `/snapshot/readings` response (the Server serves no query results). Archived runtime fingerprints remain historical."
  },
  "query": {
   "path": "/api/v1/instances/demo/continuous-models/readings",
@@ -16,7 +16,7 @@
     "inputs": [
      "sensors"
     ],
-    "kind": "drasi.query/indexed",
+    "kind": "drasi.continuous-model/query",
     "name": "readings",
     "version": "1"
    },
@@ -30,7 +30,7 @@
    "data": {
     "name": "readings",
     "id": "9d604657-5c55-42f9-944a-8e4fe729739e",
-    "role": "continuousQuery",
+    "role": "continuousModel", "kind": "drasi.continuous-model/query", "continuousQuery": true,
     "status": "Running"
    },
    "error": null
@@ -50,7 +50,7 @@
     "inputs": [
      "readings"
     ],
-    "kind": "drasi.network/sse-reaction",
+    "kind": "drasi.reaction/sse",
     "name": "sse-stream",
     "version": "1"
    },
@@ -64,7 +64,7 @@
    "data": {
     "name": "sse-stream",
     "id": "ec940da5-4fb2-4460-ad87-47fce0784d61",
-    "role": "reaction",
+    "role": "reaction", "kind": "drasi.reaction/sse",
     "status": "Running"
    },
    "error": null

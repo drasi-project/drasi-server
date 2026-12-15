@@ -41,7 +41,7 @@ describe('non-Trading synthetic contracts', () => {
         const id = new URL(url).pathname.split('/').pop()!;
         return json(id === 'building-events'
           ? {
-            name: id, kind: 'drasi.network/sse-reaction', inputs: ['building-readings', 'archive-readings'],
+            name: id, kind: 'drasi.reaction/sse', inputs: ['building-readings', 'archive-readings'],
             config: { host: '127.0.0.1', port: 9999, ssePath: '/events' },
           }
           : queryEntry(id, { config: { query: 'MATCH (r:Reading) RETURN r' } }));

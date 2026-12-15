@@ -158,7 +158,7 @@ fn parse_error(format: &str, e: impl std::fmt::Display) -> (StatusCode, axum::Js
         format!("Failed to parse {format} request body"),
     )
     .with_details(ErrorDetail {
-        component_type: None,
+        role: None,
         component_id: None,
         technical_details: Some(diagnostic),
     })
@@ -195,7 +195,7 @@ where
             let body =
                 ErrorResponse::new(error_codes::INVALID_REQUEST, "Failed to read request body")
                     .with_details(ErrorDetail {
-                        component_type: None,
+                        role: None,
                         component_id: None,
                         technical_details: Some(rejection.body_text()),
                     });

@@ -162,12 +162,12 @@ pub fn default_plugin_registry() -> Option<String> {
 /// The `ref` field follows OCI image reference format with optional default registry expansion.
 ///
 /// Examples:
-/// - `source/postgres` — latest compatible version from default registry
-/// - `source/postgres:0.1.8` — exact version
+/// - `plugin/source-postgres` — latest compatible version from default registry
+/// - `plugin/source-postgres:0.1.8` — exact version
 /// - `ghcr.io/acme-corp/custom-source:1.0.0` — third-party registry
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct PluginDependency {
-    /// OCI image reference (e.g., "source/postgres:0.1.8")
+    /// OCI image reference (e.g., "plugin/source-postgres:0.1.8")
     #[serde(rename = "ref")]
     pub reference: String,
 }

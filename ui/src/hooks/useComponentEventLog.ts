@@ -27,7 +27,7 @@ function severityFor(status: string): EventEntry["type"] {
  * Build a human-readable message for a ComponentEvent.
  */
 function formatMessage(event: ComponentEvent, names: Map<string, string>): string {
-  const kind = event.componentType;
+  const kind = event.role;
   const id = names.get(event.componentId) ?? event.componentId;
   const status = event.status.toLowerCase();
   const base = `${kind} '${id}' ${status}`;

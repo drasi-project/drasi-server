@@ -77,7 +77,7 @@ directory:
 | Build | Command in the image build | Result |
 |---|---|---|
 | Drasi Server | `cargo build --locked --release --bin drasi-server` in `drasi-server`, after building the admin UI in `drasi-server/ui` | `/app/bin/drasi-server` |
-| Drasi Core's plugins | `cargo build --locked --release --lib --features dynamic-plugin` for `drasi-source-postgres`, `drasi-bootstrap-postgres`, `drasi-continuous-middleware`, `drasi-continuous-query`, `drasi-continuous-policy`, `drasi-continuous-optimizer`, `drasi-reaction-http` and `drasi-reaction-sse` | Eight libraries in `/app/plugins` |
+| Drasi Core's plugins | `cargo build --locked --release --lib --features dynamic-plugin` for `drasi-source-postgres`, `drasi-bootstrap-provider-postgres`, `drasi-continuous-model-middleware`, `drasi-continuous-model-query`, `drasi-continuous-model-policy`, `drasi-continuous-model-optimizer`, `drasi-reaction-http` and `drasi-reaction-sse` | Eight libraries in `/app/plugins` |
 | The lab's plugin | `cargo build --locked --release --lib --features dynamic-plugin` in the lab's `shared/crates/plugin` | `libgpu_lab.so`, copied to `/app/plugins/libdrasi_gpu_lab.so` |
 
 The lab's library is renamed because the Server loads the files in its plugins

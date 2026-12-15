@@ -1318,7 +1318,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1435fa1053d8b2fbbe9be7e97eca7f33d37b28409959813daefc1446a14247f1"
 
 [[package]]
-name = "drasi-bootstrap-http"
+name = "drasi-bootstrap-provider-http"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -1337,7 +1337,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-bootstrap-mssql"
+name = "drasi-bootstrap-provider-mssql"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -1348,7 +1348,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-bootstrap-mysql"
+name = "drasi-bootstrap-provider-mysql"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -1360,7 +1360,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-bootstrap-postgres"
+name = "drasi-bootstrap-provider-postgres"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -1377,7 +1377,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-bootstrap-sqlite"
+name = "drasi-bootstrap-provider-sqlite"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -1431,7 +1431,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-continuous-arithmetic"
+name = "drasi-continuous-model-arithmetic"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -1442,7 +1442,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-continuous-geometry"
+name = "drasi-continuous-model-geometry"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -1454,7 +1454,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-continuous-middleware"
+name = "drasi-continuous-model-middleware"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -1466,7 +1466,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-continuous-optimizer"
+name = "drasi-continuous-model-optimizer"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -1479,7 +1479,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-continuous-policy"
+name = "drasi-continuous-model-policy"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -1492,7 +1492,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-continuous-query"
+name = "drasi-continuous-model-query"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -1512,7 +1512,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-continuous-view"
+name = "drasi-continuous-model-view"
 version = "0.11.3"
 dependencies = [
  "anyhow",
@@ -1695,42 +1695,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-index-common"
-version = "0.1.0"
-dependencies = [
- "bincode",
- "chrono",
- "drasi-core",
- "prost",
- "serde",
-]
-
-[[package]]
-name = "drasi-index-rocksdb"
-version = "0.6.4"
-dependencies = [
- "anyhow",
- "async-trait",
- "bit-set 0.5.3",
- "bytes",
- "drasi-contracts",
- "drasi-core",
- "drasi-core-types",
- "drasi-index-common",
- "drasi-plugin-sdk",
- "fastmurmur3",
- "futures",
- "log",
- "ordered-float",
- "prost",
- "rocksdb",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "drasi-instance-host"
 version = "0.11.3"
 dependencies = [
@@ -1741,11 +1705,11 @@ dependencies = [
  "drasi-contracts",
  "drasi-core",
  "drasi-host-sdk",
- "drasi-index-rocksdb",
  "drasi-lib",
  "drasi-middleware",
  "drasi-reaction-bridge",
  "drasi-source-bridge",
+ "drasi-state-store-rocksdb",
  "libc",
  "serde",
  "serde_json",
@@ -1828,6 +1792,22 @@ dependencies = [
  "drasi-middleware",
  "drasi-plugin-sdk",
  "serde_json",
+]
+
+[[package]]
+name = "drasi-mock"
+version = "0.11.3"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "drasi-plugin-sdk",
+ "futures",
+ "ordered-float",
+ "rand 0.8.6",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -2229,26 +2209,26 @@ dependencies = [
  "clap",
  "console",
  "dotenvy",
- "drasi-bootstrap-http",
- "drasi-bootstrap-mssql",
- "drasi-bootstrap-mysql",
- "drasi-bootstrap-postgres",
- "drasi-bootstrap-sqlite",
+ "drasi-bootstrap-provider-http",
+ "drasi-bootstrap-provider-mssql",
+ "drasi-bootstrap-provider-mysql",
+ "drasi-bootstrap-provider-postgres",
+ "drasi-bootstrap-provider-sqlite",
  "drasi-config-store-redb",
- "drasi-continuous-arithmetic",
- "drasi-continuous-geometry",
- "drasi-continuous-middleware",
- "drasi-continuous-optimizer",
- "drasi-continuous-policy",
- "drasi-continuous-query",
- "drasi-continuous-view",
+ "drasi-continuous-model-arithmetic",
+ "drasi-continuous-model-geometry",
+ "drasi-continuous-model-middleware",
+ "drasi-continuous-model-optimizer",
+ "drasi-continuous-model-policy",
+ "drasi-continuous-model-query",
+ "drasi-continuous-model-view",
  "drasi-contracts",
  "drasi-core",
  "drasi-host-sdk",
- "drasi-index-rocksdb",
  "drasi-instance-host",
  "drasi-lib",
  "drasi-middleware",
+ "drasi-mock",
  "drasi-plugin-sdk",
  "drasi-reaction-bridge",
  "drasi-reaction-capture",
@@ -2265,12 +2245,12 @@ dependencies = [
  "drasi-source-counter",
  "drasi-source-grpc",
  "drasi-source-http",
- "drasi-source-mock",
  "drasi-source-mssql",
  "drasi-source-mysql",
  "drasi-source-otel",
  "drasi-source-postgres",
  "drasi-source-sqlite",
+ "drasi-state-store-rocksdb",
  "flate2",
  "futures",
  "futures-util",
@@ -2401,22 +2381,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-source-mock"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "drasi-plugin-sdk",
- "futures",
- "ordered-float",
- "rand 0.8.6",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "drasi-source-mssql"
 version = "0.11.3"
 dependencies = [
@@ -2522,6 +2486,42 @@ dependencies = [
  "serde_json",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "drasi-state-store-common"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "chrono",
+ "drasi-core",
+ "prost",
+ "serde",
+]
+
+[[package]]
+name = "drasi-state-store-rocksdb"
+version = "0.6.4"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bit-set 0.5.3",
+ "bytes",
+ "drasi-contracts",
+ "drasi-core",
+ "drasi-core-types",
+ "drasi-plugin-sdk",
+ "drasi-state-store-common",
+ "fastmurmur3",
+ "futures",
+ "log",
+ "ordered-float",
+ "prost",
+ "rocksdb",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

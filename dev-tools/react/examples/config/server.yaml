@@ -20,27 +20,27 @@ instances:
         # scripts/runtime.mjs inserts the two seed probes through this source
         # once the Server listens (scripts/feed.mjs).
         probe-feed:
-          kind: drasi.network/http-source
+          kind: drasi.source/http
           config:
             host: 127.0.0.1
             port: ${env:EXAMPLE_FEED_PORT}
             timeoutMs: 10000
       continuousModels:
         north-room:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [probe-feed]
           config:
             query: |
               MATCH (p:Probe) WHERE p.room = 'North' RETURN p.probeId AS probeId, p.room AS room, p.temperatureC AS temperatureC
         south-room:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [probe-feed]
           config:
             query: |
               MATCH (p:Probe) WHERE p.room = 'South' RETURN p.probeId AS probeId, p.room AS room, p.temperatureC AS temperatureC
       reactions:
         cold-chain-events:
-          kind: drasi.network/sse-reaction
+          kind: drasi.reaction/sse
           inputs: [north-room, south-room]
           config:
             host: 127.0.0.1

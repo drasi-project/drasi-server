@@ -26,20 +26,20 @@ instance:
   id: metered
 sources:
   ticks:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       dataType: {type: counter}
       intervalMs: 20
 continuousModels:
   all-ticks:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     bootstrap: none
     inputs: [ticks]
     config:
       query: MATCH (c:Counter) RETURN c.value AS value
 reactions:
   printer:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [all-ticks]
 "#;
 
@@ -81,8 +81,8 @@ fn plugins() -> Result<PluginRegistry> {
     let mut plugins = PluginRegistry::new();
     register_core_plugins(&mut plugins)?;
     for definition in [
-        drasi_continuous_query::plugin(),
-        drasi_source_mock::plugin(),
+        drasi_continuous_model_query::plugin(),
+        drasi_mock::plugin(),
         drasi_reaction_log::plugin(),
     ] {
         plugins.register_plugin(PluginLibrary::from_definition(definition?)?)?;

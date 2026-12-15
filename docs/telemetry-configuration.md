@@ -179,7 +179,7 @@ sum by (instance_id, graph_id, component_name) (
   * on (instance_id, graph_id, query_id) group_left (component_name)
     label_replace(
       max by (instance_id, graph_id, component_id, component_name) (
-        drasi_component_info{component_kind="query"} == 1),
+        drasi_component_info{component_role="continuousModel",component_kind="drasi.continuous-model/query"} == 1),
       "query_id", "$1", "component_id", "(.*)")
 )
 
@@ -189,7 +189,7 @@ max by (instance_id, graph_id, component_name) (
     label_replace(drasi_queue_edge_info == 1, "component_id", "$1", "to_component_id", "(.*)")
     * on (instance_id, graph_id, component_id) group_left (component_name)
       max by (instance_id, graph_id, component_id, component_name) (
-        drasi_component_info{component_kind="query"} == 1)
+        drasi_component_info{component_role="continuousModel",component_kind="drasi.continuous-model/query"} == 1)
   )
   * on (instance_id, graph_id, queue_id) group_left drasi_queue_depth
 )

@@ -43,7 +43,7 @@ const rejectedProjection: UseDrasiQueryOptions<Reading> = {
 function QueryTableExample() {
   const [rejectNorth, setRejectNorth] = useState(false);
   return <DrasiProvider {...connectionOptions(window.location.origin)}>
-    <Shell title="Cold storage: QueryTable">
+    <Shell title="Cold stateStore: QueryTable">
       <p>Two real pre-created queries share one connection. Each QueryTable owns its
         query hook; slots expose state and scoped retry without a second subscription.</p>
       <Connection />

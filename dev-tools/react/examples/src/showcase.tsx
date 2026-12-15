@@ -24,7 +24,7 @@ function Showcase() {
   const retry = () => setStatus('resynchronizing');
   const query = simulatedQuery(status, rows, retry);
   const close = () => setSelected(null);
-  return <Shell title="Cold storage: simulated states">
+  return <Shell title="Cold stateStore: simulated states">
     <p><strong>Simulation only.</strong> No server, requests, snapshots or real reconnects.
       Select deterministic presentation states; this is not protocol evidence.</p>
     <section ref={scope} className={coolTheme ? 'example-theme example-controls' : 'example-controls'} aria-label="State showcase">

@@ -30,8 +30,8 @@ use crate::cli_styles;
 pub enum PluginAction {
     /// Install a plugin from an OCI registry, local file, or HTTP URL
     Install {
-        /// Plugin reference: OCI (e.g., "source/postgres:0.1.8"),
-        /// OCI wildcard pattern (e.g., "source/*" or "*/postgres"),
+        /// Plugin reference: OCI (e.g., "plugin/source-postgres:0.1.8"),
+        /// OCI wildcard pattern (e.g., "plugin/source-*" or "plugin/*-postgres"),
         /// file (e.g., "file:///path/to/plugin.so"),
         /// or HTTP (e.g., "https://example.com/plugin.so")
         #[arg(required_unless_present = "from_config")]
@@ -59,7 +59,7 @@ pub enum PluginAction {
 
     /// Search for available versions of a plugin in the registry
     Search {
-        /// Plugin name or reference (e.g., "postgres", "source/postgres",
+        /// Plugin name or reference (e.g., "postgres", "plugin/source-postgres",
         /// "ghcr.io/acme-corp/custom-source")
         reference: String,
 
@@ -71,7 +71,7 @@ pub enum PluginAction {
     /// Remove an installed plugin
     Remove {
         /// Plugin filename, kind, or wildcard pattern
-        /// (e.g., "libdrasi_source_postgres.so", "source/postgres", "source/*", "*/postgres")
+        /// (e.g., "libdrasi_source_postgres.so", "plugin/source-postgres", "plugin/source-*", "plugin/*-postgres")
         reference: String,
     },
 
@@ -84,7 +84,7 @@ pub enum PluginAction {
 
     /// Upgrade installed plugins to newer compatible versions
     Upgrade {
-        /// Plugin reference to upgrade (e.g., "source/postgres", "source/postgres:0.2.0").
+        /// Plugin reference to upgrade (e.g., "plugin/source-postgres", "plugin/source-postgres:0.2.0").
         /// If omitted, use --all to upgrade everything.
         reference: Option<String>,
 

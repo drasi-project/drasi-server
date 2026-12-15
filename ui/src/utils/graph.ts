@@ -36,7 +36,7 @@ export function graphComponents(
         name,
         section,
         entry,
-        query: section === "continuousModels" && state?.role === "continuousQuery",
+        query: section === "continuousModels" && state?.role === "continuousModel" && state.continuousQuery === true,
         id: state?.id,
         status: state?.status,
         errorMessage: state?.errorMessage,

@@ -44,11 +44,11 @@ RUN --mount=type=cache,id=gpu-lab-registry,target=/usr/local/cargo/registry \
     cp /workspace/target/server/release/drasi-server /workspace/out/drasi-server && \
     cd /workspace/drasi-core && \
     CARGO_TARGET_DIR=/workspace/target/plugins cargo build --locked --release --lib --features dynamic-plugin \
-      -p drasi-source-postgres -p drasi-bootstrap-postgres -p drasi-continuous-middleware \
-      -p drasi-continuous-query -p drasi-continuous-policy -p drasi-continuous-optimizer \
+      -p drasi-source-postgres -p drasi-bootstrap-provider-postgres -p drasi-continuous-model-middleware \
+      -p drasi-continuous-model-query -p drasi-continuous-model-policy -p drasi-continuous-model-optimizer \
       -p drasi-reaction-http -p drasi-reaction-sse && \
-    for plugin in drasi_source_postgres drasi_bootstrap_postgres drasi_continuous_middleware \
-        drasi_continuous_query drasi_continuous_policy drasi_continuous_optimizer \
+    for plugin in drasi_source_postgres drasi_bootstrap_provider_postgres drasi_continuous_model_middleware \
+        drasi_continuous_model_query drasi_continuous_model_policy drasi_continuous_model_optimizer \
         drasi_reaction_http drasi_reaction_sse; do \
       cp "/workspace/target/plugins/release/lib$plugin.so" /workspace/out/plugins/; \
     done && \

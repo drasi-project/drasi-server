@@ -34,12 +34,12 @@ Plugins are loaded at runtime as cdylib shared libraries (`.so`/`.dylib`/`.dll`)
 - Check plugin origin without building: `python3 scripts/plugin_origin.py mode`
 - Test the plugin origin/setup policy: `make test-tooling`
 
-Trading's `./start-demo.sh` defaults to local mode and requires the matched build from `examples/trading/build-local-plugins.sh`: the query plugin, PostgreSQL/HTTP source and bootstrap libraries, and the SSE reaction. The build checks them with the Server's `validate` and records the server, plugin and checkout fingerprints in `local-build.json`. Startup checks those fingerprints, starts the instance with its sources only, and lets the app merge its queries and SSE reaction into the definition. It rejects registry fallback and never recreates configured slots. The ownership-checked Learning tutorial launcher runs this same application with isolated loopback ports and disposable data. Registry-based devcontainer preparation alone is not the local Trading build. `scripts/install_plugins.py` still supports its separately reviewed registry groups; their versions do not describe the current local ABI or factories. Python 3.11 or later is required. See `docs/main-runtime-integration.md` for provenance.
+Trading's `./start-demo.sh` defaults to local mode and requires the matched build from `examples/trading/build-local-plugins.sh`: the query plugin, PostgreSQL/HTTP source and bootstrap libraries, and the SSE reaction. The build checks them with the Server's `validate` and records the server, plugin and checkout fingerprints in `local-build.json`. Startup checks those fingerprints, starts the instance with its sources only, and lets the app merge its queries and SSE reaction into the definition. It rejects registry fallback and never recreates configured slots. The ownership-checked Learning tutorial launcher runs this same application with isolated loopback ports and disposable data. Registry-based devcontainer preparation alone is not the local Trading build. `scripts/install_plugins.py` refuses the historical registry groups: those published binaries predate the current metadata contract, so rebuild local libraries until matching artifacts have been republished and reviewed. Python 3.11 or later is required. See `docs/main-runtime-integration.md` for provenance.
 
-A Continuous Query is a continuous model of kind `drasi.query/indexed`, from
-the query plugin (`drasi-continuous-query`). Include it in local plugin
+A Continuous Query is a continuous model of kind `drasi.continuous-model/query`, from
+the query plugin (`drasi-continuous-model-query`). Include it in local plugin
 bundles. The RocksDB
-index provider (`drasi.rocksdb/indexes`) is linked into the Server and
+state store (`drasi.state-store/rocksdb`) is linked into the Server and
 registered with every plugin registry it loads (`register_core_plugins`).
 
 **Local directory plugin sources:** The `pluginRegistry` config field (and `--registry` CLI flag) accepts local filesystem paths in addition to OCI registry URLs. When a path is detected (e.g., `/path/to/plugins`, `./plugins`, `../drasi-core/target/debug/plugins`, `file:///opt/plugins`), the system scans the directory for plugin binaries instead of contacting an OCI registry. This is useful for development workflows where plugins are built locally. Detection is cross-platform: Unix absolute paths, relative paths (`./`, `../`), home-relative (`~/`), `file://` URIs, Windows drive letters, and UNC paths are all recognized as local directories.
@@ -142,17 +142,17 @@ instances:
       instance: {id: my-server}
       sources:
         sensors:
-          kind: drasi.standard/mock
+          kind: drasi.source/mock
           config: {dataType: {type: sensorReading}, intervalMs: 1000}
       continuousModels:
         high-temp:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [sensors]
           config:
             query: MATCH (s:SensorReading) WHERE s.temperature > 75 RETURN s.sensor_id AS id
       reactions:
         log-temps:
-          kind: drasi.standard/log
+          kind: drasi.reaction/log
           inputs: [high-temp]
   - definitionFile: graphs/monitoring.yaml
     parameters: {THRESHOLD: 30}
@@ -278,10 +278,10 @@ sources, continuous models and reactions; a bootstrap provider's or service's
 logs are read by the component's ID. A missing component of any type is a 404
 (`SOURCE_NOT_FOUND`, `CONTINUOUS_MODEL_NOT_FOUND`, `REACTION_NOT_FOUND`,
 otherwise `COMPONENT_NOT_FOUND`). Sources have `push`, a proxy to a
-`drasi.network/http-source` listener (`source_push.rs`). Refused bodies
+`drasi.source/http` listener (`source_push.rs`). Refused bodies
 return `issues`, each at its location in the definition. The Server serves no
 continuous model results: a client reads them from a reaction (for a browser or program,
-a `drasi.network/sse-reaction` and its `/events` and `/snapshot/{alias}`
+a `drasi.reaction/sse` and its `/events` and `/snapshot/{alias}`
 routes).
 
 ### Live views (Instance-Specific)
@@ -297,7 +297,7 @@ in a definition. Its inputs are the components with an open view; an input goes
 a few seconds after its last view closes, and the reaction once no view is
 open (an SSE reaction reads at least one input). It listens on loopback only and
 requires a token, new at every start (`InstanceHost::live_view_token`), held by
-the Server's own `kind: application` secret store `drasi-server.live-view-secrets`
+the Server's own `kind: drasi.secret-store/application` secret store `drasi-server.live-view-secrets`
 (also host-owned, supplied to every instance's resolver); the relay
 (`src/api/v1/handlers/live_view_handlers.rs`) presents it and is the only way a
 browser reaches the reaction. Each change of its inputs recreates it (CW-94), which ends every

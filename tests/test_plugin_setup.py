@@ -22,8 +22,8 @@ from test_plugin_origin import fixture, package, plugin_origin, replace_package
 ROOT = Path(__file__).resolve().parent.parent
 NATIVE_TRADING_CRATES = {
     "drasi-source-http", "drasi-source-postgres",
-    "drasi-bootstrap-http", "drasi-bootstrap-postgres",
-    "drasi-continuous-query",
+    "drasi-bootstrap-provider-http", "drasi-bootstrap-provider-postgres",
+    "drasi-continuous-model-query",
     "drasi-reaction-sse",
 }
 sys.modules["plugin_origin"] = plugin_origin
@@ -41,6 +41,16 @@ def executable(path, body):
 
 
 class LockedTradingPluginsTests(unittest.TestCase):
+    def test_retired_publication_pins_are_refused_before_any_install(self):
+        result = subprocess.run([
+            sys.executable, str(ROOT / "scripts/install_plugins.py"),
+            "--server-bin", "/not-executed/drasi-server",
+            "--plugins-dir", "/not-created/plugins",
+        ], text=True, capture_output=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("predate the role/kind metadata contract", result.stderr)
+        self.assertIn("build-local-plugins-debug", result.stderr)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)

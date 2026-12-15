@@ -305,11 +305,11 @@ try {
     assert.equal(sse.getQueryError('temperatures'), null);
 
     const queryEntry = {
-      name: 'temperatures', kind: 'drasi.query/indexed', version: '1', inputs: ['stations'],
+      name: 'temperatures', kind: 'drasi.continuous-model/query', version: '1', inputs: ['stations'],
       config: { query: 'MATCH (s:Station) RETURN s.stationId AS stationId', outboxCapacity: 100 },
     };
     const reactionEntry = {
-      name: 'warehouse-events', kind: 'drasi.network/sse-reaction', version: '1', inputs: ['temperatures'],
+      name: 'warehouse-events', kind: 'drasi.reaction/sse', version: '1', inputs: ['temperatures'],
       config: { host: '127.0.0.1', port: 9000, ssePath: '/warehouse', heartbeatIntervalMs: 30000 },
     };
     const status = (name, role) => ({ name, id: '7f4c1c8e-3b7a-4b9a-9a55-0d1d0c7e2f10', role, status: 'Running' });

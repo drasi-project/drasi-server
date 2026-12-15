@@ -2,7 +2,7 @@
 
 A small **geometry computation graph running inside the stock `drasi-server`
 executable**. Drag a maintenance barrier across a planned cart
-path; Drasi's Continuous Geometry (`drasi.standard/geometry`)
+path; Drasi's Continuous Geometry (`drasi.continuous-model/geometry`)
 creates an `Obstruction`; a continuous query joins the affected cart, task and
 destination. Move it away and the
 results retract.
@@ -127,12 +127,12 @@ produce visible errors.
 
 The scene plugin is built on Drasi Core's plugin SDK (`drasi-plugin-sdk`); it
 does not include the query engine, `drasi-lib` or any geometry code. The
-geometry is Drasi Core's Continuous Geometry (`drasi.standard/geometry`,
-`drasi-continuous-geometry`), configured entirely in
+geometry is Drasi Core's Continuous Geometry (`drasi.continuous-model/geometry`,
+`drasi-continuous-model-geometry`), configured entirely in
 [`server.yaml`](server.yaml). Drasi Server owns the graph and queries. The
 example's Rust tests run `server.yaml`'s definition in a DrasiLib instance with
-the plugins it names linked statically (the scene, `drasi-continuous-query`,
-`drasi-continuous-geometry` and `drasi-reaction-sse`), send commands to the
+the plugins it names linked statically (the scene, `drasi-continuous-model-query`,
+`drasi-continuous-model-geometry` and `drasi-reaction-sse`), send commands to the
 scene's HTTP listener and read results through reactions.
 
 ```text
@@ -151,7 +151,7 @@ obstacle-footprints CQ (active obstacles)                    |
     | graph-change envelopes (JourneyFootprint /             |
     | ObstacleFootprint Result nodes)                        |
     v                                                        |
-drasi.standard/geometry (withinDistance: path vs polygon,    |
+drasi.continuous-model/geometry (withinDistance: path vs polygon,    |
                          threshold = radius + clearance)     |
     | graph ChangeEnvelope: Obstruction +/~/-                |
     +------> obstructions CQ --------------------------------+
@@ -169,8 +169,8 @@ There is no runnable custom host, alternate query API, synthetic SSE producer,
 browser geometry calculation, or derived-state polling service. The plugins
 use the plugin SDK's ABI, factory metadata, configuration schemas, lifecycle
 and `GraphChangeCodec`.
-The queries are Continuous Queries (`drasi.query/indexed`). Each query's output is an
-input of the `wall-ui` SSE reaction (`drasi.network/sse-reaction`); query
+The queries are Continuous Queries (`drasi.continuous-model/query`). Each query's output is an
+input of the `wall-ui` SSE reaction (`drasi.reaction/sse`); query
 results reach the UI only through that reaction (the Server's API serves no
 results). The Continuous Geometry uses the `geo` crate for distance.
 
@@ -187,15 +187,15 @@ and reads the snapshot again after a reconnect.
 
 | Component | Input | Output / role |
 | --- | --- | --- |
-| `scene` (`move-a-wall/scene`) | HTTP `POST /commands`, not a graph input port | `out`: graph-change schema; typed scene nodes and the `SceneStatus` node, changed records only |
+| `scene` (`move-a-wall.source/scene`) | HTTP `POST /commands`, not a graph input port | `out`: graph-change schema; typed scene nodes and the `SceneStatus` node, changed records only |
 | `scene-inputs` | `in`: graph changes from `scene` | `out`: one Result node per scene entity (plain columns), including inactive objects |
 | `scene-status` | `in`: graph changes from `scene` | `out`: the source revision, last command, changed IDs and entity count |
 | `journey-footprints` | `in`: graph changes from `scene` | `out`: `JourneyFootprint` Result nodes; active journeys joined (`USES`) to their active cart: `journey_id`, `cart_id`, `points`, `radius`, `clearance` |
 | `obstacle-footprints` | `in`: graph changes from `scene` | `out`: `ObstacleFootprint` Result nodes; active obstacles: `obstacle_id`, `vertices` |
-| `geometry` (`drasi.standard/geometry`) | `in`: Result nodes from both footprint queries | `out`: graph-change schema; incrementally inserted/updated/deleted `Obstruction` relation records |
+| `geometry` (`drasi.continuous-model/geometry`) | `in`: Result nodes from both footprint queries | `out`: graph-change schema; incrementally inserted/updated/deleted `Obstruction` relation records |
 | `obstructions` | `in`: geometry graph changes | `out`: exact Continuous Geometry results for inspector/path highlighting |
 | `affected-journeys` | `in`: geometry and scene graph changes | `out`: synthetic joins `CART_TASK`, `TO_DESTINATION`, `BLOCKS`, `CAUSED_BY` enrich each obstruction with active cart, journey, destination and obstacle names |
-| `wall-ui` (`drasi.network/sse-reaction`) | `inputs`: the six CQs | SSE on `/events`; the reaction writes truthful graph changes (`ADD`/`REPLACE`/`PATCH`/`DELETE` with canonical identity); `@drasi/react` loads the canonical snapshot and applies live changes to its identity-keyed rows |
+| `wall-ui` (`drasi.reaction/sse`) | `inputs`: the six CQs | SSE on `/events`; the reaction writes truthful graph changes (`ADD`/`REPLACE`/`PATCH`/`DELETE` with canonical identity); `@drasi/react` loads the canonical snapshot and applies live changes to its identity-keyed rows |
 
 Every pipe in this table uses the same graph-change v2 schema. A query's `RETURN`
 aliases are properties of its Result nodes, whose identities are scoped to that
@@ -341,8 +341,8 @@ Run `./demo setup` with the example stopped. It:
 2. Installs the example UI's locked dependencies with local packages linked to
    their source, then type-checks and builds the UI.
 3. Runs the Server's standard `make build`, including its administration UI.
-4. Builds the scene plugin and Core's `drasi-continuous-query`,
-   `drasi-continuous-geometry` and `drasi-reaction-sse` plugins (the Core
+4. Builds the scene plugin and Core's `drasi-continuous-model-query`,
+   `drasi-continuous-model-geometry` and `drasi-reaction-sse` plugins (the Core
    plugins in their own `$CARGO_TARGET_DIR/move-a-wall-plugins` target, so the
    example's tests can link the same crates), then stages those four libraries
    in a fresh `.build/plugins`. No other Core component is built or loaded.
@@ -369,7 +369,7 @@ isolated `.build/ui/dist` runtime directory. Server logs are in
 | --- | --- |
 | 5421 | Vite: React assets and same-origin proxy only |
 | 8421 | Stock Drasi Server REST API and administration UI |
-| 8422 | `wall-ui` SSE reaction (`drasi.network/sse-reaction`), inside Server |
+| 8422 | `wall-ui` SSE reaction (`drasi.reaction/sse`), inside Server |
 | 8423 | Native scene source's input command endpoint, inside Server |
 
 ### Editing the solution

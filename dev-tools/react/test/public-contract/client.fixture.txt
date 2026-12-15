@@ -156,14 +156,14 @@ export const reactionDeployment: ReactionReference = { ...reaction, kind: 'sse',
 
 const queryEntry: QueryEntry = {
   name: 'temperatures',
-  kind: 'drasi.query/indexed',
+  kind: 'drasi.continuous-model/query',
   version: '1',
   inputs: [{ from: 'sensors', config: { nodes: ['Station'] } }, 'room-comfort'],
   config: { query: 'MATCH (s:Station) RETURN s.stationId AS stationId, s.celsius AS celsius' },
   autoStart: false,
 };
 const reactionEntry: ReactionEntry = {
-  name: reaction.id, kind: 'drasi.network/sse-reaction', inputs: ['temperatures'], config: { port: 9000 },
+  name: reaction.id, kind: 'drasi.reaction/sse', inputs: ['temperatures'], config: { port: 9000 },
 };
 export const query: Component<QueryEntry> = { name: queryEntry.name, status: 'Running', entry: queryEntry };
 export const events: Component<ReactionEntry> = { name: reaction.id, id: 'b4b4f0de', status: 'Running', entry: reactionEntry };

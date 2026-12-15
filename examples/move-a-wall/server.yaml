@@ -16,18 +16,18 @@ instances:
         id: move-a-wall
         allowExternalComponentIds: true
       defaults:
-        storage: memory
+        stateStore: memory
         pipeCapacity: 32
         snapshots:
           maxReaders: 16
           timeoutMs: 5000
       sources:
         scene:
-          kind: move-a-wall/scene
+          kind: move-a-wall.source/scene
           version: "1"
       continuousModels:
         scene-inputs:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [scene]
           bootstrap: none
           config:
@@ -41,7 +41,7 @@ instances:
             outboxCapacity: 128
         # Footprint queries: active journeys with their cart's reach, and active obstacle polygons.
         journey-footprints:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [scene]
           bootstrap: none
           config:
@@ -58,7 +58,7 @@ instances:
             result: {label: JourneyFootprint}
             outboxCapacity: 128
         obstacle-footprints:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [scene]
           bootstrap: none
           config:
@@ -70,7 +70,7 @@ instances:
             outboxCapacity: 128
         # Journey paths within cart radius + clearance of an obstacle polygon are obstructions.
         geometry:
-          kind: drasi.standard/geometry
+          kind: drasi.continuous-model/geometry
           version: "1"
           id: 00000000-0000-4000-8000-000000000002
           inputs: [journey-footprints, obstacle-footprints]
@@ -99,7 +99,7 @@ instances:
                 threshold: required_m
               copyLeft: {cart_id: cart_id}
         obstructions:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [geometry]
           config:
             query: |
@@ -110,7 +110,7 @@ instances:
             outboxCapacity: 128
         # Joins geometry's Obstruction nodes back to the scene's typed nodes.
         affected-journeys:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs:
           - {from: scene, initialState: false}
           - geometry
@@ -146,7 +146,7 @@ instances:
             outboxCapacity: 128
         # The source's last accepted command and revision.
         scene-status:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [scene]
           bootstrap: none
           config:
@@ -158,7 +158,7 @@ instances:
       reactions:
         # Sends each query's changes to the browser over SSE; events and snapshot URLs use the input names.
         wall-ui:
-          kind: drasi.network/sse-reaction
+          kind: drasi.reaction/sse
           version: "1"
           inputs: [scene-inputs, journey-footprints, obstacle-footprints, obstructions, affected-journeys, scene-status]
           config:

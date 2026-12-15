@@ -15,32 +15,29 @@
 //! DTOs for component events and logs.
 
 use chrono::{DateTime, Utc};
-use drasi_lib::{ComponentEvent, ComponentSemanticKind, ComponentStatus, LogLevel, LogMessage};
+use drasi_lib::{ComponentEvent, ComponentRole, ComponentStatus, LogLevel, LogMessage};
 use serde::{Deserialize, Serialize};
 
-/// The kind of component an event or log message is about, as DrasiLib
-/// names it (`source`, `continuousModel`, `continuousQuery`, ...).
+/// The role of the component an event or log message is about.
 #[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
-#[schema(as = ComponentType)]
+#[schema(as = ComponentRole)]
 #[serde(rename_all = "camelCase")]
-pub enum ComponentTypeDto {
+pub enum ComponentRoleDto {
     Source,
     ContinuousModel,
-    ContinuousQuery,
     Reaction,
     Service,
     BootstrapProvider,
 }
 
-impl From<ComponentSemanticKind> for ComponentTypeDto {
-    fn from(kind: ComponentSemanticKind) -> Self {
-        match kind {
-            ComponentSemanticKind::Source => Self::Source,
-            ComponentSemanticKind::ContinuousModel => Self::ContinuousModel,
-            ComponentSemanticKind::ContinuousQuery => Self::ContinuousQuery,
-            ComponentSemanticKind::Reaction => Self::Reaction,
-            ComponentSemanticKind::Service => Self::Service,
-            ComponentSemanticKind::BootstrapProvider => Self::BootstrapProvider,
+impl From<ComponentRole> for ComponentRoleDto {
+    fn from(role: ComponentRole) -> Self {
+        match role {
+            ComponentRole::Source => Self::Source,
+            ComponentRole::ContinuousModel => Self::ContinuousModel,
+            ComponentRole::Reaction => Self::Reaction,
+            ComponentRole::Service => Self::Service,
+            ComponentRole::BootstrapProvider => Self::BootstrapProvider,
         }
     }
 }
@@ -105,8 +102,9 @@ impl From<LogLevel> for LogLevelDto {
 #[serde(rename_all = "camelCase")]
 pub struct ComponentEventDto {
     pub component_id: String,
-    #[schema(value_type = ComponentType)]
-    pub component_type: ComponentTypeDto,
+    #[schema(value_type = ComponentRole)]
+    pub role: ComponentRoleDto,
+    pub kind: Option<String>,
     #[schema(value_type = ComponentStatus)]
     pub status: ComponentStatusDto,
     pub timestamp: DateTime<Utc>,
@@ -118,7 +116,8 @@ impl From<ComponentEvent> for ComponentEventDto {
     fn from(event: ComponentEvent) -> Self {
         Self {
             component_id: event.component_id.to_string(),
-            component_type: ComponentTypeDto::from(event.semantic_kind),
+            role: ComponentRoleDto::from(event.role),
+            kind: event.kind.map(|kind| kind.to_string()),
             status: ComponentStatusDto::from(event.status),
             timestamp: event.timestamp,
             message: event.message,
@@ -136,8 +135,9 @@ pub struct LogMessageDto {
     pub level: LogLevelDto,
     pub message: String,
     pub component_id: String,
-    #[schema(value_type = ComponentType)]
-    pub component_type: ComponentTypeDto,
+    #[schema(value_type = ComponentRole)]
+    pub role: ComponentRoleDto,
+    pub kind: Option<String>,
 }
 
 impl From<LogMessage> for LogMessageDto {
@@ -147,7 +147,8 @@ impl From<LogMessage> for LogMessageDto {
             level: LogLevelDto::from(message.level),
             message: message.message,
             component_id: message.component_id.to_string(),
-            component_type: ComponentTypeDto::from(message.semantic_kind),
+            role: ComponentRoleDto::from(message.role),
+            kind: None,
         }
     }
 }

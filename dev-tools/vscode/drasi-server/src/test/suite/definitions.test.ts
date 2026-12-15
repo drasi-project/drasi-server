@@ -48,7 +48,7 @@ const definitionSchema = {
       required: ['kind'],
       properties: { kind: { type: 'string' }, inputs: { type: 'array' }, config: { type: ['object', 'null'] } },
       allOf: [{
-        if: { properties: { kind: { const: 'drasi.standard/mock' } }, required: ['kind'] },
+        if: { properties: { kind: { const: 'drasi.source/mock' } }, required: ['kind'] },
         then: { properties: { config: { type: 'object', additionalProperties: false, properties: { intervalMs: { type: 'integer' } } } } },
       }],
     },
@@ -62,11 +62,11 @@ instances:
       instance: {id: demo}
       sources:
         sensors:
-          kind: drasi.standard/mock
+          kind: drasi.source/mock
           config: {intervalMs: 1000}
       continuousModels:
         hot:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [sensors]
           config: {query: MATCH (s) RETURN s}
 `;
@@ -76,12 +76,12 @@ suite('Graph definitions', () => {
     const schema = buildDrasiSchema(openapi, definitionSchema);
     assert.ok(schema.definitions[GRAPH_DEFINITION]);
     const validate = new Ajv({ strict: false, allErrors: true }).compile(schema);
-    assert.ok(validate({ apiVersion: 'drasi.io/v1', instances: [{ definition: { version: 1, sources: { a: { kind: 'drasi.standard/mock', config: { intervalMs: 5 } } } } }] }));
-    assert.ok(!validate({ apiVersion: 'drasi.io/v1', instances: [{ definition: { version: 1, sources: { a: { kind: 'drasi.standard/mock', config: { rate: 5 } } } } }] }));
-    assert.ok(validate({ version: 1, sources: { a: { kind: 'drasi.standard/mock' } } }));
+    assert.ok(validate({ apiVersion: 'drasi.io/v1', instances: [{ definition: { version: 1, sources: { a: { kind: 'drasi.source/mock', config: { intervalMs: 5 } } } } }] }));
+    assert.ok(!validate({ apiVersion: 'drasi.io/v1', instances: [{ definition: { version: 1, sources: { a: { kind: 'drasi.source/mock', config: { rate: 5 } } } } }] }));
+    assert.ok(validate({ version: 1, sources: { a: { kind: 'drasi.source/mock' } } }));
     assert.ok(!validate({ version: 1, queries: [] }));
-    assert.ok(validate({ version: 1, sources: { a: { kind: 'drasi.standard/mock', config: { intervalMs: '${env:INTERVAL}' } } } }));
-    assert.deepStrictEqual(Array.from(componentKinds(schema).keys()), ['drasi.standard/mock']);
+    assert.ok(validate({ version: 1, sources: { a: { kind: 'drasi.source/mock', config: { intervalMs: '${env:INTERVAL}' } } } }));
+    assert.deepStrictEqual(Array.from(componentKinds(schema).keys()), ['drasi.source/mock']);
   });
 
   test('Server configuration files and definition files are Drasi files', () => {
@@ -95,9 +95,9 @@ suite('Graph definitions', () => {
     const [definition] = findDefinitions(serverConfig);
     assert.strictEqual(definition.instanceId, 'demo');
     assert.deepStrictEqual(definition.entries.map((entry) => [entry.collection, entry.name]), [['sources', 'sensors'], ['continuous-models', 'hot']]);
-    assert.deepStrictEqual(definition.entries[1].entry, { kind: 'drasi.query/indexed', inputs: ['sensors'], config: { query: 'MATCH (s) RETURN s' } });
+    assert.deepStrictEqual(definition.entries[1].entry, { kind: 'drasi.continuous-model/query', inputs: ['sensors'], config: { query: 'MATCH (s) RETURN s' } });
     assert.ok(serverConfig.slice(definition.entries[0].range.start).startsWith('sensors:'));
-    const [file] = findDefinitions('version: 1\nbootstrapProviders:\n  seed: {kind: drasi.standard/mock-bootstrap}\n');
+    const [file] = findDefinitions('version: 1\nbootstrapProviders:\n  seed: {kind: drasi.bootstrap-provider/mock}\n');
     assert.strictEqual(file.instanceId, undefined);
     assert.deepStrictEqual(file.entries.map((entry) => entry.collection), ['bootstrap-providers']);
   });
@@ -115,13 +115,13 @@ suite('Graph definitions', () => {
     const lines = summarizeChange({
       revision: 2, fromRevision: 1, requestId: 'r',
       operations: [
-        { op: 'added', record: { record: 'component', id: 'c1', name: 'hot', role: 'continuousModel', kind: 'drasi.query/indexed' } },
+        { op: 'added', record: { record: 'component', id: 'c1', name: 'hot', role: 'continuousModel', kind: 'drasi.continuous-model/query' } },
         { op: 'added', record: { record: 'connection', producer: 's1', outputPort: 'out', subscriber: 'c1', inputPort: 'in' } },
         { op: 'added', record: { record: 'resource', id: 'processing/c1' } },
       ],
     }, new Map([['s1', 'sensors']]));
     assert.deepStrictEqual(lines, [
-      'Added continuous model hot (drasi.query/indexed)',
+      'Added continuous model hot (drasi.continuous-model/query)',
       'Connected sensors.out → hot.in',
       'Added 1 derived resource',
     ]);

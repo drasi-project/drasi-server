@@ -42,7 +42,7 @@ use crate::plugin_operations::PluginOperations;
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginInfo {
-    /// Unique plugin identifier (e.g., "source/postgres").
+    /// Unique plugin identifier (e.g., "source-postgres@0.11.3").
     pub id: String,
     /// Path to the plugin binary.
     pub file_path: PathBuf,
@@ -534,7 +534,7 @@ impl PluginOrchestrator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use drasi_host_sdk::plugin_types::PluginCategory;
+    use drasi_contracts::Role;
 
     #[tokio::test]
     async fn test_orchestrator_creation() {
@@ -597,11 +597,11 @@ mod tests {
 
         let records = vec![
             StartupPluginRecord {
-                plugin_id: "source/mock".to_string(),
-                file_path: PathBuf::from("libdrasi_source_mock.so"),
+                plugin_id: "mock@0.5.0".to_string(),
+                file_path: PathBuf::from("libdrasi_mock.so"),
                 kinds: vec![PluginKindEntry {
-                    category: PluginCategory::Component,
-                    kind: "mock".to_string(),
+                    role: Role::Source,
+                    kind: "drasi.source/mock".to_string(),
                     config_version: "1.0.0".to_string(),
                     config_schema_name: "MockSourceConfig".to_string(),
                     display_name: None,
@@ -612,11 +612,11 @@ mod tests {
                 sdk_version: "0.1.0".to_string(),
             },
             StartupPluginRecord {
-                plugin_id: "reaction/log".to_string(),
+                plugin_id: "reaction-log@0.3.0".to_string(),
                 file_path: PathBuf::from("libdrasi_reaction_log.so"),
                 kinds: vec![PluginKindEntry {
-                    category: PluginCategory::Component,
-                    kind: "log".to_string(),
+                    role: Role::Reaction,
+                    kind: "drasi.reaction/log".to_string(),
                     config_version: "1.0.0".to_string(),
                     config_schema_name: "LogReactionConfig".to_string(),
                     display_name: None,
@@ -636,22 +636,22 @@ mod tests {
 
         // Verify individual plugin info
         let mock_info = orchestrator
-            .get_plugin_info("source/mock")
+            .get_plugin_info("mock@0.5.0")
             .await
-            .expect("source/mock exists");
+            .expect("mock exists");
         assert_eq!(mock_info.plugin_version, "0.5.0");
         assert_eq!(mock_info.sdk_version, "0.1.0");
         assert_eq!(mock_info.status, PluginStatus::Loaded);
         assert_eq!(mock_info.kinds.len(), 1);
-        assert_eq!(mock_info.kinds[0].kind, "mock");
+        assert_eq!(mock_info.kinds[0].kind, "drasi.source/mock");
         assert_eq!(mock_info.dependent_count, 0);
 
         let log_info = orchestrator
-            .get_plugin_info("reaction/log")
+            .get_plugin_info("reaction-log@0.3.0")
             .await
-            .expect("reaction/log exists");
+            .expect("reaction-log exists");
         assert_eq!(log_info.plugin_version, "0.3.0");
-        assert_eq!(log_info.kinds[0].kind, "log");
+        assert_eq!(log_info.kinds[0].kind, "drasi.reaction/log");
     }
 
     #[tokio::test]
@@ -722,8 +722,8 @@ mod tests {
             plugin_id: "source/test".to_string(),
             file_path: PathBuf::from("libdrasi_source_test.so"),
             kinds: vec![PluginKindEntry {
-                category: PluginCategory::Component,
-                kind: "test".to_string(),
+                role: Role::Source,
+                kind: "drasi.source/test".to_string(),
                 config_version: "1.0.0".to_string(),
                 config_schema_name: "TestConfig".to_string(),
                 display_name: None,

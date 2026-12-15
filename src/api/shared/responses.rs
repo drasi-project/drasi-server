@@ -58,6 +58,17 @@ pub struct InstanceRuntimeInfo {
     pub converged: bool,
     /// The running state of each component.
     pub components: Vec<ComponentRuntimeStatus>,
+    /// Declared state stores, secret stores and identity providers.
+    pub resources: Vec<ResourceRuntimeInfo>,
+}
+
+/// A declared runtime resource and the role and kind of its factory.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceRuntimeInfo {
+    pub name: String,
+    pub role: String,
+    pub kind: String,
 }
 
 /// HATEOAS links for an instance

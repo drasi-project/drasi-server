@@ -118,7 +118,7 @@ describe('app-owned setup using the built package', () => {
     let reads = 0;
     fetcher.mockImplementation((input, init) => {
       if (String(input).endsWith('/continuous-models/watchlist-query/status') && ++reads < 3) {
-        return Promise.resolve(json({ success: true, data: { name: 'watchlist-query', role: 'continuousQuery' } }));
+        return Promise.resolve(json({ success: true, data: { name: 'watchlist-query', role: 'continuousModel', continuousQuery: true } }));
       }
       return original(input, init);
     });
@@ -227,7 +227,7 @@ describe('app-owned setup using the built package', () => {
       backend.queries.delete('watchlist-query');
       const query = backend.queries.get('portfolio-query')!;
       if (kind === 'text') query.config.query = 'MATCH (x) RETURN x';
-      if (kind === 'kind') query.kind = 'drasi.query/other';
+      if (kind === 'kind') query.kind = 'drasi.continuous-model/other';
       if (kind === 'source-order') query.inputs = [...query.inputs!].reverse();
       if (kind === 'join') query.config.joins = [];
       if (kind === 'reaction-port') backend.reaction!.config.port = 9999;

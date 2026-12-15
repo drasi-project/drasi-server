@@ -16,12 +16,12 @@
 
 pub use drasi_host_sdk::plugin_registry::PluginRegistry;
 
-/// Registers the plugins linked into the Server: the RocksDB index provider
-/// (`drasi.rocksdb/indexes`), so that a definition's `storage` can name it
+/// Registers the plugins linked into the Server: the RocksDB state store
+/// (`drasi.state-store/rocksdb`), so that a definition's `stateStores` can name it
 /// without a plugin library.
 pub fn register_core_plugins(registry: &mut PluginRegistry) -> anyhow::Result<()> {
     let library = drasi_host_sdk::plugins::PluginLibrary::from_definition(
-        drasi_index_rocksdb::provider::plugin()?,
+        drasi_state_store_rocksdb::provider::plugin()?,
     )?;
     registry.register_plugin(library)?;
     Ok(())

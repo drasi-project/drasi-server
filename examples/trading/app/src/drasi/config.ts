@@ -56,10 +56,10 @@ export const TRADING_QUERIES: TradingQueryDefinition[] = ALL_QUERIES.map(({ id, 
 }));
 export const TRADING_QUERY_IDS = TRADING_QUERIES.map(query => query.id);
 
-/** A query's definition entry: a Continuous Query (`drasi.query/indexed`). */
+/** A query's definition entry: a Continuous Query (`drasi.continuous-model/query`). */
 export function tradingQueryEntry(query: TradingQueryDefinition) {
   return {
-    kind: 'drasi.query/indexed',
+    kind: 'drasi.continuous-model/query',
     description: query.description,
     inputs: [...query.inputs],
     config: {
@@ -78,7 +78,7 @@ export function tradingQueryEntry(query: TradingQueryDefinition) {
 export const TRADING_REACTION = {
   id: 'sse-stream',
   entry: {
-    kind: 'drasi.network/sse-reaction',
+    kind: 'drasi.reaction/sse',
     inputs: TRADING_QUERY_IDS,
     config: {
       host: environment('VITE_TRADING_SSE_HOST') ?? '127.0.0.1',

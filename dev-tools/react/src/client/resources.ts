@@ -77,7 +77,7 @@ const statuses: readonly ComponentStatus[] = [
 ];
 
 /** The kind of the Server's SSE reaction plugin, the one reaction this client reads from. */
-export const SSE_REACTION_KIND = 'drasi.network/sse-reaction';
+export const SSE_REACTION_KIND = 'drasi.reaction/sse';
 
 function isOptionalString(value: unknown): boolean {
   return value === undefined || typeof value === 'string';

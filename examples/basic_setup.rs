@@ -24,7 +24,7 @@ const DEFINITION: &str = r#"
 version: 1
 sources:
   vehicle-location-source:
-    kind: drasi.standard/mock
+    kind: drasi.source/mock
     config:
       intervalMs: 5000
       dataType:
@@ -32,7 +32,7 @@ sources:
         sensorCount: 10
 continuousModels:
   available-drivers-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [vehicle-location-source]
     config:
       query: |
@@ -41,7 +41,7 @@ continuousModels:
         RETURN elementId(d) AS driverId, d.driver_name AS driverName,
                d.latitude AS lat, d.longitude AS lng, d.status AS status
   pending-orders-query:
-    kind: drasi.query/indexed
+    kind: drasi.continuous-model/query
     inputs: [vehicle-location-source]
     config:
       query: |
@@ -51,7 +51,7 @@ continuousModels:
                o.restaurant AS restaurant, o.delivery_address AS address
 reactions:
   driver-availability-logger:
-    kind: drasi.standard/log
+    kind: drasi.reaction/log
     inputs: [available-drivers-query]
 "#;
 

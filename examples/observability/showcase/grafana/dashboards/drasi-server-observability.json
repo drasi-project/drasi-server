@@ -162,7 +162,7 @@
             "type": "prometheus",
             "uid": "drasi-prometheus"
           },
-          "expr": "sum by (component_name) (rate(drasi_query_events_processed[$__rate_interval]) * on (query_id) group_left (component_name) label_replace(max by (component_id, component_name) (drasi_component_info{component_kind=\"query\"} == 1), \"query_id\", \"$1\", \"component_id\", \"(.*)\"))",
+          "expr": "sum by (component_name) (rate(drasi_query_events_processed[$__rate_interval]) * on (query_id) group_left (component_name) label_replace(max by (component_id, component_name) (drasi_component_info{component_role=\"continuousModel\",component_kind=\"drasi.continuous-model/query\"} == 1), \"query_id\", \"$1\", \"component_id\", \"(.*)\"))",
           "legendFormat": "{{component_name}}",
           "range": true,
           "instant": false
@@ -217,7 +217,7 @@
             "type": "prometheus",
             "uid": "drasi-prometheus"
           },
-          "expr": "sum by (component_name, change_kind) (rate(drasi_query_results_emitted[$__rate_interval]) * on (query_id) group_left (component_name) label_replace(max by (component_id, component_name) (drasi_component_info{component_kind=\"query\"} == 1), \"query_id\", \"$1\", \"component_id\", \"(.*)\"))",
+          "expr": "sum by (component_name, change_kind) (rate(drasi_query_results_emitted[$__rate_interval]) * on (query_id) group_left (component_name) label_replace(max by (component_id, component_name) (drasi_component_info{component_role=\"continuousModel\",component_kind=\"drasi.continuous-model/query\"} == 1), \"query_id\", \"$1\", \"component_id\", \"(.*)\"))",
           "legendFormat": "{{component_name}} {{change_kind}}",
           "range": true,
           "instant": false
@@ -283,7 +283,7 @@
             "type": "prometheus",
             "uid": "drasi-prometheus"
           },
-          "expr": "sum(rate(drasi_component_inputs_processed{component_kind=\"reaction\",completion=\"handled\"}[$__rate_interval]))",
+          "expr": "sum(rate(drasi_component_inputs_processed{component_role=\"reaction\",completion=\"handled\"}[$__rate_interval]))",
           "legendFormat": "deliveries to the reaction/s",
           "range": true,
           "instant": false
@@ -338,7 +338,7 @@
             "type": "prometheus",
             "uid": "drasi-prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (component_name, le) (rate(drasi_query_engine_duration_bucket{phase=\"steady\"}[$__rate_interval]) * on (query_id) group_left (component_name) label_replace(max by (component_id, component_name) (drasi_component_info{component_kind=\"query\"} == 1), \"query_id\", \"$1\", \"component_id\", \"(.*)\")))",
+          "expr": "histogram_quantile(0.5, sum by (component_name, le) (rate(drasi_query_engine_duration_bucket{phase=\"steady\"}[$__rate_interval]) * on (query_id) group_left (component_name) label_replace(max by (component_id, component_name) (drasi_component_info{component_role=\"continuousModel\",component_kind=\"drasi.continuous-model/query\"} == 1), \"query_id\", \"$1\", \"component_id\", \"(.*)\")))",
           "legendFormat": "{{component_name}} p50",
           "range": true,
           "instant": false
@@ -349,7 +349,7 @@
             "type": "prometheus",
             "uid": "drasi-prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (component_name, le) (rate(drasi_query_engine_duration_bucket{phase=\"steady\"}[$__rate_interval]) * on (query_id) group_left (component_name) label_replace(max by (component_id, component_name) (drasi_component_info{component_kind=\"query\"} == 1), \"query_id\", \"$1\", \"component_id\", \"(.*)\")))",
+          "expr": "histogram_quantile(0.95, sum by (component_name, le) (rate(drasi_query_engine_duration_bucket{phase=\"steady\"}[$__rate_interval]) * on (query_id) group_left (component_name) label_replace(max by (component_id, component_name) (drasi_component_info{component_role=\"continuousModel\",component_kind=\"drasi.continuous-model/query\"} == 1), \"query_id\", \"$1\", \"component_id\", \"(.*)\")))",
           "legendFormat": "{{component_name}} p95",
           "range": true,
           "instant": false
@@ -404,7 +404,7 @@
             "type": "prometheus",
             "uid": "drasi-prometheus"
           },
-          "expr": "max by (component_name) (max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"to_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_kind=\"query\"} == 1)) * on (queue_id) group_left drasi_queue_depth)",
+          "expr": "max by (component_name) (max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"to_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_role=\"continuousModel\",component_kind=\"drasi.continuous-model/query\"} == 1)) * on (queue_id) group_left drasi_queue_depth)",
           "legendFormat": "{{component_name}} input",
           "range": true,
           "instant": false
@@ -415,7 +415,7 @@
             "type": "prometheus",
             "uid": "drasi-prometheus"
           },
-          "expr": "max by (component_name) (max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"from_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_kind=\"query\"} == 1)) * on (queue_id) group_left drasi_queue_depth)",
+          "expr": "max by (component_name) (max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"from_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_role=\"continuousModel\",component_kind=\"drasi.continuous-model/query\"} == 1)) * on (queue_id) group_left drasi_queue_depth)",
           "legendFormat": "{{component_name}} output",
           "range": true,
           "instant": false
@@ -426,7 +426,7 @@
             "type": "prometheus",
             "uid": "drasi-prometheus"
           },
-          "expr": "max by (queue_id) (drasi_queue_depth unless on (queue_id) (max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"to_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_kind=\"query\"} == 1)) or max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"from_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_kind=\"query\"} == 1))))",
+          "expr": "max by (queue_id) (drasi_queue_depth unless on (queue_id) (max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"to_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_role=\"continuousModel\",component_kind=\"drasi.continuous-model/query\"} == 1)) or max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"from_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_role=\"continuousModel\",component_kind=\"drasi.continuous-model/query\"} == 1))))",
           "legendFormat": "{{queue_id}}",
           "range": true,
           "instant": false
@@ -481,7 +481,7 @@
             "type": "prometheus",
             "uid": "drasi-prometheus"
           },
-          "expr": "max by (component_name) (max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"to_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_kind=\"query\"} == 1)) * on (queue_id) group_left drasi_queue_depth_max)",
+          "expr": "max by (component_name) (max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"to_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_role=\"continuousModel\",component_kind=\"drasi.continuous-model/query\"} == 1)) * on (queue_id) group_left drasi_queue_depth_max)",
           "legendFormat": "{{component_name}} input",
           "range": true,
           "instant": false
@@ -492,7 +492,7 @@
             "type": "prometheus",
             "uid": "drasi-prometheus"
           },
-          "expr": "max by (component_name) (max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"from_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_kind=\"query\"} == 1)) * on (queue_id) group_left drasi_queue_depth_max)",
+          "expr": "max by (component_name) (max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"from_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_role=\"continuousModel\",component_kind=\"drasi.continuous-model/query\"} == 1)) * on (queue_id) group_left drasi_queue_depth_max)",
           "legendFormat": "{{component_name}} output",
           "range": true,
           "instant": false
@@ -503,7 +503,7 @@
             "type": "prometheus",
             "uid": "drasi-prometheus"
           },
-          "expr": "max by (queue_id) (drasi_queue_depth_max unless on (queue_id) (max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"to_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_kind=\"query\"} == 1)) or max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"from_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_kind=\"query\"} == 1))))",
+          "expr": "max by (queue_id) (drasi_queue_depth_max unless on (queue_id) (max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"to_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_role=\"continuousModel\",component_kind=\"drasi.continuous-model/query\"} == 1)) or max by (queue_id, component_name) (label_replace(drasi_queue_edge_info == 1, \"component_id\", \"$1\", \"from_component_id\", \"(.*)\") * on (component_id) group_left (component_name) max by (component_id, component_name) (drasi_component_info{component_role=\"continuousModel\",component_kind=\"drasi.continuous-model/query\"} == 1))))",
           "legendFormat": "{{queue_id}}",
           "range": true,
           "instant": false

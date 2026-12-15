@@ -4,4 +4,5 @@ instances:
       version: 1
       sources:
         demo:
-          kind: drasi.standard/mock
+          kind: drasi.source/mock
+          config: {intervalMs: "${env:INTERVAL_MS}"}

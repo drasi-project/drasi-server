@@ -16,7 +16,8 @@ use drasi_lib::{
     error::{DrasiError, OperationFailures},
     graph::{
         Component, ComponentBatch, ConstructedComponent, GraphError, ResourceCleanup,
-        ResourceHandle, ResourceId, ResourceOwnership, ResourceRole, ResourceSpecification, Source,
+        ResourceHandle, ResourceId, ResourceOwnership, ResourcePurpose, ResourceSpecification,
+        Source,
     },
     management::{
         AcceptanceReceipt, AcceptedComponentCreation, CommittedConfiguration,
@@ -411,7 +412,7 @@ async fn normal_source_log_sse_shutdown(owned_logging: bool) -> Result<()> {
     let component_id = core.component_by_name(&name("input")?)?.id().clone();
     let key = ComponentLogKey::new(
         "normal-log-sse",
-        drasi_lib::ComponentSemanticKind::Source,
+        drasi_lib::ComponentRole::Source,
         component_id.clone(),
     );
     let (_, mut independent_logs) = logging.registry().subscribe_by_key(&key).await;
@@ -446,7 +447,7 @@ async fn normal_source_log_sse_shutdown(owned_logging: bool) -> Result<()> {
         "normal SSE is responsive",
         "normal-log-sse",
         component_id.clone(),
-        drasi_lib::ComponentSemanticKind::Source,
+        drasi_lib::ComponentRole::Source,
     )));
     timeout(WAIT, async {
         let mut bytes = Vec::new();
@@ -464,7 +465,7 @@ async fn normal_source_log_sse_shutdown(owned_logging: bool) -> Result<()> {
                     .context("missing SSE log payload")?;
                 let payload: serde_json::Value = serde_json::from_str(data)?;
                 assert_eq!(payload["componentId"], component_id.as_str());
-                assert_eq!(payload["componentType"], "source");
+                assert_eq!(payload["role"], "source");
                 assert_eq!(payload["level"], "Info");
                 return Ok::<_, anyhow::Error>(());
             }
@@ -492,7 +493,7 @@ async fn normal_source_log_sse_shutdown(owned_logging: bool) -> Result<()> {
             "independent subscription survives",
             "normal-log-sse",
             component_id.clone(),
-            drasi_lib::ComponentSemanticKind::Source,
+            drasi_lib::ComponentRole::Source,
         )));
         timeout(WAIT, async {
             loop {
@@ -587,7 +588,7 @@ async fn source_log_sse_shutdown_is_server_local() -> Result<()> {
         "B remains subscribed",
         "log-server-b",
         component_b.clone(),
-        drasi_lib::ComponentSemanticKind::Source,
+        drasi_lib::ComponentRole::Source,
     )));
     for body in [&mut body_b, &mut legacy] {
         timeout(WAIT, async {
@@ -734,10 +735,11 @@ fn with_gated_input(
     control: Arc<Control>,
     query: Option<&str>,
 ) -> DrasiLibBuilder {
-    let mut definition = "version: 1\nsources:\n  input: {kind: application}\n".to_string();
+    let mut definition =
+        "version: 1\nsources:\n  input: {kind: drasi.source/application}\n".to_string();
     if let Some(query) = query {
         definition.push_str(&format!(
-            "continuousModels:\n  items:\n    kind: drasi.query/indexed\n    bootstrap: none\n    inputs: [input]\n    config: {{query: {}}}\n",
+            "continuousModels:\n  items:\n    kind: drasi.continuous-model/query\n    bootstrap: none\n    inputs: [input]\n    config: {{query: {}}}\n",
             serde_json::to_string(query).expect("query text")
         ));
     }
@@ -917,13 +919,14 @@ fn controlled_core_builder_with(
     let resources = ComponentBatch::builder()
         .declare_resource(ResourceSpecification {
             id: resource_id.clone(),
-            role: ResourceRole::StateStore,
+            purpose: ResourcePurpose::StateStore,
             ownership: ResourceOwnership::Graph,
             binding: "lifecycle-test-resource".into(),
         })?
         .provide_resource(
             resource_id,
-            ResourceHandle::new(ResourceRole::StateStore, resource.clone()).with_cleanup(resource),
+            ResourceHandle::new(ResourcePurpose::StateStore, resource.clone())
+                .with_cleanup(resource),
         )?
         .build()?;
     // The test resource is process-local: the Host SDK's resolver, which a
@@ -1567,7 +1570,7 @@ async fn owned_capture_survives_rollback_and_cancelled_wait() -> Result<()> {
     let component_id = timeout(WAIT, ready).await??;
     let key = ComponentLogKey::new(
         "owned-capture",
-        drasi_lib::ComponentSemanticKind::Source,
+        drasi_lib::ComponentRole::Source,
         component_id.clone(),
     );
     {
@@ -1581,7 +1584,7 @@ async fn owned_capture_survives_rollback_and_cancelled_wait() -> Result<()> {
         "capture retained during construction rollback",
         "owned-capture",
         component_id.clone(),
-        drasi_lib::ComponentSemanticKind::Source,
+        drasi_lib::ComponentRole::Source,
     )));
     release.send(()).expect("construction remains owned");
     notified(&control.stop_entered).await?;
@@ -1596,7 +1599,7 @@ async fn owned_capture_survives_rollback_and_cancelled_wait() -> Result<()> {
         "capture retained after cancelled cleanup wait",
         "owned-capture",
         component_id.clone(),
-        drasi_lib::ComponentSemanticKind::Source,
+        drasi_lib::ComponentRole::Source,
     )));
     control.stop_release.add_permits(1);
     let error = timeout(WAIT, operation.wait_until(Instant::now() + WAIT))
@@ -1989,7 +1992,7 @@ fn pending_two_core_builder(
     let constructed = control.clone();
     Ok(crate::DrasiServerBuilder::new()
         .with_id("builder-first")
-        .with_definition_yaml("version: 1\nsources:\n  input: {kind: application}\n")
+        .with_definition_yaml("version: 1\nsources:\n  input: {kind: drasi.source/application}\n")
         .with_application_component("input", move |context: ApplicationContext| {
             constructed.constructors.fetch_add(1, Ordering::SeqCst);
             let (inner, _) = ApplicationSource::channel_for(

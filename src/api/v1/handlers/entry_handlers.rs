@@ -180,11 +180,15 @@ pub struct ComponentRuntimeStatus {
     /// The component's UUID.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
-    /// What the component is, as the graph reports it: `source`,
-    /// `continuousQuery`, `continuousModel` (or the kind a continuous model
-    /// declares), `reaction`, `service` or `bootstrapProvider`.
+    /// Its graph role: `source`, `continuousModel`, `reaction`, `service`
+    /// or `bootstrapProvider`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
+    /// Its factory kind; null for an application component without a factory.
+    pub kind: Option<String>,
+    /// True only when the component's descriptor declares query behavior.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub continuous_query: bool,
     /// Its lifecycle status; absent while the graph has not built it yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<ComponentStatus>,
@@ -646,18 +650,29 @@ pub(crate) async fn status(
     let definition = exported(&core).await?;
     let (name, entry) =
         find(&definition, collection, &path.id).ok_or_else(|| collection.not_found(&path.id))?;
-    let mut status = runtime_status(&core)
+    let mut status = if let Some(status) = runtime_status(&core)
         .await?
         .into_iter()
         .find(|status| status.name == name)
-        .unwrap_or(ComponentRuntimeStatus {
+    {
+        status
+    } else {
+        let desired = core.desired_configuration()?.desired;
+        ComponentRuntimeStatus {
             name: name.clone(),
             id: entry.id.as_ref().map(ToString::to_string),
-            role: None,
+            role: Some(collection.section().role().as_str().to_string()),
+            kind: Some(entry.kind.clone()),
+            continuous_query: desired.topology.components.iter().any(|component| {
+                component.name.as_str() == name
+                    && component.role == drasi_lib::ComponentRole::ContinuousModel
+                    && component.descriptor.is_continuous_query()
+            }),
             status: None,
             error_message: None,
             owner: None,
-        });
+        }
+    };
     if status.error_message.is_none() && matches!(status.status, Some(ComponentStatus::Error)) {
         if let Ok(component) = drasi_lib::ComponentName::try_new(name.as_str()) {
             status.error_message = match collection {
@@ -688,7 +703,8 @@ pub(crate) async fn runtime_status(
     core: &DrasiLib,
 ) -> Result<Vec<ComponentRuntimeStatus>, ErrorResponse> {
     let snapshot = core.graph().await?;
-    let configuration = core.desired_configuration()?.desired.configuration;
+    let desired = core.desired_configuration()?.desired;
+    let configuration = &desired.configuration;
     let mut statuses: Vec<_> = snapshot
         .nodes
         .iter()
@@ -701,7 +717,13 @@ pub(crate) async fn runtime_status(
             Some(ComponentRuntimeStatus {
                 name: name.to_string(),
                 id: id.map(ToString::to_string),
-                role: node.kind.map(|kind| kind.as_str().to_string()),
+                role: node.role.map(|role| role.as_str().to_string()),
+                kind: node.kind.as_ref().map(ToString::to_string),
+                continuous_query: desired.topology.components.iter().any(|component| {
+                    Some(component.descriptor.id()) == id
+                        && component.role == drasi_lib::ComponentRole::ContinuousModel
+                        && component.descriptor.is_continuous_query()
+                }),
                 status: Some(node.status),
                 error_message: None,
                 owner: id.and_then(|id| configuration.owner(id)).map(str::to_owned),

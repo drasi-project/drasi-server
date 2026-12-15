@@ -35,12 +35,12 @@ instances:
       instance:
         id: trading-server
       defaults:
-        storage: memory
+        stateStore: memory
         pipeCapacity: 32
         bootstrapPipeCapacity: 8
       sources:
         price-feed:
-          kind: drasi.network/http-source
+          kind: drasi.source/http
           bootstrap:
             provider: price-feed-bootstrap
           config:
@@ -50,7 +50,7 @@ instances:
             port: ${env:DRASI_HTTP_PRICE_FEED_PORT:-9100}
             timeoutMs: 10000
         postgres-stocks:
-          kind: drasi.postgres/changes
+          kind: drasi.source/postgres-changes
           bootstrap:
             provider: postgres-stocks-bootstrap
           config:
@@ -76,7 +76,7 @@ instances:
             ioTimeoutMs: 10000
             feedbackIntervalMs: 1000
         postgres-broker:
-          kind: drasi.postgres/changes
+          kind: drasi.source/postgres-changes
           bootstrap:
             provider: postgres-broker-bootstrap
           config:
@@ -101,7 +101,7 @@ instances:
             feedbackIntervalMs: 1000
       bootstrapProviders:
         price-feed-bootstrap:
-          kind: drasi.network/http-bootstrap
+          kind: drasi.bootstrap-provider/http
           config:
             settings:
               endpoints:
@@ -123,7 +123,7 @@ instances:
               maxRetries: 2
               retryDelayMs: 100
         postgres-stocks-bootstrap:
-          kind: drasi.postgres/snapshot
+          kind: drasi.bootstrap-provider/postgres-snapshot
           config:
             host: ${env:POSTGRES_HOST:-localhost}
             port: ${env:POSTGRES_PORT:-5632}
@@ -137,7 +137,7 @@ instances:
             - {table: portfolio, keyColumns: [id]}
             - {table: watchlist, keyColumns: [id]}
         postgres-broker-bootstrap:
-          kind: drasi.postgres/snapshot
+          kind: drasi.bootstrap-provider/postgres-snapshot
           config:
             host: ${env:POSTGRES_HOST:-localhost}
             port: ${env:POSTGRES_PORT:-5632}

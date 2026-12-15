@@ -307,7 +307,7 @@ export class SyntheticTrading {
       if (!this.queries.has(query[1])) return { status: 404, body: { code: 'CONTINUOUS_MODEL_NOT_FOUND', message: 'Not found' } };
       if (query[2] === '/status') {
         return ok({
-          name: query[1], id: componentId(query[1]), role: 'continuousQuery',
+          name: query[1], id: componentId(query[1]), role: 'continuousModel', continuousQuery: true,
           status: this.queryStatuses.get(query[1]) ?? 'Running',
         });
       }

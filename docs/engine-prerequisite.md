@@ -48,7 +48,7 @@ It preserves the released zero-argument
 | `drasi-query-cypher` | 0.3.6 | `../drasi-core/query-cypher`, same checkout |
 | `drasi-lib` | 0.8.9 | Unchanged crates.io package |
 | Host SDK / plugin SDK / FFI primitives | 0.10.0 | Unchanged crates.io packages |
-| `drasi-index-rocksdb` | 0.5.8 | Unchanged crates.io package |
+| `drasi-state-store-rocksdb` | 0.5.8 | Unchanged crates.io package |
 | `drasi-query-gql` | 0.3.6 | Unchanged crates.io package, using the shared AST |
 | Trading plugin C ABI | 0.11.0 | Unchanged signed artifacts; not the SDK crate version |
 

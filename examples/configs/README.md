@@ -80,17 +80,25 @@ Complete real-world use case examples.
 
 ## Running Examples
 
+Build matching local libraries first with `make build-local-plugins-debug`.
+These recovery-branch examples disable automatic registry installs: the old
+published binaries do not implement the current metadata contract.
+
 Each example can be run with:
 
 ```bash
-cargo run -- --config examples/configs/<folder>/<filename>.yaml
+cargo run -- --plugins-dir target/debug/plugins --skip-verification --config examples/configs/<folder>/<filename>.yaml
 ```
 
 For example:
 
 ```bash
-cargo run -- --config examples/configs/01-fundamentals/hello-world.yaml
+cargo run -- --plugins-dir target/debug/plugins --skip-verification --config examples/configs/01-fundamentals/hello-world.yaml
 ```
+
+The explicit verification override is only for the trusted, unsigned libraries
+you just built locally. The configurations keep signature verification enabled;
+do not use the override with untrusted plugins or a production deployment.
 
 ## Configuration Reference
 
@@ -109,27 +117,27 @@ instances:
       version: 1
       instance:
         id: my-instance
-      storage:                     # Named stores; `memory` always exists
+      stateStores:                     # Named stores; `memory` always exists
         indexes:
-          kind: drasi.rocksdb/indexes
+          kind: drasi.state-store/rocksdb
           config: {path: ./data/indexes}
       defaults:
-        storage: indexes
+        stateStore: indexes
       sources:
         my-source:
-          kind: drasi.standard/mock          # The plugin's kind
+          kind: drasi.source/mock          # The plugin's kind
           config:                            # The plugin's own settings
             dataType: {type: sensorReading}
             intervalMs: 1000
       continuousModels:
         my-query:
-          kind: drasi.query/indexed
+          kind: drasi.continuous-model/query
           inputs: [my-source]                # What the component reads, by name
           config:
             query: MATCH (s:SensorReading) RETURN s.sensor_id AS id, s.temperature AS temperature
       reactions:
         my-logger:
-          kind: drasi.standard/log
+          kind: drasi.reaction/log
           inputs: [my-query]
           config:
             defaultTemplate:

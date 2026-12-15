@@ -5,12 +5,12 @@ stored-procedure reaction inside one Server instance. The queries have
 different filters and both read the one source.
 
 `server.yaml` holds the instance's graph definition; edit it like any other
-definition. The source (`drasi.mysql/transactions`) names its bootstrap provider
-(`mysql-source-bootstrap`, `drasi.mysql/coordinated-bootstrap`), and the
-reaction (`mysql-procedures`, `drasi.mysql/storedproc`) reads both queries.
+definition. The source (`drasi.source/mysql-transactions`) names its bootstrap provider
+(`mysql-source-bootstrap`, `drasi.bootstrap-provider/mysql-coordinated`), and the
+reaction (`mysql-procedures`, `drasi.reaction/mysql-storedproc`) reads both queries.
 
 The source's progress and the reaction's delivery tracking are kept in the
-persistent store `main` (`drasi.rocksdb/indexes`, under `./data/mysql`).
+persistent store `main` (`drasi.state-store/rocksdb`, under `./data/mysql`).
 Persistent data is keyed by its owner's ID, so the instance also has a
 persistent configuration store (`configurationStore`), which keeps the
 component IDs across restarts: the definition seeds it on the first start,
@@ -26,8 +26,8 @@ libraries are required; rebuilding Server alone does not update them. From
 ```sh
 cargo build --offline --locked --manifest-path ../drasi-core/Cargo.toml \
   -p drasi-source-mysql \
-  -p drasi-bootstrap-mysql \
-  -p drasi-continuous-query \
+  -p drasi-bootstrap-provider-mysql \
+  -p drasi-continuous-model-query \
   -p drasi-reaction-storedproc-mysql \
   -p drasi-reaction-sse --features dynamic-plugin
 cargo build --offline --locked --bin drasi-server
@@ -43,8 +43,8 @@ upper snake case, for example `DRASI_MYSQL_SSL_MODE`.
 
 The source selects `items` and starts from a coordinated snapshot
 (`startFrom: snapshot`); the bootstrap provider gives each query its initial
-rows. Only `drasi.mysql/transactions` pairs with a coordinated bootstrap
-provider: `drasi.mysql/changes` refuses `startFrom: snapshot`. The reaction's
+rows. Only `drasi.source/mysql-transactions` pairs with a coordinated bootstrap
+provider: `drasi.source/mysql-changes` refuses `startFrom: snapshot`. The reaction's
 templates are parameter-only, for example:
 
 ```text
@@ -52,7 +52,7 @@ CALL effect({{param output.alias}},{{param operation}},{{param after.id}},{{para
 ```
 
 See the [source](../../../drasi-core/components/sources/mysql/README.md),
-[bootstrap](../../../drasi-core/components/bootstrap/mysql/README.md)
+[bootstrap](../../../drasi-core/components/bootstrap-providers/mysql/README.md)
 and [reaction](../../../drasi-core/components/reactions/storedproc-mysql/README.md)
 guides for full connection, retention, locking and delivery contracts.
 
