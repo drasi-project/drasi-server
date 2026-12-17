@@ -64,6 +64,8 @@ drasi-plugin-sdk = { git = "https://github.com/drasi-project/drasi-core.git", br
 # Host SDK for dynamic plugin loading
 drasi-host-sdk = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery", features = ["registry", "fetcher", "watcher", "otel-context"] }
 drasi-instance-host = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
+# The built-in bridge, linked statically (`register_core_plugins`)
+drasi-bridge = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 oci-client = "0.16"
 # The process-wide TLS provider the registry and fetcher clients use
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
@@ -138,7 +140,6 @@ drasi-bootstrap-provider-mssql = { git = "https://github.com/drasi-project/drasi
 drasi-bootstrap-provider-mysql = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-bootstrap-provider-postgres = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-bootstrap-provider-sqlite = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
-drasi-reaction-bridge = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-reaction-capture = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-reaction-grpc = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-reaction-http = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
@@ -147,7 +148,6 @@ drasi-reaction-storedproc-mssql = { git = "https://github.com/drasi-project/dras
 drasi-reaction-storedproc-mysql = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-reaction-storedproc-postgres = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-secret-store-file = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
-drasi-source-bridge = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-source-counter = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-source-grpc = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }
 drasi-source-mssql = { git = "https://github.com/drasi-project/drasi-core.git", branch = "agentofreality-parallel-computation-graph-recovery" }

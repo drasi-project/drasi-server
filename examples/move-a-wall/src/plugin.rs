@@ -12,12 +12,12 @@ use drasi_plugin_sdk::{
 use std::sync::Arc;
 
 /// The kind of the scene source.
-pub const SCENE: &str = "move-a-wall.source/scene";
+pub const SCENE_KIND: &str = "move-a-wall.source/scene";
 
 /// The demo's only plugin component: the volatile scene source. Geometry is
 /// computed by the Continuous Geometry (`drasi.continuous-model/geometry`).
-struct SceneFactory;
-impl Factory for SceneFactory {
+struct SceneSourceFactory;
+impl Factory for SceneSourceFactory {
     /// Declares nothing: the scene numbers its changes again in every
     /// process and owns no state.
     fn declare(&self, request: &DeclareRequest) -> Result<InstanceDeclaration> {
@@ -33,7 +33,7 @@ impl Factory for SceneFactory {
         .derived(DerivedSetting::Stream)])
     }
     fn metadata(&self) -> FactoryMetadata {
-        FactoryMetadata::source(SCENE, &self.configuration())
+        FactoryMetadata::source(SCENE_KIND, &self.configuration())
     }
     fn create(
         &self,
@@ -53,7 +53,7 @@ pub fn plugin() -> Result<PluginDefinition> {
     PluginDefinition::new(
         "move-a-wall",
         env!("CARGO_PKG_VERSION"),
-        vec![Arc::new(SceneFactory)],
+        vec![Arc::new(SceneSourceFactory)],
         vec![GraphChangeCodec::schema()],
     )
 }

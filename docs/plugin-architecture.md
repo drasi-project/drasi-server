@@ -109,8 +109,11 @@ entries the factories declare, and stores the result. The Host SDK's resolver
 (`HostManagementResources`) turns each entry into a live resource. The Server
 writes no wiring and keeps no compiler of its own (`src/instance_host.rs`).
 
-The RocksDB state store (`drasi.state-store/rocksdb`) is linked into the Server
-and registered with the registry before the plugins directory is loaded.
+The RocksDB state store (`drasi.state-store/rocksdb`) and DrasiLib's built-in
+bridge (`drasi.source/bridge` and `drasi.reaction/bridge`, from `drasi-bridge`)
+are linked into the Server and registered with the registry before the plugins
+directory is loaded. The bridge is internal infrastructure, not a plugin: no
+plugin library provides its kinds.
 
 An instance's configuration changes only through DrasiLib: an apply, a merge, a
 removal or another edit is diffed, recorded in the instance's journal and then
@@ -549,7 +552,7 @@ cargo build --locked --release    # release
 ```
 
 The server binary links its core descriptors, its index, state-store and WAL
-backends, and its built-in native bridge and instance-host factories; it loads
+backends, and DrasiLib's built-in bridge source and reaction; it loads
 every other plugin as a shared library at runtime. It has no `builtin-plugins`
 or `dynamic-plugins` Cargo feature.
 

@@ -64,6 +64,8 @@ drasi-plugin-sdk = { path = "../drasi-core/components/plugin-sdk" }
 # Host SDK for dynamic plugin loading
 drasi-host-sdk = { path = "../drasi-core/components/host-sdk", features = ["registry", "fetcher", "watcher", "otel-context"] }
 drasi-instance-host = { path = "../drasi-core/components/instance-host" }
+# The built-in bridge, linked statically (`register_core_plugins`)
+drasi-bridge = { path = "../drasi-core/components/bridge" }
 oci-client = "0.16"
 # The process-wide TLS provider the registry and fetcher clients use
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
@@ -138,7 +140,6 @@ drasi-bootstrap-provider-mssql = { path = "../drasi-core/components/bootstrap-pr
 drasi-bootstrap-provider-mysql = { path = "../drasi-core/components/bootstrap-providers/mysql" }
 drasi-bootstrap-provider-postgres = { path = "../drasi-core/components/bootstrap-providers/postgres" }
 drasi-bootstrap-provider-sqlite = { path = "../drasi-core/components/bootstrap-providers/sqlite" }
-drasi-reaction-bridge = { path = "../drasi-core/components/reactions/bridge" }
 drasi-reaction-capture = { path = "../drasi-core/components/reactions/capture" }
 drasi-reaction-grpc = { path = "../drasi-core/components/reactions/grpc" }
 drasi-reaction-http = { path = "../drasi-core/components/reactions/http" }
@@ -147,7 +148,6 @@ drasi-reaction-storedproc-mssql = { path = "../drasi-core/components/reactions/s
 drasi-reaction-storedproc-mysql = { path = "../drasi-core/components/reactions/storedproc-mysql" }
 drasi-reaction-storedproc-postgres = { path = "../drasi-core/components/reactions/storedproc-postgres" }
 drasi-secret-store-file = { path = "../drasi-core/components/secret_stores/file" }
-drasi-source-bridge = { path = "../drasi-core/components/sources/bridge" }
 drasi-source-counter = { path = "../drasi-core/components/sources/counter" }
 drasi-source-grpc = { path = "../drasi-core/components/sources/grpc" }
 drasi-source-mssql = { path = "../drasi-core/components/sources/mssql" }

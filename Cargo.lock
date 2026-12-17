@@ -1394,10 +1394,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-bridge-common"
+name = "drasi-bridge"
 version = "0.11.3"
 dependencies = [
  "anyhow",
+ "async-trait",
  "drasi-contracts",
  "drasi-core-types",
  "drasi-plugin-sdk",
@@ -1504,7 +1505,6 @@ dependencies = [
  "drasi-middleware",
  "drasi-plugin-sdk",
  "drasi-query-common",
- "log",
  "ordered-float",
  "serde",
  "serde_json",
@@ -1698,15 +1698,13 @@ version = "0.11.3"
 dependencies = [
  "anyhow",
  "async-trait",
- "drasi-bridge-common",
+ "drasi-bridge",
  "drasi-config-store-redb",
  "drasi-contracts",
  "drasi-core",
  "drasi-host-sdk",
  "drasi-lib",
  "drasi-middleware",
- "drasi-reaction-bridge",
- "drasi-source-bridge",
  "drasi-state-store-rocksdb",
  "libc",
  "serde",
@@ -1785,8 +1783,6 @@ name = "drasi-middleware-common"
 version = "0.11.3"
 dependencies = [
  "anyhow",
- "drasi-contracts",
- "drasi-core-types",
  "drasi-middleware",
  "drasi-plugin-sdk",
  "serde_json",
@@ -2007,18 +2003,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "drasi-reaction-bridge"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-bridge-common",
- "drasi-plugin-sdk",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "drasi-reaction-capture"
 version = "0.11.3"
 dependencies = [
@@ -2206,6 +2190,7 @@ dependencies = [
  "drasi-bootstrap-provider-mysql",
  "drasi-bootstrap-provider-postgres",
  "drasi-bootstrap-provider-sqlite",
+ "drasi-bridge",
  "drasi-config-store-redb",
  "drasi-continuous-model-arithmetic",
  "drasi-continuous-model-geometry",
@@ -2222,7 +2207,6 @@ dependencies = [
  "drasi-middleware",
  "drasi-mock",
  "drasi-plugin-sdk",
- "drasi-reaction-bridge",
  "drasi-reaction-capture",
  "drasi-reaction-grpc",
  "drasi-reaction-http",
@@ -2233,7 +2217,6 @@ dependencies = [
  "drasi-reaction-storedproc-mysql",
  "drasi-reaction-storedproc-postgres",
  "drasi-secret-store-file",
- "drasi-source-bridge",
  "drasi-source-counter",
  "drasi-source-grpc",
  "drasi-source-http",
@@ -2303,19 +2286,6 @@ dependencies = [
  "utoipa-swagger-ui",
  "uuid",
  "wiremock",
-]
-
-[[package]]
-name = "drasi-source-bridge"
-version = "0.11.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "drasi-bridge-common",
- "drasi-plugin-sdk",
- "futures",
- "serde_json",
- "tokio",
 ]
 
 [[package]]

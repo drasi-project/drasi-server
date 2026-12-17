@@ -334,8 +334,10 @@ working directory.
 ### Plugins the Server links
 
 The RocksDB state store (`drasi.state-store/rocksdb`) is linked into the Server,
-so a definition's `stateStores` can name it without a plugin library. Every other
-kind comes from a loaded plugin. Application components and stores
+so a definition's `stateStores` can name it without a plugin library. So is
+DrasiLib's built-in bridge (`drasi.source/bridge` and `drasi.reaction/bridge`),
+which links an instance to a separately hosted one; it is internal
+infrastructure, not a plugin. Every other kind comes from a loaded plugin. Application components and stores
 (`kind: drasi.<role>/application`) need a program that supplies them; the Server supplies
 none, so a definition that declares one is refused.
 

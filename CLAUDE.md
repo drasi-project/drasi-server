@@ -39,7 +39,9 @@ Trading's `./start-demo.sh` defaults to local mode and requires the matched buil
 A Continuous Query is a continuous model of kind `drasi.continuous-model/query`, from
 the query plugin (`drasi-continuous-model-query`). Include it in local plugin
 bundles. The RocksDB
-state store (`drasi.state-store/rocksdb`) is linked into the Server and
+state store (`drasi.state-store/rocksdb`) and DrasiLib's built-in bridge
+(`drasi-bridge`: `drasi.source/bridge`, `drasi.reaction/bridge`; internal
+infrastructure, never a plugin library) are linked into the Server and
 registered with every plugin registry it loads (`register_core_plugins`).
 
 **Local directory plugin sources:** The `pluginRegistry` config field (and `--registry` CLI flag) accepts local filesystem paths in addition to OCI registry URLs. When a path is detected (e.g., `/path/to/plugins`, `./plugins`, `../drasi-core/target/debug/plugins`, `file:///opt/plugins`), the system scans the directory for plugin binaries instead of contacting an OCI registry. This is useful for development workflows where plugins are built locally. Detection is cross-platform: Unix absolute paths, relative paths (`./`, `../`), home-relative (`~/`), `file://` URIs, Windows drive letters, and UNC paths are all recognized as local directories.
