@@ -4,6 +4,11 @@
 [alias]
 xtask = "run --package xtask --"
 
+[env]
+# RocksDB 8.10 relies on transitive includes for fixed-width integers.
+# Remove once the bundled headers include <cstdint> directly.
+CXXFLAGS_x86_64_unknown_linux_gnu = "-include cstdint"
+
 # The root Cargo.toml uses reviewed registry releases; no sibling is required.
 # Run `make prepare-build` to verify the locked dependency origin.
 # The commented overrides below are for deliberate broader local development,
